@@ -50,11 +50,6 @@ namespace HeartopiaMod
     // ============================================================================================
     public partial class HeartopiaComplete
     {
-        // Snapshot cap. The working set has NetCookMaxCaptureTargets; the snapshot also carries the
-        // types we are NOT cooking on, so it gets its own (larger) bound. Snapshot entries are inert
-        // copies — never status-polled, never pinned, never registered.
-        private const int NetCookMaxScannedTargets = 256;
-
         // `TableCooker.cookerType` value of a cooker with NO recipe menu on the global build (see
         // docs/FEATURES.md for the full write-up):
         //  - It is plain table data: the global client reads oversea.bytes, where the contiguous id
@@ -281,11 +276,6 @@ namespace HeartopiaMod
                     || target.CookerStaticId <= 0)
                 {
                     return true;
-                }
-
-                if (this.netCookScannedTargets.Count >= NetCookMaxScannedTargets)
-                {
-                    return false;
                 }
 
                 string key = target.CookerNetId + ":" + target.LevelObjectNetId;
@@ -1014,7 +1004,6 @@ namespace HeartopiaMod
                 this.netCookTargets.AddRange(rebuilt);
                 this.RemoveNetCookDuplicateLevelObjectTargets(this.netCookTargets);
                 this.SortNetCookTargetsByDistanceFromScanOrigin(this.netCookTargets);
-                this.TrimNetCookTargetsToClosest(this.netCookTargets, "stove(s)");
                 this.RegisterNetCookTargets(this.netCookTargets);
                 this.ApplyNetCookTargetContext(this.netCookTargets[0]);
                 this.netCookSentCount = 0;

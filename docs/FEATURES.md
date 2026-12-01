@@ -1734,7 +1734,7 @@ See [BACKPACK_AND_ITEMS.md](./BACKPACK_AND_ITEMS.md#auto-sell-detail).
 ### Mass Cook (Net Cook)
 
 - Patrol-based mass cooking at saved cooking patrol points (position + rotation per station).
-- Scans radius for cook targets. **Auto Cook Assist** is a separate toggle: while it is on, the mod watches the captured stoves and answers cooking mini-games (danger relief and collect) without preparing or starting a dish. Start Mass Cook stays available at the same time.
+- Scans radius for cook targets. Capture keeps every stove the scan accepted inside the radius, own-plot, and recipe-type filters; **Remember Stoves** does not control that count (it only skips distance and missing-position culls on restore). **Auto Cook Assist** is a separate toggle: while it is on, the mod watches the captured stoves and answers cooking mini-games (danger relief and collect) without preparing or starting a dish. Start Mass Cook stays available at the same time.
 - Config: scan radius, wait at spot, cooking speed. (The COOK DELAY interval setting was removed
   2026-11-01; the collect→next-prepare pacing runs on its 0.35 s floor permanently.)
 - Coroutine warmup on mod init (`NetCookCoroutineWarmupRoutine`).
