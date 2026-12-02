@@ -20,6 +20,15 @@ namespace HeartopiaMod
         private const float DefaultSettleGraceSeconds = 3f;
         private const float MinSettleGraceSeconds = 0f;
         private const float MaxSettleGraceSeconds = 10f;
+        // Flat metres. 0 disables the early cut so the walker finishes on its own (~1.1 m).
+        public const float DefaultArriveDistanceMeters = 2.5f;
+        public const float MinArriveDistanceMeters = 0f;
+        public const float MaxArriveDistanceMeters = 8f;
+        // A walk the walker already ended still counts inside this flat distance.
+        // Floor stays above the walker's own ~1.1 m stand-off, so a normal finish is accepted.
+        public const float DefaultWalkerEndAcceptMeters = 6f;
+        public const float MinWalkerEndAcceptMeters = 1.5f;
+        public const float MaxWalkerEndAcceptMeters = 12f;
         // Solo farms publish LastInRangeCount only while they are scanning. Same window
         // CombinedFarmFeature.StepFishCensus uses before a published scan counts as current.
         private const float SoloScanFreshSeconds = 5f;
@@ -102,6 +111,8 @@ namespace HeartopiaMod
         private static int routeIndex;
         private static float emptyWaitSeconds = DefaultEmptyWaitSeconds;
         private static float settleGraceSeconds = DefaultSettleGraceSeconds;
+        private static float arriveDistanceMeters = DefaultArriveDistanceMeters;
+        private static float walkerEndAcceptMeters = DefaultWalkerEndAcceptMeters;
         private static bool startNearest = true;
         private static bool legacyMigrated;
         private static float spotArrivedAt = -999f;
@@ -131,6 +142,8 @@ namespace HeartopiaMod
         public static int CategoryCount => categories.Count;
         public static float EmptyWaitSeconds => emptyWaitSeconds;
         public static float SettleGraceSeconds => settleGraceSeconds;
+        public static float ArriveDistanceMeters => arriveDistanceMeters;
+        public static float WalkerEndAcceptMeters => walkerEndAcceptMeters;
         // Seconds the current spot has been reported empty; -1 when inactive or not counting.
         public static float EmptyElapsedSeconds => active && emptySinceAt >= 0f ? Time.unscaledTime - emptySinceAt : -1f;
         public static bool StartNearest => startNearest;
@@ -144,6 +157,16 @@ namespace HeartopiaMod
         public static void SetSettleGraceSeconds(float seconds)
         {
             settleGraceSeconds = Mathf.Clamp(seconds, MinSettleGraceSeconds, MaxSettleGraceSeconds);
+        }
+
+        public static void SetArriveDistanceMeters(float meters)
+        {
+            arriveDistanceMeters = Mathf.Clamp(meters, MinArriveDistanceMeters, MaxArriveDistanceMeters);
+        }
+
+        public static void SetWalkerEndAcceptMeters(float meters)
+        {
+            walkerEndAcceptMeters = Mathf.Clamp(meters, MinWalkerEndAcceptMeters, MaxWalkerEndAcceptMeters);
         }
 
         public static void SetStartNearest(bool value)

@@ -10,8 +10,9 @@ namespace HeartopiaMod
     // (GatherLocationsFeature). No IMGUI ancestor.
     //
     // One flat scroll stack:
-    //   Start/Stop button, three live status lines, empty-wait + arrive-settle sliders, category
-    //   list (checkbox + "name (spots)" + Select / ^ / v), New / Export / Import row, and — for
+    //   Start/Stop button, three live status lines, empty-wait, arrive-settle, arrive-distance
+    //   and accept-walk-end sliders, category list (checkbox + "name (spots)" + Select / ^ / v),
+    //   New / Export / Import row, and — for
     //   the selected category — rename/delete, Save Current Location and the spot list (^ / v / X).
     //
     // Persistent controls are built once; the category rows and spot rows are destroyed and
@@ -48,6 +49,12 @@ namespace HeartopiaMod
             public GameObject SettleGraceLabel;
             public string SettleGraceShown;
             public Slider SettleGraceSlider;
+            public GameObject ArriveDistanceLabel;
+            public string ArriveDistanceShown;
+            public Slider ArriveDistanceSlider;
+            public GameObject WalkerEndAcceptLabel;
+            public string WalkerEndAcceptShown;
+            public Slider WalkerEndAcceptSlider;
             public Toggle StartNearestToggle;
 
             public GameObject CategoryHeader;
@@ -124,6 +131,16 @@ namespace HeartopiaMod
         private string BuildUguiLocationsSettleGraceText()
         {
             return this.LF("Arrive settle: {0:F0}s", GatherLocationsFeature.SettleGraceSeconds);
+        }
+
+        private string BuildUguiLocationsArriveDistanceText()
+        {
+            return this.LF("Arrive distance: {0:F1}m", GatherLocationsFeature.ArriveDistanceMeters);
+        }
+
+        private string BuildUguiLocationsWalkerEndAcceptText()
+        {
+            return this.LF("Accept walk end: {0:F1}m", GatherLocationsFeature.WalkerEndAcceptMeters);
         }
 
         private static HeartopiaComplete.LocationCategoryEntry FindUguiLocationsCategory(string id)
@@ -264,10 +281,32 @@ namespace HeartopiaMod
                 new System.Action<float>(this.OnUguiLocationsSettleGraceChanged));
             PlaceUguiTopLeft(handle.SettleGraceSlider.gameObject, 16f, 226f, 260f, 20f);
 
+            handle.ArriveDistanceShown = this.BuildUguiLocationsArriveDistanceText();
+            handle.ArriveDistanceLabel = this.CreateUguiBodyLabel(scrollContent, "ArriveDistanceLabel", handle.ArriveDistanceShown, 12f);
+            PlaceUguiTopLeft(handle.ArriveDistanceLabel, 16f, 252f, 320f, 20f);
+
+            handle.ArriveDistanceSlider = this.CreateUguiSlider(scrollContent, "ArriveDistanceSlider",
+                GatherLocationsFeature.MinArriveDistanceMeters, GatherLocationsFeature.MaxArriveDistanceMeters,
+                Mathf.Clamp(GatherLocationsFeature.ArriveDistanceMeters,
+                    GatherLocationsFeature.MinArriveDistanceMeters, GatherLocationsFeature.MaxArriveDistanceMeters),
+                false, new System.Action<float>(this.OnUguiLocationsArriveDistanceChanged));
+            PlaceUguiTopLeft(handle.ArriveDistanceSlider.gameObject, 16f, 274f, 260f, 20f);
+
+            handle.WalkerEndAcceptShown = this.BuildUguiLocationsWalkerEndAcceptText();
+            handle.WalkerEndAcceptLabel = this.CreateUguiBodyLabel(scrollContent, "WalkerEndAcceptLabel", handle.WalkerEndAcceptShown, 12f);
+            PlaceUguiTopLeft(handle.WalkerEndAcceptLabel, 16f, 300f, 320f, 20f);
+
+            handle.WalkerEndAcceptSlider = this.CreateUguiSlider(scrollContent, "WalkerEndAcceptSlider",
+                GatherLocationsFeature.MinWalkerEndAcceptMeters, GatherLocationsFeature.MaxWalkerEndAcceptMeters,
+                Mathf.Clamp(GatherLocationsFeature.WalkerEndAcceptMeters,
+                    GatherLocationsFeature.MinWalkerEndAcceptMeters, GatherLocationsFeature.MaxWalkerEndAcceptMeters),
+                false, new System.Action<float>(this.OnUguiLocationsWalkerEndAcceptChanged));
+            PlaceUguiTopLeft(handle.WalkerEndAcceptSlider.gameObject, 16f, 322f, 260f, 20f);
+
             handle.StartNearestToggle = this.CreateUguiCheckbox(scrollContent, "StartNearestToggle",
                 this.L("Start at nearest spot"), GatherLocationsFeature.StartNearest,
                 new System.Action<bool>(this.OnUguiLocationsStartNearestToggled));
-            PlaceUguiTopLeft(handle.StartNearestToggle.gameObject, 16f, 252f, 320f, 26f);
+            PlaceUguiTopLeft(handle.StartNearestToggle.gameObject, 16f, 348f, 320f, 26f);
 
             handle.CategoryHeader = this.CreateUguiHeaderLabel(scrollContent, "CategoryHeader",
                 this.L("Categories"), 14f);
@@ -438,7 +477,7 @@ namespace HeartopiaMod
         {
             HeartopiaComplete.LocationCategoryEntry selected = FindUguiLocationsCategory(handle.SelectedCategoryId);
 
-            float yCur = 284f;
+            float yCur = 380f;
             PlaceUguiTopLeft(handle.CategoryHeader, 16f, yCur, 320f, 22f);
             yCur += 28f;
 
@@ -581,6 +620,26 @@ namespace HeartopiaMod
                 this.SyncUguiSelfLabelText(handle.SettleGraceLabel, ref handle.SettleGraceShown,
                     this.BuildUguiLocationsSettleGraceText());
 
+                float arrive = GatherLocationsFeature.ArriveDistanceMeters;
+                float arriveSlider = Mathf.Clamp(arrive,
+                    GatherLocationsFeature.MinArriveDistanceMeters, GatherLocationsFeature.MaxArriveDistanceMeters);
+                if (handle.ArriveDistanceSlider != null && Mathf.Abs(handle.ArriveDistanceSlider.value - arriveSlider) > 0.0005f)
+                {
+                    handle.ArriveDistanceSlider.SetValueWithoutNotify(arriveSlider);
+                }
+                this.SyncUguiSelfLabelText(handle.ArriveDistanceLabel, ref handle.ArriveDistanceShown,
+                    this.BuildUguiLocationsArriveDistanceText());
+
+                float accept = GatherLocationsFeature.WalkerEndAcceptMeters;
+                float acceptSlider = Mathf.Clamp(accept,
+                    GatherLocationsFeature.MinWalkerEndAcceptMeters, GatherLocationsFeature.MaxWalkerEndAcceptMeters);
+                if (handle.WalkerEndAcceptSlider != null && Mathf.Abs(handle.WalkerEndAcceptSlider.value - acceptSlider) > 0.0005f)
+                {
+                    handle.WalkerEndAcceptSlider.SetValueWithoutNotify(acceptSlider);
+                }
+                this.SyncUguiSelfLabelText(handle.WalkerEndAcceptLabel, ref handle.WalkerEndAcceptShown,
+                    this.BuildUguiLocationsWalkerEndAcceptText());
+
                 int signature = this.ComputeUguiLocationsLayoutSignature(handle);
                 if (signature != handle.LayoutSignature)
                 {
@@ -637,6 +696,28 @@ namespace HeartopiaMod
                 return;
             }
             GatherLocationsFeature.SetSettleGraceSeconds(rounded);
+            try { this.SaveKeybinds(false); } catch { }
+        }
+
+        private void OnUguiLocationsArriveDistanceChanged(float value)
+        {
+            float rounded = Mathf.Round(value * 10f) / 10f;
+            if (Mathf.Abs(rounded - GatherLocationsFeature.ArriveDistanceMeters) <= 0.0001f)
+            {
+                return;
+            }
+            GatherLocationsFeature.SetArriveDistanceMeters(rounded);
+            try { this.SaveKeybinds(false); } catch { }
+        }
+
+        private void OnUguiLocationsWalkerEndAcceptChanged(float value)
+        {
+            float rounded = Mathf.Round(value * 10f) / 10f;
+            if (Mathf.Abs(rounded - GatherLocationsFeature.WalkerEndAcceptMeters) <= 0.0001f)
+            {
+                return;
+            }
+            GatherLocationsFeature.SetWalkerEndAcceptMeters(rounded);
             try { this.SaveKeybinds(false); } catch { }
         }
 

@@ -462,6 +462,10 @@ namespace HeartopiaMod
             public float locationsEmptyWaitSeconds = -1f;
             // -1 = absent → default 3. Post-arrive pause before empty scans count (0–10).
             public float locationsSettleGraceSeconds = -1f;
+            // -1 = absent → default 2.5. Flat metres at which the route stops the walk (0–8). 0 is real.
+            public float locationsArriveDistanceMeters = -1f;
+            // -1 = absent → default 6. A walker that already stopped still counts inside this (1.5–12).
+            public float locationsWalkerEndAcceptMeters = -1f;
             // Start Gather Locations at the nearest flattened spot (on) or at index 0 (off).
             public bool locationsStartNearest = true;
             public float autoFishReelMaxDuration = -1f;

@@ -435,6 +435,8 @@ namespace HeartopiaMod
             data.autoFishServerSide = this.GetServerSideFishingEnabled();
             data.locationsEmptyWaitSeconds = GatherLocationsFeature.EmptyWaitSeconds;
             data.locationsSettleGraceSeconds = GatherLocationsFeature.SettleGraceSeconds;
+            data.locationsArriveDistanceMeters = GatherLocationsFeature.ArriveDistanceMeters;
+            data.locationsWalkerEndAcceptMeters = GatherLocationsFeature.WalkerEndAcceptMeters;
             data.locationsStartNearest = GatherLocationsFeature.StartNearest;
             data.fishingRouteCustomOnly = false;
             data.autoFishReelMaxDuration = -1f;
@@ -956,6 +958,14 @@ namespace HeartopiaMod
             if (data.locationsSettleGraceSeconds >= 0f)
             {
                 GatherLocationsFeature.SetSettleGraceSeconds(data.locationsSettleGraceSeconds);
+            }
+            if (data.locationsArriveDistanceMeters >= 0f)
+            {
+                GatherLocationsFeature.SetArriveDistanceMeters(data.locationsArriveDistanceMeters);
+            }
+            if (data.locationsWalkerEndAcceptMeters >= 0f)
+            {
+                GatherLocationsFeature.SetWalkerEndAcceptMeters(data.locationsWalkerEndAcceptMeters);
             }
             GatherLocationsFeature.SetStartNearest(data.locationsStartNearest);
             if (data.insectBatchSize > 0)

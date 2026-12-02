@@ -1387,8 +1387,13 @@ longer exposes start/stop, category lists, or custom-spot save controls — only
   (Combined Farm skips suspended slices) has gone through an empty scan for **Empty wait** seconds
   (slider, 0–120 s, default 10; 0 hops on the first empty tick), the route hops to the next spot.
   **Arrive settle** (slider, 0–10 s, default 3) pauses empty counting right after arrival so farms
-  can spin up. Insects have no busy flag — a hop is held by a fishing session, pending bird
-  confirms, or fresh in-range Fish or Bird targets.
+  can spin up. **Arrive distance** (slider, 0–8 m, default 2.5, step 0.1) is the flat distance at
+  which the route stops the walker and counts the spot reached. The walker itself stops around
+  1.1 m, inside the 1.5 m gather aura; 2.5 m cuts the walk off before that. 0 leaves the finish to
+  the walker. **Accept walk end** (slider, 1.5–12 m, default 6) is how far a walk the walker
+  already ended may still count. It does not pull the character closer. The floor is 1.5 m so a
+  normal 1.1 m finish is still accepted. Insects have no busy flag — a hop is held by a fishing
+  session, pending bird confirms, or fresh in-range Fish or Bird targets.
 - **Walk to Nodes** travel is unchanged from the old fishing route: hops are walked (and driven via
   Foraging vehicle settings) when the walker is available; Combined Farm allows hops on whichever
   enabled Fish/Insect/Bird slice owns the tool. Unreachable spots are skipped; teleport is fallback

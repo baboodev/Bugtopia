@@ -12,9 +12,7 @@ namespace HeartopiaMod
     // walker that is not ours to drive and for the case where every spot refused in a row.
     public static class RouteTravelHelper
     {
-        // Arrive this close to the spot (flat), or accept the walker's own end this close.
-        private const float TravelArriveDistance = 2.5f;
-        private const float TravelWalkerEndAccept = 6f;
+        // How close counts as arrived is the Gather Locations sliders (flat XZ).
         private const float TravelResumeGrace = 1.5f;
         // A repair hold on the way is bounded the same way the farm bounds its own (~30 s window).
         private const float TravelRepairHoldMax = 40f;
@@ -261,7 +259,7 @@ namespace HeartopiaMod
             }
 
             float away = cb.DistanceTo(host, travelTarget);
-            if (away >= 0f && away <= TravelArriveDistance)
+            if (away >= 0f && away <= GatherLocationsFeature.ArriveDistanceMeters)
             {
                 ArriveByWalk(host, cb, away);
                 return;
@@ -285,7 +283,7 @@ namespace HeartopiaMod
                 // The walker ended the leg itself: its own arrival test, or it gave up.
                 travelWalking = false;
                 away = cb.DistanceTo(host, travelTarget);
-                if (away >= 0f && away <= TravelWalkerEndAccept)
+                if (away >= 0f && away <= GatherLocationsFeature.WalkerEndAcceptMeters)
                 {
                     ArriveByWalk(host, cb, away);
                     return;
@@ -313,7 +311,7 @@ namespace HeartopiaMod
         private static bool TryBeginTravel(HeartopiaComplete host, ICallbacks cb, int index, Vector3 pos)
         {
             float away = cb.DistanceTo(host, pos);
-            if (away >= 0f && away <= TravelArriveDistance)
+            if (away >= 0f && away <= GatherLocationsFeature.ArriveDistanceMeters)
             {
                 ClearTravelState(host, cb, "already at spot");
                 lastStatus = "Arriving at spot";
