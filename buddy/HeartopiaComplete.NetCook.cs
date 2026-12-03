@@ -602,6 +602,7 @@ namespace HeartopiaMod
         {
             this.netCookRecipeEntries.Clear();
             this.netCookVisibleRecipeEntries.Clear();
+            this.BumpNetCookRecipeListGeneration();
             this.ClearNetCookRecentRecipeIds();
             this.netCookRecipeCookerTypes.Clear();
             this.netCookRecipeRequirementsCache.Clear();
@@ -4283,12 +4284,13 @@ namespace HeartopiaMod
                 }
 
                 this.netCookStatus = multiCaptureStatus;
-                this.NetCookCaptureLog("Capture failed: " + multiCaptureStatus);
+                this.LogNetCookCaptureFailure(multiCaptureStatus);
                 return false;
             }
             catch (Exception ex)
             {
                 this.netCookStatus = "Capture failed: " + ex.Message;
+                this.NetCookHookLog("Capture failed: " + ex.Message);
                 this.NetCookLog("TryCaptureNetCookFromCurrentTarget exception: " + ex);
                 return false;
             }
@@ -5813,6 +5815,7 @@ namespace HeartopiaMod
                 this.NetCookLog("Rebuilding recipe cache for cookerStaticId=" + this.netCookCookerStaticId + " cookerType=" + this.netCookCookerType + "...");
                 this.netCookRecipeEntries.Clear();
                 this.netCookRecipeCookerTypes.Clear();
+                this.BumpNetCookRecipeListGeneration();
                 this.netCookRecipeCacheCookerStaticId = 0;
 
                 if (this.TryBuildNetCookRecipeCacheFromCookingSystemAllRecipesAuraMono())
@@ -6014,6 +6017,7 @@ namespace HeartopiaMod
         {
             this.netCookRecentRecipeIds.Clear();
             this.netCookRecentRecipeRank.Clear();
+            this.BumpNetCookRecentRankGeneration();
         }
 
         // -1 for a dish that is not in the recent list; otherwise its position in it.
@@ -6283,17 +6287,97 @@ namespace HeartopiaMod
             this.nextNetCookRecipeCacheRetryAt = Time.time + 0.75f;
         }
 
+        // Identity of netCookRecipeEntries. The sorted visible list is not rebuilt while this,
+        // the recent-rank version, the search text, and the cooker filter stay put.
+        private int netCookRecipeListGeneration;
+        private int netCookRecentRankGeneration;
+        // Bumped on every visible-list rebuild (and when the cache drops to empty) so the UGUI
+        // grid can tell "same sorted buffer" from "filter inputs changed".
+        private int netCookVisibleRecipeGeneration;
+        private bool netCookVisibleRecipeCacheValid;
+        private int netCookVisibleRecipeCacheListGeneration = -1;
+        private int netCookVisibleRecipeCacheRecentGeneration = -1;
+        private int netCookVisibleRecipeCacheCookerType = int.MinValue;
+        private int netCookVisibleRecipeCacheCookerStaticId = int.MinValue;
+        private bool netCookVisibleRecipeCacheFilterByType;
+        private int netCookVisibleRecipeCacheEntryCount = -1;
+        private string netCookVisibleRecipeCacheSearch = string.Empty;
+        private Comparison<KeyValuePair<int, string>> netCookVisibleRecipeSort;
+
+        private void BumpNetCookRecipeListGeneration()
+        {
+            this.netCookRecipeListGeneration++;
+            this.netCookVisibleRecipeCacheValid = false;
+            this.netCookVisibleRecipeGeneration++;
+        }
+
+        private void BumpNetCookRecentRankGeneration()
+        {
+            this.netCookRecentRankGeneration++;
+            this.netCookVisibleRecipeCacheValid = false;
+            this.netCookVisibleRecipeGeneration++;
+        }
+
+        private bool IsNetCookVisibleRecipeCacheCurrent(string search, bool filterByCookerType)
+        {
+            return this.netCookVisibleRecipeCacheValid
+                && this.netCookVisibleRecipeCacheListGeneration == this.netCookRecipeListGeneration
+                && this.netCookVisibleRecipeCacheRecentGeneration == this.netCookRecentRankGeneration
+                && this.netCookVisibleRecipeCacheCookerType == this.netCookCookerType
+                && this.netCookVisibleRecipeCacheCookerStaticId == this.netCookRecipeCacheCookerStaticId
+                && this.netCookVisibleRecipeCacheFilterByType == filterByCookerType
+                && this.netCookVisibleRecipeCacheEntryCount == this.netCookRecipeEntries.Count
+                && string.Equals(this.netCookVisibleRecipeCacheSearch, search, StringComparison.Ordinal);
+        }
+
+        // Recently cooked dishes float to the top, in the order the GAME lists them (newest first).
+        // Everything else keeps the name sort. Rank is a dictionary lookup: the comparator runs
+        // O(n log n) times per rebuild, and a rebuild happens only when the visible-list cache misses.
+        private int CompareNetCookVisibleRecipes(KeyValuePair<int, string> a, KeyValuePair<int, string> b)
+        {
+            int rankA = this.GetNetCookRecentRecipeRank(a.Key);
+            int rankB = this.GetNetCookRecentRecipeRank(b.Key);
+            if (rankA != rankB)
+            {
+                if (rankA < 0)
+                {
+                    return 1;
+                }
+
+                if (rankB < 0)
+                {
+                    return -1;
+                }
+
+                return rankA.CompareTo(rankB);
+            }
+
+            string nameA = a.Value ?? string.Empty;
+            string nameB = b.Value ?? string.Empty;
+            int byName = string.Compare(nameA, nameB, StringComparison.OrdinalIgnoreCase);
+            if (byName != 0)
+            {
+                return byName;
+            }
+
+            return a.Key.CompareTo(b.Key);
+        }
+
         private List<KeyValuePair<int, string>> GetVisibleNetCookRecipeEntries()
         {
-            this.netCookVisibleRecipeEntries.Clear();
             if (!this.EnsureNetCookRecipeCache())
             {
+                if (this.netCookVisibleRecipeCacheValid || this.netCookVisibleRecipeEntries.Count > 0)
+                {
+                    this.netCookVisibleRecipeEntries.Clear();
+                    this.netCookVisibleRecipeCacheValid = false;
+                    this.netCookVisibleRecipeGeneration++;
+                }
+
                 return this.netCookVisibleRecipeEntries;
             }
 
             string search = (this.netCookRecipeSearchText ?? string.Empty).Trim();
-            bool filterBySearch = !string.IsNullOrWhiteSpace(search);
-
             // netCookRecipeCookerTypes is written wholesale with the cookware type the cache was
             // built at, so once that type is stale EVERY tag is wrong and the filter below throws the
             // whole list away. EnsureNetCookRecipeCache would rebuild — except it is frozen while a
@@ -6302,6 +6386,13 @@ namespace HeartopiaMod
             // stoves (cookware type 0) with scanned ones lands right on it: empty dropdown mid-run.
             // Drop the filter instead; at a stale type it carries no information anyway.
             bool filterByCookerType = this.netCookCookerType > 0 && this.IsNetCookRecipeCacheTypeUsable();
+            if (this.IsNetCookVisibleRecipeCacheCurrent(search, filterByCookerType))
+            {
+                return this.netCookVisibleRecipeEntries;
+            }
+
+            this.netCookVisibleRecipeEntries.Clear();
+            bool filterBySearch = !string.IsNullOrWhiteSpace(search);
 
             for (int i = 0; i < this.netCookRecipeEntries.Count; i++)
             {
@@ -6328,43 +6419,21 @@ namespace HeartopiaMod
             // (NetCook.cs ~3701, NetCookStoveType.cs ~1149). Dropping entries out of it would let a
             // stock shortage silently overwrite the recipe the user picked for that menu. The
             // "Only What I Can Cook" filter is applied by the UI, over this list.
-
-            this.netCookVisibleRecipeEntries.Sort((a, b) =>
+            if (this.netCookVisibleRecipeSort == null)
             {
-                // Recently cooked dishes float to the top, in the order the GAME lists them
-                // (newest first) rather than alphabetically — that ordering is the whole point of
-                // the group. Everything else keeps the original name sort below it.
-                //
-                // Rank comes from a dictionary, not IndexOf: this comparator runs O(n log n) times
-                // per rebuild and the rebuild happens EVERY frame the dropdown is open.
-                int rankA = this.GetNetCookRecentRecipeRank(a.Key);
-                int rankB = this.GetNetCookRecentRecipeRank(b.Key);
-                if (rankA != rankB)
-                {
-                    if (rankA < 0)
-                    {
-                        return 1;
-                    }
+                this.netCookVisibleRecipeSort = this.CompareNetCookVisibleRecipes;
+            }
 
-                    if (rankB < 0)
-                    {
-                        return -1;
-                    }
-
-                    return rankA.CompareTo(rankB);
-                }
-
-                string nameA = a.Value ?? string.Empty;
-                string nameB = b.Value ?? string.Empty;
-                int byName = string.Compare(nameA, nameB, StringComparison.OrdinalIgnoreCase);
-                if (byName != 0)
-                {
-                    return byName;
-                }
-
-                return a.Key.CompareTo(b.Key);
-            });
-
+            this.netCookVisibleRecipeEntries.Sort(this.netCookVisibleRecipeSort);
+            this.netCookVisibleRecipeCacheValid = true;
+            this.netCookVisibleRecipeCacheListGeneration = this.netCookRecipeListGeneration;
+            this.netCookVisibleRecipeCacheRecentGeneration = this.netCookRecentRankGeneration;
+            this.netCookVisibleRecipeCacheCookerType = this.netCookCookerType;
+            this.netCookVisibleRecipeCacheCookerStaticId = this.netCookRecipeCacheCookerStaticId;
+            this.netCookVisibleRecipeCacheFilterByType = filterByCookerType;
+            this.netCookVisibleRecipeCacheEntryCount = this.netCookRecipeEntries.Count;
+            this.netCookVisibleRecipeCacheSearch = search;
+            this.netCookVisibleRecipeGeneration++;
             return this.netCookVisibleRecipeEntries;
         }
 
@@ -6792,12 +6861,49 @@ namespace HeartopiaMod
 
             // Remember-restart resolves (start button, not the Capture button) keep the remembered
             // set at any distance — range culling there is what shrank remote restarts to one stove.
+            float maxScanDistance = Mathf.Clamp(this.netCookScanRadiusMeters, NetCookMinScanRadiusMeters, NetCookMaxScanRadiusMeters);
+            float nearestCulledMeters = -1f;
+            if (!(this.netCookRememberStoves && !explicitCapture)
+                && targets.Count > 0
+                && this.TryGetNetCookScanOrigin(out Vector3 cullOrigin, out _))
+            {
+                for (int ni = 0; ni < targets.Count; ni++)
+                {
+                    NetCookTargetContext t = targets[ni];
+                    if (t == null)
+                    {
+                        continue;
+                    }
+
+                    if (!t.HasWorldPosition
+                        && this.TryGetNetCookTargetWorldPosition(t.LevelObjectNetId, t.CookerNetId, out Vector3 resolved)
+                        && resolved != Vector3.zero)
+                    {
+                        t.HasWorldPosition = true;
+                        t.WorldPosition = resolved;
+                        targets[ni] = t;
+                    }
+
+                    if (!t.HasWorldPosition)
+                    {
+                        continue;
+                    }
+
+                    float d = Vector3.Distance(cullOrigin, t.WorldPosition);
+                    if (nearestCulledMeters < 0f || d < nearestCulledMeters)
+                    {
+                        nearestCulledMeters = d;
+                    }
+                }
+            }
+
             int removedOutOfRange = this.netCookRememberStoves && !explicitCapture
                 ? 0
                 : this.RemoveOutOfRangeNetCookTargets(targets, seenTargets, seenCookerNetIds);
             if (removedOutOfRange > 0)
             {
-                this.NetCookCaptureLog("Filtered " + removedOutOfRange + " cooker target(s) outside scan radius=" + Mathf.Clamp(this.netCookScanRadiusMeters, NetCookMinScanRadiusMeters, NetCookMaxScanRadiusMeters).ToString("F0") + "m.");
+                this.NetCookCaptureLog("Filtered " + removedOutOfRange + " cooker target(s) outside scan radius=" + maxScanDistance.ToString("F0") + "m"
+                    + (nearestCulledMeters >= 0f ? (" nearest=" + nearestCulledMeters.ToString("F1") + "m") : string.Empty) + ".");
             }
 
             this.RegisterNetCookTargets(targets);
@@ -6805,8 +6911,18 @@ namespace HeartopiaMod
 
             if (targets.Count <= 0)
             {
-                status = "Nearby scan found no valid cooker targets.";
-                this.NetCookDiagLog("capture: FAILED — all sources empty (see stage lines above).");
+                if (removedOutOfRange > 0)
+                {
+                    status = "Found " + removedOutOfRange + " stove(s) but all outside " + maxScanDistance.ToString("F0") + "m"
+                        + (nearestCulledMeters >= 0f ? (" (nearest " + nearestCulledMeters.ToString("F0") + "m)") : string.Empty)
+                        + ". Increase Scan Radius or move closer.";
+                }
+                else
+                {
+                    status = "Nearby scan found no valid cooker targets.";
+                }
+
+                this.NetCookDiagLog("capture: FAILED — " + status);
                 return false;
             }
 
@@ -7407,6 +7523,7 @@ namespace HeartopiaMod
                 int inspectedEntities = 0;
                 int inspectedCookBuilds = 0;
                 int inspectedBurners = 0;
+                int skippedByDistance = 0;
 
                 try
                 {
@@ -7441,6 +7558,7 @@ namespace HeartopiaMod
                     }
                     if (hasOwnerPosition && Vector3.Distance(scanOrigin, ownerPosition) > maxScanDistance)
                     {
+                        skippedByDistance++;
                         continue;
                     }
                     if (!hasOwnerPosition)
@@ -7588,7 +7706,9 @@ namespace HeartopiaMod
 
                 if (discoveredTargets.Count <= 0)
                 {
-                    status = "Cook-build component scan found no nearby burners.";
+                    status = "Cook-build component scan found no nearby burners (builds=" + inspectedCookBuilds
+                        + " outsideRadius=" + skippedByDistance
+                        + " origin=" + scanOrigin.ToString("F1") + ").";
                     return false;
                 }
 
@@ -9557,6 +9677,32 @@ namespace HeartopiaMod
             }
         }
 
+        private bool netCookScanOriginCompared;
+
+        // One unconditional line when Capture Stoves finds nothing. Stage-by-stage detail stays on
+        // NetCookCaptureLog, which is silent unless MasterLogNetCook or Status Diagnostics is on.
+        private void LogNetCookCaptureFailure(string status)
+        {
+            string originNote = "origin unavailable";
+            try
+            {
+                if (this.TryGetNetCookScanOrigin(out Vector3 origin, out string originStatus) && IsFiniteVector(origin))
+                {
+                    originNote = originStatus + " " + origin.ToString("F1");
+                }
+                else if (!string.IsNullOrEmpty(originStatus))
+                {
+                    originNote = originStatus;
+                }
+            }
+            catch
+            {
+            }
+
+            this.NetCookHookLog("Capture failed: " + status + " | " + originNote);
+            this.NetCookDiagLog("capture: Capture failed: " + status);
+        }
+
         private bool TryGetNetCookScanOrigin(out Vector3 origin, out string status)
         {
             origin = Vector3.zero;
@@ -9564,29 +9710,90 @@ namespace HeartopiaMod
 
             try
             {
-                GameObject player = GetPlayer();
-                if (player != null && player.transform != null)
+                // Find("p_player_skeleton(Clone)") is the first active match. Remote players share
+                // that prefab name, so GetPlayer() is not a scan anchor. Device capture 14:25:03
+                // used skeleton origin (12.1, 24.9, 120.4) while the self Mono entity (the fps
+                // watchdog anchor) was (56.9, 21.1, 117.9). All 51 cookers sat 53-57m from the
+                // stranger and the 30m cull dropped every one. TryGetLocalPlayerPosition is not
+                // used here: its camera fallback would skip the verified skeleton and still report
+                // a self origin.
+                if (this.TryGetNoclipSelfAnchorPose(out origin, out _, out _, out string anchorSource)
+                    && IsFiniteVector(origin)
+                    && origin != Vector3.zero)
                 {
-                    origin = player.transform.position;
-                    status = "Player origin";
+                    this.NoteNetCookScanOriginSkeletonMismatch(origin);
+                    status = "Self origin (" + anchorSource + ")";
                     return true;
+                }
+
+                GameObject verified = this.GetVerifiedLocalPlayerSkeleton();
+                if (verified != null && verified.transform != null)
+                {
+                    origin = verified.transform.position;
+                    if (IsFiniteVector(origin) && origin != Vector3.zero)
+                    {
+                        status = "Verified skeleton origin";
+                        return true;
+                    }
                 }
 
                 Camera mainCamera = Camera.main;
                 if (mainCamera != null && mainCamera.transform != null)
                 {
                     origin = mainCamera.transform.position;
-                    status = "Camera origin";
-                    return true;
+                    if (IsFiniteVector(origin) && origin != Vector3.zero)
+                    {
+                        status = "Camera origin";
+                        return true;
+                    }
                 }
 
-                status = "Player and camera unavailable.";
+                status = "Self pose and camera unavailable.";
                 return false;
             }
             catch (Exception ex)
             {
                 status = "Scan origin exception: " + ex.Message;
                 return false;
+            }
+        }
+
+        // Once per session: if the skeleton Find disagrees with the self entity, say so. That is
+        // the capture-radius miss (stranger skeleton shifts the 30m ball off the local player).
+        private void NoteNetCookScanOriginSkeletonMismatch(Vector3 selfOrigin)
+        {
+            if (this.netCookScanOriginCompared)
+            {
+                return;
+            }
+
+            this.netCookScanOriginCompared = true;
+            try
+            {
+                GameObject skeleton = GetPlayer();
+                if (skeleton == null || skeleton.transform == null)
+                {
+                    return;
+                }
+
+                Vector3 skeletonPos = skeleton.transform.position;
+                if (!IsFiniteVector(skeletonPos))
+                {
+                    return;
+                }
+
+                float gap = Vector3.Distance(selfOrigin, skeletonPos);
+                if (gap <= SkeletonSelfAgreementMeters)
+                {
+                    return;
+                }
+
+                this.NetCookHookLog("Capture origin is self entity " + selfOrigin.ToString("F1")
+                    + "; skeleton Find was " + skeletonPos.ToString("F1")
+                    + " (" + gap.ToString("F0") + "m away) and is not used.");
+            }
+            catch
+            {
             }
         }
 
@@ -9696,22 +9903,42 @@ namespace HeartopiaMod
             }
         }
 
+        private int netCookSelectedRecipeLabelId = int.MinValue;
+        private int netCookSelectedRecipeLabelGeneration = -1;
+        private string netCookSelectedRecipeLabelCached = "None";
+
+        // The header reads this every shell tick. The list is hundreds of dishes; the answer only
+        // changes when the selection or the recipe-cache generation does.
         private string GetNetCookSelectedRecipeLabel()
         {
-            if (this.netCookRecipeId <= 0)
+            if (this.netCookSelectedRecipeLabelId == this.netCookRecipeId
+                && this.netCookSelectedRecipeLabelGeneration == this.netCookRecipeListGeneration)
             {
-                return "None";
+                return this.netCookSelectedRecipeLabelCached;
             }
 
-            for (int i = 0; i < this.netCookRecipeEntries.Count; i++)
+            string label;
+            if (this.netCookRecipeId <= 0)
             {
-                if (this.netCookRecipeEntries[i].Key == this.netCookRecipeId)
+                label = "None";
+            }
+            else
+            {
+                label = "Recipe " + this.netCookRecipeId;
+                for (int i = 0; i < this.netCookRecipeEntries.Count; i++)
                 {
-                    return this.netCookRecipeEntries[i].Value;
+                    if (this.netCookRecipeEntries[i].Key == this.netCookRecipeId)
+                    {
+                        label = this.netCookRecipeEntries[i].Value;
+                        break;
+                    }
                 }
             }
 
-            return "Recipe " + this.netCookRecipeId;
+            this.netCookSelectedRecipeLabelId = this.netCookRecipeId;
+            this.netCookSelectedRecipeLabelGeneration = this.netCookRecipeListGeneration;
+            this.netCookSelectedRecipeLabelCached = label;
+            return label;
         }
 
         private bool IsNetCookRecipeCompatibleWithCurrentCooker(out string status)
@@ -10051,6 +10278,11 @@ namespace HeartopiaMod
 
         private bool TryComputeNetCookMaxQuantity(int recipeId, bool includeWarehouse, out int maxQuantity)
         {
+            return this.TryComputeNetCookMaxQuantity(recipeId, includeWarehouse, false, out maxQuantity);
+        }
+
+        private bool TryComputeNetCookMaxQuantity(int recipeId, bool includeWarehouse, bool useStockSnapshot, out int maxQuantity)
+        {
             maxQuantity = 0;
             if (recipeId <= 0)
             {
@@ -10092,10 +10324,23 @@ namespace HeartopiaMod
             }
 
             Dictionary<int, int> totalsByStaticId = new Dictionary<int, int>();
-            this.AggregateNetCookIngredientCounts(NetCookBackpackStorageType, totalsByStaticId, strictUnderFive, strictExempt);
-            if (includeWarehouse)
+            if (useStockSnapshot)
             {
-                this.AggregateNetCookIngredientCounts(NetCookWarehouseStorageType, totalsByStaticId, strictUnderFive, strictExempt);
+                // Cookable filter only. The live cook path keeps the per-call bag read below.
+                if (!this.netCookCookableStockReady)
+                {
+                    return false;
+                }
+
+                this.FoldNetCookCookableStock(totalsByStaticId, strictUnderFive, strictExempt);
+            }
+            else
+            {
+                this.AggregateNetCookIngredientCounts(NetCookBackpackStorageType, totalsByStaticId, strictUnderFive, strictExempt);
+                if (includeWarehouse)
+                {
+                    this.AggregateNetCookIngredientCounts(NetCookWarehouseStorageType, totalsByStaticId, strictUnderFive, strictExempt);
+                }
             }
 
             this.BuildNetCookDemands(requirements, out Dictionary<int, int> specificPerDish, out Dictionary<int, int> categoryPerDish);
@@ -10548,6 +10793,186 @@ namespace HeartopiaMod
             }
             catch
             {
+            }
+        }
+
+        // One bag (and, when Move Ingredients is on, one warehouse) read for a whole cookable
+        // sweep. Held as managed counts only — never a MonoObject* — so later recipes in the
+        // sweep do not call GetAllItem again. Star is filled only for the strict under-five
+        // preference; otherwise it stays 0 and the fold does not drop stacks.
+        private struct NetCookCookableStockStack
+        {
+            public int StaticId;
+            public int Count;
+            public int Star;
+        }
+
+        private readonly List<NetCookCookableStockStack> netCookCookableStockStacks = new List<NetCookCookableStockStack>(256);
+        private bool netCookCookableStockReady;
+        private bool netCookCookableStockForSweep;
+        private bool netCookCookableCaptureSpentFrame;
+
+        private void InvalidateNetCookCookableStock()
+        {
+            this.netCookCookableStockReady = false;
+            this.netCookCookableStockForSweep = false;
+            this.netCookCookableStockStacks.Clear();
+        }
+
+        private bool TryCaptureNetCookCookableStock(bool includeWarehouse, bool strictUnderFive)
+        {
+            this.netCookCookableStockStacks.Clear();
+            this.netCookCookableStockReady = false;
+            this.netCookCookableStockForSweep = false;
+            if (!this.TryAppendNetCookCookableStock(NetCookBackpackStorageType, strictUnderFive))
+            {
+                this.netCookCookableStockStacks.Clear();
+                return false;
+            }
+
+            if (includeWarehouse && !this.TryAppendNetCookCookableStock(NetCookWarehouseStorageType, strictUnderFive))
+            {
+                this.netCookCookableStockStacks.Clear();
+                return false;
+            }
+
+            this.netCookCookableStockReady = true;
+            this.netCookCookableStockForSweep = true;
+            this.netCookCookableCaptureSpentFrame = true;
+            return true;
+        }
+
+        private void FoldNetCookCookableStock(Dictionary<int, int> totalsByStaticId, bool strictUnderFive, HashSet<int> strictExemptStaticIds)
+        {
+            if (totalsByStaticId == null)
+            {
+                return;
+            }
+
+            for (int i = 0; i < this.netCookCookableStockStacks.Count; i++)
+            {
+                NetCookCookableStockStack stack = this.netCookCookableStockStacks[i];
+                if (stack.StaticId <= 0 || stack.Count <= 0)
+                {
+                    continue;
+                }
+
+                if (strictUnderFive
+                    && stack.StaticId != NetCookUniversalIngredientStaticId
+                    && (strictExemptStaticIds == null || !strictExemptStaticIds.Contains(stack.StaticId))
+                    && stack.Star >= 5)
+                {
+                    continue;
+                }
+
+                if (totalsByStaticId.TryGetValue(stack.StaticId, out int existing))
+                {
+                    totalsByStaticId[stack.StaticId] = existing + stack.Count;
+                }
+                else
+                {
+                    totalsByStaticId[stack.StaticId] = stack.Count;
+                }
+            }
+        }
+
+        private unsafe bool TryAppendNetCookCookableStock(int storageType, bool readStar)
+        {
+            try
+            {
+                if (!this.TryResolveAuraMonoModule("XDTGameSystem.GameplaySystem.BackPack.BackPackSystem", out IntPtr backPackSystemObj)
+                    || backPackSystemObj == IntPtr.Zero
+                    || auraMonoObjectGetClass == null
+                    || auraMonoRuntimeInvoke == null)
+                {
+                    return false;
+                }
+
+                IntPtr backPackClass = auraMonoObjectGetClass(backPackSystemObj);
+                IntPtr getAllItemMethod = this.FindAuraMonoMethodOnHierarchy(backPackClass, "GetAllItem", 1);
+                bool needsStorageType = true;
+                if (getAllItemMethod == IntPtr.Zero)
+                {
+                    getAllItemMethod = this.FindAuraMonoMethodOnHierarchy(backPackClass, "GetAllItem", 0);
+                    needsStorageType = false;
+                }
+
+                if (getAllItemMethod == IntPtr.Zero)
+                {
+                    return false;
+                }
+
+                IntPtr exc = IntPtr.Zero;
+                IntPtr itemListObj;
+                int storageTypeValue = storageType;
+                if (needsStorageType)
+                {
+                    IntPtr* args = stackalloc IntPtr[1];
+                    args[0] = (IntPtr)(&storageTypeValue);
+                    itemListObj = auraMonoRuntimeInvoke(getAllItemMethod, backPackSystemObj, (IntPtr)args, ref exc);
+                }
+                else
+                {
+                    itemListObj = auraMonoRuntimeInvoke(getAllItemMethod, backPackSystemObj, IntPtr.Zero, ref exc);
+                }
+
+                if (exc != IntPtr.Zero || itemListObj == IntPtr.Zero)
+                {
+                    return false;
+                }
+
+                List<IntPtr> items = new List<IntPtr>(128);
+                List<uint> itemPins = new List<uint>(128);
+                bool enumerated = this.TryEnumerateAuraMonoCollectionItems(itemListObj, items, itemPins);
+                try
+                {
+                    if (!enumerated)
+                    {
+                        return false;
+                    }
+
+                    for (int i = 0; i < items.Count; i++)
+                    {
+                        IntPtr itemObj = items[i];
+                        if (itemObj == IntPtr.Zero
+                            || (this.TryGetDirectBackpackItemIsLocked(itemObj, out bool isLocked) && isLocked)
+                            || !this.TryGetDirectBackpackItemStaticId(itemObj, out int staticId)
+                            || staticId <= 0)
+                        {
+                            continue;
+                        }
+
+                        if (!this.TryGetDirectBackpackItemCount(itemObj, out int count) || count <= 0)
+                        {
+                            count = 1;
+                        }
+
+                        int star = 0;
+                        if (readStar
+                            && this.TryGetDirectBackpackItemNetId(itemObj, out uint stackNetId)
+                            && this.TryResolveAutoSellMonoItemStar(stackNetId, itemObj, string.Empty, Math.Max(1, count), out int starRate))
+                        {
+                            star = starRate;
+                        }
+
+                        this.netCookCookableStockStacks.Add(new NetCookCookableStockStack
+                        {
+                            StaticId = staticId,
+                            Count = count,
+                            Star = star,
+                        });
+                    }
+
+                    return true;
+                }
+                finally
+                {
+                    FreeAuraMonoPins(itemPins);
+                }
+            }
+            catch
+            {
+                return false;
             }
         }
 

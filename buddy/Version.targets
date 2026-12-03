@@ -2,12 +2,14 @@
   <PropertyGroup>
     <ModVersionFile>$(MSBuildProjectDirectory)\obj\$(Loader)\$(Configuration)\ModVersion.g.cs</ModVersionFile>
     <ResolveBuildVersionScript>$(MSBuildThisFileDirectory)..\ci\resolve-build-version.ps1</ResolveBuildVersionScript>
+    <!-- Cherry-picks onto android do not carry main's tags, so describe on HEAD stays at the last merged tag. -->
+    <VersionFromRef Condition="'$(Loader)' == 'BepInExAndroid'">main</VersionFromRef>
   </PropertyGroup>
 
   <Target Name="GenerateModVersion" BeforeTargets="BeforeCompile">
     <MakeDir Directories="$(MSBuildProjectDirectory)\obj\$(Loader)\$(Configuration)" />
     <Exec WorkingDirectory="$(MSBuildProjectDirectory)\.."
-          Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(ResolveBuildVersionScript)&quot; -OutputPath &quot;$(ModVersionFile)&quot; -DisplayVersionOverride &quot;$(ModDisplayVersion)&quot; -AssemblyVersionOverride &quot;$(ModAssemblyVersion)&quot;" />
+          Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(ResolveBuildVersionScript)&quot; -OutputPath &quot;$(ModVersionFile)&quot; -DisplayVersionOverride &quot;$(ModDisplayVersion)&quot; -AssemblyVersionOverride &quot;$(ModAssemblyVersion)&quot; -VersionFromRef &quot;$(VersionFromRef)&quot;" />
     <ItemGroup>
       <Compile Include="$(ModVersionFile)" />
       <FileWrites Include="$(ModVersionFile)" />

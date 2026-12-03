@@ -2037,14 +2037,10 @@ namespace HeartopiaMod
         // Warehouse Anywhere — off-home warehouse tab (AuraMono SetInteractable + Unity UI).
         // ─────────────────────────────────────────────────────────────────
         private bool warehouseMonoTabGiveUp;
-        private float warehouseMonoTabNextAttemptAt = -999f;
-        private bool warehouseMonoTabUnlockCommitted;
         private bool warehouseMonoTabUnlockedLogged;
         private bool warehouseMonoMoveButtonLogged;
         private bool warehouseMonoTabIconLogged;
         private IntPtr warehouseAuraBagPanelTypeObj;
-        private int warehouseBagOpenBypassCacheFrame = -1;
-        private bool warehouseBagOpenBypassCacheValue;
 
         private const int BagPanelLifeCycleOpening = 1;
         private const int BagPanelLifeCycleOpened = 2;
@@ -4661,7 +4657,8 @@ namespace HeartopiaMod
         // captured cooker's type by CookingSystem.GetRecentRecipes.
         private readonly List<int> netCookRecentRecipeIds = new List<int>(16);
         // recipeId -> position in the list above, so the dropdown sort does not run IndexOf
-        // per comparison on a list it rebuilds every frame.
+        // per comparison. The sorted visible list is cached until search, cooker, recipe-cache
+        // identity, or this rank table changes — not rebuilt every tick the dropdown is open.
         private readonly Dictionary<int, int> netCookRecentRecipeRank = new Dictionary<int, int>(16);
         // Off keeps the shipped behaviour: the game's AutoFill decides what goes in each slot.
         private bool netCookSlotManualMode = false;

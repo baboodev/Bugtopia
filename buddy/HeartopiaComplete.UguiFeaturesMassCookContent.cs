@@ -13,10 +13,10 @@ namespace HeartopiaMod
     // dispatcher: Gui.cs:1286-1289 `automationSubTab == 5 → DrawMassCookTab`).
     //
     // Ground rules (same as every prior round):
-    //  - The IMGUI drawer and every backend method it calls stay fully functional and untouched —
-    //    ZERO changes to HeartopiaComplete.NetCook.cs; this file only READS the same fields and
-    //    CALLS the same methods (all this.-accessible partial-class state). Two independent
-    //    rendering paths over one backend.
+    //  - The IMGUI drawer stays fully functional. Both surfaces read the same fields. The sorted
+    //    visible recipe list is cached in HeartopiaComplete.NetCook.cs (rebuilt when search,
+    //    cooker, recipe-cache identity, or recent-rank version changes) — this file does not
+    //    reimplement that filter. Two rendering paths over one backend.
     //  - Wiring is by STATIC display-position index (UguiShellFeaturesTabIndex = 2 +
     //    UguiShellFeaturesMassCookSubIndex = 5, declared with their siblings in
     //    UguiShellTabIndices.cs), never label comparison. The processor gates on the SAME
@@ -76,17 +76,15 @@ namespace HeartopiaMod
     //    wiring insurance AND external-change detector — the uguiPocDropdownPollFallback idiom),
     //    64-char limit, writing it ALSO resets netCookRecipeScrollPos = Vector2.zero (:258 —
     //    shared cascade, keeps the IMGUI twin's scroll sane; the UGUI list scrolls to top too).
-    //    The rows feed from GetVisibleNetCookRecipeEntries() — called as-is, never reimplemented
-    //    (it filters by the shared search text AND by cooker type, and re-sorts; IMGUI calls it
-    //    every repaint while open, so binding every gated frame while open is parity cost and
-    //    also catches cache/cooker-type changes from background captures). Rows are POOLED
-    //    (grow-on-demand, rebind-by-diff, deactivate-not-destroy — the Pictures/Food & Repair
-    //    nested-list idiom; recipe catalogs are hundreds of entries, per-keystroke destroy+
-    //    rebuild would stutter). Row = selection-flipped box (accent vs control fill; label
+    //    The rows feed from GetVisibleNetCookRecipeEntries() (search + cooker filter + sort; the
+    //    sorted buffer is cached, so an open dropdown does not re-sort every tick). Cells are a
+    //    FIXED virtualized pool (UguiVirtualGrid): a cooker menu is 100+ dishes, so the grid keeps
+    //    viewport rows plus a buffer instead of one live cell per dish. The pool rebinds by diff.
+    //    Row = selection-flipped box (accent vs control fill; label
     //    GetUiTextOnAccent on accent — the kit's text-on-accent rule — vs uiText) + the entry
     //    label with the source's exact blank-fallback "Recipe " + Key (:287). Click closures
-    //    capture the ROW HANDLE, not an index/list (GetVisibleNetCookRecipeEntries returns a
-    //    REUSED cleared-per-call list — nothing from it may outlive the bind). Empty search →
+    //    capture the ROW HANDLE, not an index/list (the visible list is a reused buffer cleared
+    //    on the next cache miss — nothing from it may outlive the bind). Empty search →
     //    the "No recipes match your search." row (:269).
     //  - Recipe pick cascade (:280-285), verbatim order: netCookRecipeId = Key;
     //    netCookRecipeDropdownOpen = false; netCookCookQuantity = 1 AND its text mirror
@@ -123,7 +121,7 @@ namespace HeartopiaMod
     //
     // Cross-surface sync cadence: every gated frame — busy-gate interactables, pill, button-pair
     // swaps + captions, 7 toggle re-syncs (SetIsOnWithoutNotify), recipe-branch work EVERY frame
-    // (cache ensure, header caption/arrow, search poll pair, row bind while open,
+    // (cache ensure, header caption/arrow, search poll pair, virtualized row bind while open,
     // max refresh + label, qty poll pair), slider re-syncs + value labels, status-card stats +
     // text, assist-card measure retry while assist is on, then the layout-signature check. Everything diffs before
     // writing; per-frame sync disabled after 3 consecutive errors (LIVE rail idiom).
@@ -146,8 +144,8 @@ namespace HeartopiaMod
             public Image Icon;             // dish icon — same game pipeline as the Bag/Warehouse grid
             public int IconTexId;          // diffed so a bound row only re-assigns the sprite on change
             // Recents are hoisted to the top of the list and marked with this badge rather than
-            // separated by a group header: rows are pooled at a FIXED step (UguiMassCookRecipeRowStep),
-            // so a header occupying its own slot would desync every index below it.
+            // separated by a group header: the virtualized pool has no spare slot for a header,
+            // and a header row would desync every index below it.
             public GameObject Badge;
             public bool BadgeShown;
             // Best achieved stars for the bound recipe ("4*"), top-left corner — the RECENT badge owns
@@ -231,6 +229,7 @@ namespace HeartopiaMod
             public string RecipeSearchApplied;    // NPC-search idiom (poll + external detection)
             public GameObject RecipeListScroll;
             public Transform RecipeListContent;
+            public UguiVirtualGridHandle RecipeGrid; // fixed pool; RecipeRows[k] decorates Slots[k]
             public readonly List<UguiMassCookRecipeRowHandle> RecipeRows = new List<UguiMassCookRecipeRowHandle>();
             public GameObject RecipeEmptyLabel;   // "No recipes match your search."
             public string RecipeEmptyShown;       // the empty-grid caption is chosen per state (§6.1)
@@ -288,13 +287,19 @@ namespace HeartopiaMod
         private const float UguiMassCookStoveTypeRowStep = 28f;
         private const float UguiMassCookStoveTypeMaxPanelHeight = 176f;
 
-        // Recipe picker grid. Same tile shape as the Bag/Warehouse cells, minus the virtualization:
-        // that pool exists because a bag holds hundreds of stacks, while a cooker type offers a few
-        // dozen dishes. The existing row pool already grows on demand and is never destroyed, which
-        // is all this needs.
+        // Recipe picker grid. Same tile shape as the Bag/Warehouse cells, on the same virtualized
+        // pool (UguiVirtualGrid). A cooker menu is 100+ dishes — one live cell per dish, rebuilt
+        // every shell tick, is what drops the frame rate when the dropdown opens. The pool is
+        // viewport rows plus one buffer row; the grid core owns cell positions.
+        // Kit cells paint (stride - 8) inside the stride, so stride keeps the 92px tile.
         private const int UguiMassCookRecipeColumns = 5;
         private const float UguiMassCookRecipeCellH = 92f;
+        private const float UguiMassCookRecipeCellStride = UguiMassCookRecipeCellH + 8f;
         private const float UguiMassCookRecipeCellGap = 4f;
+        // Opening the dropdown resolves at most this many missing icons per shell tick, and only
+        // for cells in the virtual window. The first ticks after the click pass a budget of 0.
+        private const int UguiMassCookIconResolveBudget = 4;
+        private const float UguiMassCookIconResolverRetrySeconds = 5f;
 
         // Cell width is DERIVED from the list's inner width rather than fixed, so the column count
         // is the only thing to change when the grid is made denser — a hardcoded width silently
@@ -719,12 +724,15 @@ namespace HeartopiaMod
             PlaceUguiSlotTile(handle.SlotBackButton, 0, slotCellW);
             SetUguiGoActive(handle.SlotBackButton, false);
 
-            Transform recipeListContent;
-            handle.RecipeListScroll = this.CreateUguiScrollView(handle.RecipePanel.transform, "RecipeList",
-                10f, out recipeListContent);
-            PlaceUguiTopLeft(handle.RecipeListScroll, 4f, UguiMassCookRecipeGridTopFor(0), rowW - 8f,
-                UguiMassCookRecipePanelHeight - UguiMassCookRecipeGridTopFor(0) - 4f);
-            handle.RecipeListContent = recipeListContent;
+            // Viewport-sized pool, built once. CreateUguiVirtualGrid clears the viewport fill;
+            // the scroll root's panel fill is cleared too so the recipe panel stays the box.
+            float recipeListW = rowW - 8f;
+            float recipeListH = UguiMassCookRecipePanelHeight - UguiMassCookRecipeGridTopFor(0) - 4f;
+            handle.RecipeGrid = this.CreateUguiVirtualGrid(handle.RecipePanel.transform, "RecipeList",
+                recipeListW, UguiMassCookRecipeColumns, UguiMassCookRecipeCellStride, recipeListH);
+            handle.RecipeListScroll = handle.RecipeGrid.Root;
+            handle.RecipeListContent = handle.RecipeGrid.Content;
+            PlaceUguiTopLeft(handle.RecipeListScroll, 4f, UguiMassCookRecipeGridTopFor(0), recipeListW, recipeListH);
             try
             {
                 Image listBg = handle.RecipeListScroll.GetComponent<Image>();
@@ -732,18 +740,16 @@ namespace HeartopiaMod
                 {
                     listBg.color = Color.clear; // the panel itself is the box (:247)
                 }
-                if (recipeListContent != null && recipeListContent.parent != null)
-                {
-                    Image listVpBg = recipeListContent.parent.GetComponent<Image>();
-                    if (listVpBg != null)
-                    {
-                        listVpBg.color = Color.clear;
-                    }
-                }
             }
             catch { }
 
-            handle.RecipeEmptyLabel = this.CreateUguiLabel(recipeListContent, "EmptyLabel",
+            for (int slotIndex = 0; slotIndex < handle.RecipeGrid.Slots.Count; slotIndex++)
+            {
+                handle.RecipeRows.Add(this.CreateUguiFeaturesMassCookRecipeRow(
+                    handle, handle.RecipeGrid.Slots[slotIndex]));
+            }
+
+            handle.RecipeEmptyLabel = this.CreateUguiLabel(handle.RecipeListContent, "EmptyLabel",
                 this.L("No recipes match your search."), 11f, textColor, false);
             this.TrySetUguiLabelBold(handle.RecipeEmptyLabel);
             PlaceUguiTopLeft(handle.RecipeEmptyLabel, 8f, 6f, rowW - 8f - 22f - 16f, 22f); // :269
@@ -1040,22 +1046,19 @@ namespace HeartopiaMod
         }
 
         // ----------------------------------------------------------------------------------------
-        // Pooled recipe rows (grow-on-demand, rebind-by-diff, deactivate-not-destroy) — bound
-        // every gated frame while the panel is open (parity: :261 re-filters per repaint).
+        // Virtualized recipe cells. The pool is built once with the grid; each shell tick only
+        // rebinds the slots whose BoundIndex is on screen (parity with the old per-repaint filter,
+        // without instantiating one cell per dish).
         // ----------------------------------------------------------------------------------------
 
         private UguiMassCookRecipeRowHandle CreateUguiFeaturesMassCookRecipeRow(
-            UguiShellFeaturesMassCookHandle handle, int index, float innerW)
+            UguiShellFeaturesMassCookHandle handle, UguiVirtualGridSlot slot)
         {
             UguiMassCookRecipeRowHandle row = new UguiMassCookRecipeRowHandle();
 
-            float cellW = UguiMassCookRecipeCellWidth(innerW);
-
-            GameObject root = this.CreateUguiGo("Recipe" + index, handle.RecipeListContent);
-            PlaceUguiTopLeft(root,
-                (index % UguiMassCookRecipeColumns) * (cellW + UguiMassCookRecipeCellGap),
-                (index / UguiMassCookRecipeColumns) * (UguiMassCookRecipeCellH + UguiMassCookRecipeCellGap),
-                cellW, UguiMassCookRecipeCellH);
+            // The grid core owns the root rect (visual size is stride - 8). Children are local.
+            GameObject root = slot.Root;
+            float cellW = handle.RecipeGrid.CellW - 8f;
             row.Fill = this.AddUguiImage(root, this.UguiKitControlFill(), true, 1.5f);
             row.Fill.raycastTarget = true;
             Button btn = root.AddComponent<Button>();
@@ -1115,7 +1118,10 @@ namespace HeartopiaMod
         // grids use, and land in the same texture store. A CookingRecipe's staticId IS an entity id
         // (CookingRecipe.name is TableData.GetEntity(staticId).name), so the item icon resolver
         // takes it unchanged — no separate recipe-art lookup exists or is needed.
-        private bool TryGetNetCookRecipeTexture(int recipeId, out Texture2D texture)
+        // resolveBudget counts GetIconId calls, not texture-dict hits. Callers pass the cookable
+        // sweep's budget (4) so a freshly opened window cannot resolve every visible dish at once.
+        // A non-positive budget still returns a texture that is already loaded.
+        private bool TryGetNetCookRecipeTexture(int recipeId, out Texture2D texture, ref int resolveBudget)
         {
             texture = null;
             if (recipeId <= 0)
@@ -1126,24 +1132,84 @@ namespace HeartopiaMod
             string key = "netcookrecipe:" + recipeId.ToString(System.Globalization.CultureInfo.InvariantCulture);
             if (this.autoSellBagItemTextures.TryGetValue(key, out texture) && texture != null)
             {
+                this.netCookRecipeIconLoadRetryAt.Remove(recipeId);
                 return true;
             }
 
-            // Miss: kick the async load once. Rows show the name alone until it lands.
-            //
-            // Not RequestGameItemIconByStaticId: that resolves through
-            // RewardUtility.GetIconName, which routes by EntityType and returns null for cooking
-            // recipes (measured: every recipe id came back unresolved). CookPanel does not use it
-            // either. The game draws a dish with `new AtlasSpriteID(recipeDetail.staticId)`, whose
-            // GetIconString calls TableData.GetIconId(id) directly, and that one always answers
-            // (it falls back to id.ToString()). Same source, so the same sprite key.
-            if (this.TryResolveNetCookRecipeIconName(recipeId, out string iconName))
+            texture = null;
+            // Negative cache: empty string means GetIconId already failed for this id. Do not
+            // invoke it again on later syncs. A resolved name requests the sprite at most once
+            // while that load is pending or sitting in the failure window.
+            if (this.netCookRecipeIconNames.TryGetValue(recipeId, out string cachedName))
             {
-                this.RequestGameItemIconByIconName(iconName, key);
+                if (!string.IsNullOrEmpty(cachedName))
+                {
+                    this.TryRequestNetCookRecipeIconOnce(recipeId, cachedName, key);
+                }
+
+                return false;
             }
 
-            texture = null;
+            if (resolveBudget <= 0 || Time.unscaledTime < this.netCookRecipeIconResolverRetryAt)
+            {
+                return false;
+            }
+
+            resolveBudget--;
+            // Not RequestGameItemIconByStaticId: that resolves through RewardUtility.GetIconName,
+            // which routes by EntityType and returns null for cooking recipes. CookPanel draws a
+            // dish with `new AtlasSpriteID(recipeDetail.staticId)`, whose GetIconString calls
+            // TableData.GetIconId(id) directly.
+            if (this.TryResolveNetCookRecipeIconName(recipeId, out string iconName))
+            {
+                this.TryRequestNetCookRecipeIconOnce(recipeId, iconName, key);
+            }
+
             return false;
+        }
+
+        // Skip keys the game-icon pipeline already has in flight or has failed. A cap miss (no
+        // pending entry and no failure stamp) waits a short gap instead of calling HasAsset on
+        // every shell tick for the same id.
+        private void TryRequestNetCookRecipeIconOnce(int recipeId, string iconName, string storeKey)
+        {
+            if (recipeId <= 0 || string.IsNullOrEmpty(iconName))
+            {
+                return;
+            }
+
+            if (this.netCookRecipeIconLoadRetryAt.TryGetValue(recipeId, out float retryAt)
+                && Time.unscaledTime < retryAt)
+            {
+                return;
+            }
+
+            string loadKey = BuildGameIconLoadKey(iconName);
+            if (loadKey.Length > 0)
+            {
+                if (this.gameIconPendingByKey.ContainsKey(loadKey))
+                {
+                    return;
+                }
+
+                if (this.gameIconFailedRetryAt.TryGetValue(loadKey, out float failedUntil) && Time.time < failedUntil)
+                {
+                    float wait = failedUntil - Time.time;
+                    if (wait < 0.25f)
+                    {
+                        wait = 0.25f;
+                    }
+
+                    this.netCookRecipeIconLoadRetryAt[recipeId] = Time.unscaledTime + wait;
+                    return;
+                }
+            }
+
+            this.RequestGameItemIconByIconName(iconName, storeKey);
+            if (loadKey.Length > 0 && !this.gameIconPendingByKey.ContainsKey(loadKey))
+            {
+                this.netCookRecipeIconLoadRetryAt[recipeId] = Time.unscaledTime + 0.5f;
+            }
         }
 
         // TableData.GetIconId(int) — static, one arg, returns the sprite name for any entity id.
@@ -1161,10 +1227,16 @@ namespace HeartopiaMod
                 return !string.IsNullOrEmpty(iconName);
             }
 
+            if (Time.unscaledTime < this.netCookRecipeIconResolverRetryAt)
+            {
+                return false;
+            }
+
             try
             {
                 if (!this.EnsureAuraMonoApiReady() || !this.AttachAuraMonoThread() || auraMonoRuntimeInvoke == null)
                 {
+                    this.netCookRecipeIconResolverRetryAt = Time.unscaledTime + UguiMassCookIconResolverRetrySeconds;
                     return false;
                 }
 
@@ -1196,6 +1268,7 @@ namespace HeartopiaMod
                     {
                         ModLogger.Msg("[NetCookIcon] " + recipeId + ": TableData class not resolved.");
                     }
+                    this.netCookRecipeIconResolverRetryAt = Time.unscaledTime + UguiMassCookIconResolverRetrySeconds;
                     return false;
                 }
 
@@ -1212,6 +1285,7 @@ namespace HeartopiaMod
                             + " a3=" + (this.FindAuraMonoMethodOnHierarchy(tableDataClass, "GetIconId", 3) != IntPtr.Zero)
                             + " | GetEntity(1)=" + (this.FindAuraMonoMethodOnHierarchy(tableDataClass, "GetEntity", 1) != IntPtr.Zero));
                     }
+                    this.netCookRecipeIconResolverRetryAt = Time.unscaledTime + UguiMassCookIconResolverRetrySeconds;
                     return false;
                 }
 
@@ -1256,7 +1330,12 @@ namespace HeartopiaMod
         }
 
         private readonly Dictionary<int, string> netCookRecipeIconNames = new Dictionary<int, string>();
+        private readonly Dictionary<int, float> netCookRecipeIconLoadRetryAt = new Dictionary<int, float>();
         private readonly HashSet<int> netCookIconDiag = new HashSet<int>();
+        private float netCookRecipeIconResolverRetryAt;
+        // Header-open sets this. Those shell ticks bind the virtual window only: no recipe-cache
+        // rebuild, no Collection read, no cookable measure, no GetIconId.
+        private int netCookRecipeDropdownWarmupFrames;
 
         // Candidates for the slot the picker is parked on, shaped like the recipe entries so the
         // grid does not need a second code path. Re-read on a short interval rather than per sync:
@@ -1352,93 +1431,141 @@ namespace HeartopiaMod
         // list is also the oracle the capture path and the Stove Type switch consult to decide which
         // recipe stays selected. Filtering it there would let a stock shortage silently overwrite
         // the recipe the user picked for a menu. Hiding rows is a view concern, so the view owns it.
-        private readonly List<KeyValuePair<int, string>> netCookCookableVisibleEntries = new List<KeyValuePair<int, string>>(256);
-        private readonly List<KeyValuePair<int, string>> netCookUnderFiveVisibleEntries = new List<KeyValuePair<int, string>>(256);
+        // Stable filtered view of the sorted visible list. Rebuilt only when that list's generation
+        // changes or a cookable / under-five input changes — not on every shell tick.
+        private readonly List<KeyValuePair<int, string>> netCookGridVisibleEntries = new List<KeyValuePair<int, string>>(256);
+        private bool netCookGridVisibleCacheValid;
+        private int netCookGridCacheVisibleGeneration = -1;
+        private bool netCookGridCacheCookableOnly;
+        private bool netCookGridCacheCookableReady;
+        private bool netCookGridCacheUnderFive;
+        private int netCookGridCacheCookableGeneration = -1;
+        private int netCookGridCacheStarGeneration = -1;
+        private int netCookGridCacheTotalCount;
         // "shown / total" for the RECIPE caption while the star filter is on: total is the grid the
         // picker would list with the star filter off (the cookable stage already applied), cached on
         // each pass so the caption never recomputes anything outside the grid pass.
         private int netCookGridTotalCount;
 
-        private List<KeyValuePair<int, string>> GetUguiMassCookRecipeGridEntries()
+        private bool IsUguiMassCookRecipeGridCacheCurrent(int visibleGeneration, bool cookableReady)
         {
-            List<KeyValuePair<int, string>> visible = this.GetVisibleNetCookRecipeEntries();
-            List<KeyValuePair<int, string>> result = visible;
+            return this.netCookGridVisibleCacheValid
+                && this.netCookGridCacheVisibleGeneration == visibleGeneration
+                && this.netCookGridCacheCookableOnly == this.netCookCookableOnly
+                && this.netCookGridCacheCookableReady == cookableReady
+                && this.netCookGridCacheUnderFive == this.netCookUnderFiveStarsOnly
+                && this.netCookGridCacheCookableGeneration == this.netCookCookableCacheGeneration
+                && this.netCookGridCacheStarGeneration == this.netCookQualityFilterGeneration;
+        }
 
-            if (this.netCookCookableOnly)
+        private List<KeyValuePair<int, string>> GetUguiMassCookRecipeGridEntries(bool allowCookableSweep)
+        {
+            bool sweepDue = allowCookableSweep && this.IsNetCookCookableSweepDue();
+            bool cookableReady = this.netCookCookableOnly && this.IsNetCookCookableFilterReady();
+            string search = (this.netCookRecipeSearchText ?? string.Empty).Trim();
+            bool filterByCookerType = this.netCookCookerType > 0 && this.IsNetCookRecipeCacheTypeUsable();
+            // Steady open frames stop here. GetVisible always calls EnsureNetCookRecipeCache, and
+            // that is a full CookingSystem recipe walk whenever the cache is cold — not something
+            // to do on every tick the list is merely sitting open.
+            if (!sweepDue
+                && this.IsNetCookVisibleRecipeCacheCurrent(search, filterByCookerType)
+                && this.IsUguiMassCookRecipeGridCacheCurrent(this.netCookVisibleRecipeGeneration, cookableReady))
+            {
+                this.netCookGridTotalCount = this.netCookGridCacheTotalCount;
+                return this.netCookGridVisibleEntries;
+            }
+
+            List<KeyValuePair<int, string>> visible = this.GetVisibleNetCookRecipeEntries();
+            if (allowCookableSweep && this.netCookCookableOnly)
             {
                 // Measuring is budgeted per frame; until the first sweep has been all the way round,
                 // show the list unfiltered rather than dropping rows a few at a time.
                 this.RefreshNetCookCookableCache(visible);
-                if (this.IsNetCookCookableFilterReady())
-                {
-                    this.netCookCookableVisibleEntries.Clear();
-                    for (int i = 0; i < visible.Count; i++)
-                    {
-                        if (this.IsNetCookRecipeCookable(visible[i].Key))
-                        {
-                            this.netCookCookableVisibleEntries.Add(visible[i]);
-                        }
-                    }
-
-                    result = this.netCookCookableVisibleEntries;
-                }
             }
 
-            this.netCookGridTotalCount = result.Count;
-
-            if (this.netCookUnderFiveStarsOnly)
+            cookableReady = this.netCookCookableOnly && this.IsNetCookCookableFilterReady();
+            int visibleGeneration = this.netCookVisibleRecipeGeneration;
+            if (this.IsUguiMassCookRecipeGridCacheCurrent(visibleGeneration, cookableReady))
             {
-                // Per-row test is a dictionary hit on the §2.3 reader caches — this function runs
-                // every gated frame the dropdown is open, so it must never measure (that is why
-                // §2.1 caches the Collection). Unknown (0) KEEPS the row: the same optimistic
-                // default as the cookable filter, so the 217 dishes the Collection cannot report
-                // stay visible instead of silently vanishing for a user who never cooked them.
-                this.netCookUnderFiveVisibleEntries.Clear();
-                for (int i = 0; i < result.Count; i++)
-                {
-                    if (!this.NetCookRecipeFiveStarKnown(result[i].Key))
-                    {
-                        this.netCookUnderFiveVisibleEntries.Add(result[i]);
-                    }
-                }
-
-                result = this.netCookUnderFiveVisibleEntries;
+                this.netCookGridTotalCount = this.netCookGridCacheTotalCount;
+                return this.netCookGridVisibleEntries;
             }
 
-            return result;
+            this.netCookGridVisibleEntries.Clear();
+            int total = 0;
+            // Unknown (0) KEEPS the row under the star filter: the same optimistic default as the
+            // cookable filter, so dishes the Collection cannot report stay visible.
+            for (int i = 0; i < visible.Count; i++)
+            {
+                KeyValuePair<int, string> entry = visible[i];
+                if (cookableReady && !this.IsNetCookRecipeCookable(entry.Key))
+                {
+                    continue;
+                }
+
+                total++;
+                if (this.netCookUnderFiveStarsOnly && this.NetCookRecipeFiveStarKnown(entry.Key))
+                {
+                    continue;
+                }
+
+                this.netCookGridVisibleEntries.Add(entry);
+            }
+
+            this.netCookGridTotalCount = total;
+            this.netCookGridCacheTotalCount = total;
+            this.netCookGridVisibleCacheValid = true;
+            this.netCookGridCacheVisibleGeneration = visibleGeneration;
+            this.netCookGridCacheCookableOnly = this.netCookCookableOnly;
+            this.netCookGridCacheCookableReady = cookableReady;
+            this.netCookGridCacheUnderFive = this.netCookUnderFiveStarsOnly;
+            this.netCookGridCacheCookableGeneration = this.netCookCookableCacheGeneration;
+            this.netCookGridCacheStarGeneration = this.netCookQualityFilterGeneration;
+            return this.netCookGridVisibleEntries;
         }
 
-        private void SyncUguiFeaturesMassCookRecipeRows(UguiShellFeaturesMassCookHandle handle)
+        private void SyncUguiFeaturesMassCookRecipeRows(UguiShellFeaturesMassCookHandle handle, bool allowHeavyReads = false)
         {
-            // Source A refresh point (§2.1 "first Mass Cook panel open of an epoch"): opening the
-            // picker is the trigger, and TryRefreshNetCookCollectionStars is dirty-flag+throttle
-            // self-gated — a closed panel never runs this, a re-open within the same epoch costs a
-            // cheap flag test. The rows themselves read the cache only.
-            this.EnsureNetCookQualityHooks();
-            this.TryRefreshNetCookCollectionStars();
+            // Collection stars are not read here. The idle pump in the shell tick does that, and
+            // only while this dropdown is closed. allowHeavyReads is false on the click and the
+            // warmup ticks: those bind the pool and do not resolve icons, measure cookable, or
+            // re-read slot AutoFill.
 
             // Two data sources through one grid: recipes normally, and a slot's candidate items
             // while the picker is parked on a slot. Same cells, same icons, same selection diff —
             // only the list and what a click means change.
+            this.netCookCookableCaptureSpentFrame = false;
             List<KeyValuePair<int, string>> visible = this.netCookSlotPickerIndex >= 0
                 ? this.GetUguiMassCookSlotCandidateEntries()
-                : this.GetUguiMassCookRecipeGridEntries();
+                : this.GetUguiMassCookRecipeGridEntries(allowHeavyReads);
             int count = visible.Count;
-            float innerW = UguiMassCookGridInnerWidth(handle);
-
-            for (int i = 0; i < count; i++)
+            UguiVirtualGridHandle grid = handle.RecipeGrid;
+            if (grid != null)
             {
-                if (i >= handle.RecipeRows.Count)
+                this.UpdateUguiVirtualGridAssignments(grid, count);
+            }
+
+            int iconResolvesLeft = (allowHeavyReads && !this.netCookCookableCaptureSpentFrame)
+                ? UguiMassCookIconResolveBudget
+                : 0;
+            int slotCount = (grid != null) ? grid.Slots.Count : 0;
+            for (int k = 0; k < slotCount && k < handle.RecipeRows.Count; k++)
+            {
+                UguiVirtualGridSlot slot = grid.Slots[k];
+                UguiMassCookRecipeRowHandle row = handle.RecipeRows[k];
+                if (slot == null || row == null)
                 {
-                    handle.RecipeRows.Add(this.CreateUguiFeaturesMassCookRecipeRow(handle, i, innerW));
-                }
-                UguiMassCookRecipeRowHandle row = handle.RecipeRows[i];
-                if (row.Root != null && !row.Root.activeSelf)
-                {
-                    row.Root.SetActive(true);
+                    continue;
                 }
 
-                KeyValuePair<int, string> entry = visible[i];
+                int index = slot.BoundIndex;
+                if (index < 0 || index >= count)
+                {
+                    row.BoundId = int.MinValue;
+                    continue;
+                }
+
+                KeyValuePair<int, string> entry = visible[index];
                 // :287 — the row LABEL gets the blank-fallback; the raw Value is kept for the
                 // pick-status string (:285 uses it unfallbacked).
                 string display = string.IsNullOrWhiteSpace(entry.Value)
@@ -1457,7 +1584,7 @@ namespace HeartopiaMod
                 // texture for an already-bound row, and re-assigning a Sprite every frame would
                 // allocate a wrapper per frame for every visible row.
                 Texture2D rowTex;
-                this.TryGetNetCookRecipeTexture(entry.Key, out rowTex);
+                this.TryGetNetCookRecipeTexture(entry.Key, out rowTex, ref iconResolvesLeft);
                 int rowTexId = (rowTex != null) ? rowTex.GetInstanceID() : 0;
                 if (rowTexId != row.IconTexId)
                 {
@@ -1540,16 +1667,7 @@ namespace HeartopiaMod
                 }
             }
 
-            for (int i = count; i < handle.RecipeRows.Count; i++)
-            {
-                UguiMassCookRecipeRowHandle row = handle.RecipeRows[i];
-                if (row.Root != null && row.Root.activeSelf)
-                {
-                    row.Root.SetActive(false);
-                }
-            }
-
-            this.SyncUguiFeaturesMassCookSlotRow(handle);
+            this.SyncUguiFeaturesMassCookSlotRow(handle, allowHeavyReads && !this.netCookCookableCaptureSpentFrame);
             SetUguiGoActive(handle.RecipeEmptyLabel, count <= 0); // :267-270
 
             // An emptied grid has to explain itself (plan §6.1): caption choice is a content diff like
@@ -1591,9 +1709,6 @@ namespace HeartopiaMod
                 }
             }
 
-            int gridRows = (count + UguiMassCookRecipeColumns - 1) / UguiMassCookRecipeColumns;
-            this.SetUguiScrollContentHeight(handle.RecipeListContent,
-                Mathf.Max(1f, gridRows * (UguiMassCookRecipeCellH + UguiMassCookRecipeCellGap)));
         }
 
         private void ResetUguiFeaturesMassCookRecipeListScroll(UguiShellFeaturesMassCookHandle handle)
@@ -1783,9 +1898,6 @@ namespace HeartopiaMod
                         this.netCookCookerTypeDropdownOpen = false;
                     }
 
-                    // :228 — per-repaint in source; self-caching after the first success.
-                    this.EnsureNetCookRecipeCache();
-
                     // Header caption + arrow (capture can auto-select a recipe — :239 is live). The
                     // caption carries the same best-achieved stars as the rows (" — 4*"), from the
                     // §2.3 caches; SyncUguiSelfLabelText diffs the full string, so no extra cache.
@@ -1805,7 +1917,7 @@ namespace HeartopiaMod
                     // Search field poll pair (Teleport-NPC idiom): a missed onValueChanged lands
                     // via the first branch; an IMGUI-twin edit of the shared field via the second.
                     InputField searchField = handle.RecipeSearchField;
-                    if (searchField != null)
+                    if (this.netCookRecipeDropdownOpen && searchField != null)
                     {
                         string uiText = searchField.text ?? string.Empty;
                         if (!string.Equals(uiText, handle.RecipeSearchApplied, StringComparison.Ordinal))
@@ -1826,15 +1938,76 @@ namespace HeartopiaMod
                         }
                     }
 
-                    // Row bind every gated frame while open — parity with :261 (also catches
-                    // cooker-type/cache changes from background captures and selection moves).
-                    if (this.netCookRecipeDropdownOpen)
+                    // Dropdown closed: cheap header above, plus the work that must not run on the
+                    // open click. Ensure only while the recipe cache is cold (one CookingSystem
+                    // walk, then the fresh check is a few integer compares). Collection stars
+                    // advance one recipe per tick and never while the list is open. Ingredients
+                    // max is a bag read on its own timer — skip it while the list is open so it
+                    // cannot land on the same frame as the grid.
+                    // Dropdown open: warmup ticks bind the virtual window only. Later ticks may
+                    // resolve a few icons and, if Only What I Can Cook is on, one recipe from the
+                    // stock snapshot. They never walk the catalog for GameObjects and never call
+                    // the full Collection scan.
+                    if (!this.netCookRecipeDropdownOpen)
                     {
-                        this.SyncUguiFeaturesMassCookRecipeRows(handle);
+                        int generationBefore = this.netCookRecipeListGeneration;
+                        if (!this.HasFreshNetCookRecipeCache())
+                        {
+                            this.EnsureNetCookRecipeCache();
+                        }
+
+                        // A rebuild already walked CookingSystem this tick. A running cook can
+                        // also make HasFresh false while Ensure is a no-op — still pump then.
+                        if (this.netCookRecipeListGeneration == generationBefore
+                            && this.netCookRecipeEntries.Count > 0)
+                        {
+                            // One heavy job per tick: a cookable sweep step, else one Collection
+                            // read, else the throttled ingredients-max bag read. Never all three.
+                            this.netCookCookableCaptureSpentFrame = false;
+                            if (this.netCookCookableOnly && this.IsNetCookCookableSweepDue())
+                            {
+                                this.RefreshNetCookCookableCache(this.GetVisibleNetCookRecipeEntries());
+                            }
+                            else
+                            {
+                                this.PumpNetCookCollectionStarsIdle(NetCookCollectionStarIdleBudget);
+                            }
+
+                            if (!this.netCookCookableCaptureSpentFrame)
+                            {
+                                this.RefreshNetCookMaxCookQuantity();
+                            }
+                        }
+                    }
+                    else if (this.netCookRecipeDropdownWarmupFrames > 0)
+                    {
+                        this.netCookRecipeDropdownWarmupFrames--;
+                        int generationBefore = this.netCookRecipeListGeneration;
+                        if (!this.HasFreshNetCookRecipeCache())
+                        {
+                            this.EnsureNetCookRecipeCache();
+                        }
+
+                        if (this.netCookRecipeListGeneration == generationBefore)
+                        {
+                            this.SyncUguiFeaturesMassCookRecipeRows(handle, false);
+                        }
+                    }
+                    else
+                    {
+                        int generationBefore = this.netCookRecipeListGeneration;
+                        if (!this.HasFreshNetCookRecipeCache())
+                        {
+                            this.EnsureNetCookRecipeCache();
+                        }
+
+                        if (this.netCookRecipeListGeneration == generationBefore
+                            && this.netCookRecipeEntries.Count > 0)
+                        {
+                            this.SyncUguiFeaturesMassCookRecipeRows(handle, true);
+                        }
                     }
 
-                    // :315-321 — per-frame refresh (self-throttled) + the — fallback at <= 0.
-                    this.RefreshNetCookMaxCookQuantity();
                     this.SyncUguiSelfLabelText(handle.DishMaxLabel, ref handle.DishMaxShown,
                         this.netCookMaxCookQuantity > 0
                             ? ("Ingredients max: " + this.netCookMaxCookQuantity)
@@ -2079,15 +2252,16 @@ namespace HeartopiaMod
         // One tile per material slot: the ingredient that will actually be used, pinned or not.
         // The tile the picker is parked on is painted with the accent, exactly like a selected dish
         // — same affordance, so there is nothing new to learn.
-        private void SyncUguiFeaturesMassCookSlotRow(UguiShellFeaturesMassCookHandle handle)
+        private void SyncUguiFeaturesMassCookSlotRow(UguiShellFeaturesMassCookHandle handle, bool allowHeavyReads = true)
         {
             bool show = this.netCookSlotManualMode && this.netCookRecipeId > 0;
-            if (show)
+            if (show && allowHeavyReads)
             {
                 this.EnsureUguiMassCookSlotInfo();
             }
 
             int slotCount = show ? Mathf.Min(this.netCookSlotInfoBuffer.Count, UguiMassCookMaxSlotButtons) : 0;
+            int iconResolvesLeft = allowHeavyReads ? UguiMassCookIconResolveBudget : 0;
             for (int i = 0; i < handle.SlotTiles.Count; i++)
             {
                 bool on = i < slotCount;
@@ -2107,7 +2281,7 @@ namespace HeartopiaMod
                 Texture2D slotTex = null;
                 if (shownStaticId > 0)
                 {
-                    this.TryGetNetCookRecipeTexture(shownStaticId, out slotTex);
+                    this.TryGetNetCookRecipeTexture(shownStaticId, out slotTex, ref iconResolvesLeft);
                 }
 
                 int slotTexId = slotTex != null ? slotTex.GetInstanceID() : 0;
@@ -2379,12 +2553,19 @@ namespace HeartopiaMod
         }
 
         // :235-237 — the SHARED open flag (file header); relayout on the click frame.
+        // The click only flips the flag and moves rects that already exist. It does not rebuild
+        // the recipe cache, scan Collection, resolve icons, or measure cookable stock.
         private void OnUguiFeaturesMassCookRecipeHeaderClicked()
         {
             this.netCookRecipeDropdownOpen = !this.netCookRecipeDropdownOpen;
             if (this.netCookRecipeDropdownOpen)
             {
                 this.netCookCookerTypeDropdownOpen = false; // never two open boxes in one column
+                this.netCookRecipeDropdownWarmupFrames = 2;
+            }
+            else
+            {
+                this.netCookRecipeDropdownWarmupFrames = 0;
             }
             UguiShellFeaturesMassCookHandle handle = this.uguiShellFeaturesMassCook;
             if (handle == null || handle.Root == null)
@@ -2393,10 +2574,6 @@ namespace HeartopiaMod
             }
             this.SyncUguiSelfLabelText(handle.RecipeArrow, ref handle.RecipeArrowShown,
                 this.netCookRecipeDropdownOpen ? "^" : "v");
-            if (this.netCookRecipeDropdownOpen)
-            {
-                try { this.SyncUguiFeaturesMassCookRecipeRows(handle); } catch { }
-            }
             this.RefreshUguiFeaturesMassCookLayout(handle);
         }
 

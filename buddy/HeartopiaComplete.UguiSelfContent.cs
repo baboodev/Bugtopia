@@ -1289,9 +1289,8 @@ namespace HeartopiaMod
             this.SaveKeybinds(false);
         }
 
-        // Gui.cs:1732-1762 — the FULL reset cascade, verbatim: feature static reset + seven
-        // retry/log-latch field resets + the disable-only AuraMono type-object drop, then save,
-        // then the localized notification.
+        // Feature static reset + log-latch field resets + the disable-only AuraMono type-object
+        // drop, then save, then the localized notification. The open/close hooks stay registered.
         private void OnUguiSelfWarehouseBypassToggled(bool value)
         {
             if (value == this.warehouseBypassEnabled)
@@ -1301,12 +1300,9 @@ namespace HeartopiaMod
             this.warehouseBypassEnabled = value;
             WarehouseBypassFeature.ResetState();
             this.warehouseMonoTabGiveUp = false;
-            this.warehouseMonoTabNextAttemptAt = -999f;
-            this.warehouseMonoTabUnlockCommitted = false;
             this.warehouseMonoTabUnlockedLogged = false;
             this.warehouseMonoMoveButtonLogged = false;
             this.warehouseMonoTabIconLogged = false;
-            this.warehouseBagOpenBypassCacheFrame = -1;
             if (!this.warehouseBypassEnabled)
             {
                 this.warehouseAuraBagPanelTypeObj = IntPtr.Zero;

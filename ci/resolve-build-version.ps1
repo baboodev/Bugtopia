@@ -4,7 +4,11 @@ param(
 
     [string]$DisplayVersionOverride = "",
 
-    [string]$AssemblyVersionOverride = ""
+    [string]$AssemblyVersionOverride = "",
+
+    # Numeric version from another ref's nearest tag. The short SHA stays HEAD.
+    # Android builds pass "main": cherry-picks do not carry main's release tags.
+    [string]$VersionFromRef = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -53,6 +57,37 @@ function Escape-CSharpString([string]$Value) {
     return $Value.Replace('\', '\\').Replace('"', '\"')
 }
 
+function Get-NearestTag([string]$Ref) {
+    $verify = Invoke-Git rev-parse --verify --quiet $Ref
+    if ($verify.ExitCode -ne 0 -or [string]::IsNullOrWhiteSpace($verify.Output)) {
+        return ""
+    }
+
+    $tag = Invoke-Git describe --tags --abbrev=0 $Ref
+    if ($tag.ExitCode -ne 0 -or [string]::IsNullOrWhiteSpace($tag.Output)) {
+        return ""
+    }
+
+    return (Normalize-Tag $tag.Output)
+}
+
+function Compare-NumericVersion([string]$Left, [string]$Right) {
+    $leftParts = @($Left.Split('.'))
+    $rightParts = @($Right.Split('.'))
+    $count = [Math]::Max($leftParts.Count, $rightParts.Count)
+    for ($i = 0; $i -lt $count; $i++) {
+        $leftNumber = 0
+        $rightNumber = 0
+        if ($i -lt $leftParts.Count) { [int]::TryParse(($leftParts[$i] -replace '[^0-9].*$', ''), [ref]$leftNumber) | Out-Null }
+        if ($i -lt $rightParts.Count) { [int]::TryParse(($rightParts[$i] -replace '[^0-9].*$', ''), [ref]$rightNumber) | Out-Null }
+        if ($leftNumber -ne $rightNumber) {
+            return $leftNumber.CompareTo($rightNumber)
+        }
+    }
+
+    return 0
+}
+
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $isTaggedRelease = $false
 $numeric = "0.0.0"
@@ -67,9 +102,32 @@ try {
 
     $sha = $shaResult.Output.Trim()
 
+    $refTag = ""
+    if (-not [string]::IsNullOrWhiteSpace($VersionFromRef)) {
+        $refName = $VersionFromRef.Trim()
+        foreach ($candidate in @($refName, "origin/$refName")) {
+            $candidateTag = Get-NearestTag $candidate
+            if ([string]::IsNullOrWhiteSpace($candidateTag)) {
+                continue
+            }
+
+            if ([string]::IsNullOrWhiteSpace($refTag) -or (Compare-NumericVersion $candidateTag $refTag) -gt 0) {
+                $refTag = $candidateTag
+            }
+        }
+
+        if ([string]::IsNullOrWhiteSpace($refTag)) {
+            throw "git describe --tags --abbrev=0 $refName failed (also tried origin/$refName)."
+        }
+    }
+
     if (-not [string]::IsNullOrWhiteSpace($DisplayVersionOverride)) {
         $numeric = Normalize-Tag $DisplayVersionOverride.Trim()
         $isTaggedRelease = $true
+    }
+    elseif (-not [string]::IsNullOrWhiteSpace($refTag)) {
+        $numeric = $refTag
+        $isTaggedRelease = $false
     }
     else {
         $exactTagResult = Invoke-Git describe --tags --exact-match

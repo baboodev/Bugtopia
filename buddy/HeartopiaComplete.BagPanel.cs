@@ -1,4 +1,4 @@
-﻿﻿using HarmonyLib;
+﻿using HarmonyLib;
 using Il2CppInterop.Runtime;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using Il2CppInterop.Runtime.Runtime;
@@ -137,36 +137,22 @@ namespace HeartopiaMod
             return focusRaw != IntPtr.Zero && (*(byte*)focusRaw) != 0;
         }
 
-        internal static bool ModTryUnityBagPanelRootGroupInteractable(GameObject bag, out bool interactable)
+        // Unity bag panel, reused for the one-shot ban/tab edit. Invalidated when the session ends.
+        private static GameObject cachedUnityBagPanel;
+
+        internal static void ModInvalidateUnityBagPanelCache()
         {
-            interactable = true;
-            if (bag == null)
-            {
-                return false;
-            }
-
-            CanvasGroup[] groups = bag.GetComponentsInChildren<CanvasGroup>(true);
-            for (int i = 0; i < groups.Length; i++)
-            {
-                CanvasGroup group = groups[i];
-                if (group == null)
-                {
-                    continue;
-                }
-
-                string nodeName = group.gameObject.name;
-                if (nodeName == "root_group" || nodeName.StartsWith("root_group@", StringComparison.Ordinal))
-                {
-                    interactable = group.interactable;
-                    return true;
-                }
-            }
-
-            return false;
+            cachedUnityBagPanel = null;
         }
 
         internal static bool ModTryUnityFindActiveBagPanel(out GameObject bag)
         {
+            if (cachedUnityBagPanel != null && cachedUnityBagPanel.activeInHierarchy)
+            {
+                bag = cachedUnityBagPanel;
+                return true;
+            }
+
             bag = GameObject.Find("GameApp/startup_root(Clone)/XDUIRoot/Scene/BagPanel(Clone)");
             if (bag == null)
             {
@@ -179,14 +165,8 @@ namespace HeartopiaMod
                 return false;
             }
 
+            cachedUnityBagPanel = bag;
             return true;
-        }
-
-        internal static bool ModTryUnityBagPanelLooksStaleClosed(GameObject bag)
-        {
-            return bag != null
-                && ModTryUnityBagPanelRootGroupInteractable(bag, out bool rootInteractable)
-                && !rootInteractable;
         }
 
         private unsafe bool ModTryResolveAuraMonoUIManager(out IntPtr uiManagerObj, out IntPtr uiManagerClass)
@@ -223,7 +203,16 @@ namespace HeartopiaMod
 
         internal unsafe bool ModTryResolveAuraMonoBagPanel(out IntPtr bagPanelObj)
         {
+            return this.ModTryGetAuraMonoBagView(out bagPanelObj, out _);
+        }
+
+        // lookupFailed is true when UIManager or the BagPanel type could not be resolved.
+        // A null GetView with lookupFailed false means the bag is not Opening or Opened
+        // (UIManager.GetView returns null for Closing and Closed).
+        internal unsafe bool ModTryGetAuraMonoBagView(out IntPtr bagPanelObj, out bool lookupFailed)
+        {
             bagPanelObj = IntPtr.Zero;
+            lookupFailed = true;
             if (!this.ModTryResolveAuraMonoUIManager(out IntPtr uiManagerObj, out IntPtr uiManagerClass)
                 || auraMonoStringNew == null
                 || this.auraMonoRootDomain == IntPtr.Zero
@@ -248,7 +237,14 @@ namespace HeartopiaMod
             IntPtr* viewArgs = stackalloc IntPtr[1];
             viewArgs[0] = bagPanelTypeObj;
             bagPanelObj = auraMonoRuntimeInvoke(getView, uiManagerObj, (IntPtr)viewArgs, ref exc);
-            return exc == IntPtr.Zero && bagPanelObj != IntPtr.Zero;
+            if (exc != IntPtr.Zero)
+            {
+                bagPanelObj = IntPtr.Zero;
+                return false;
+            }
+
+            lookupFailed = false;
+            return bagPanelObj != IntPtr.Zero;
         }
 
         private unsafe IntPtr BuildAuraMonoBagPanelType()
@@ -272,6 +268,7 @@ namespace HeartopiaMod
                 "XDTGame.UI.Panel.BagPanel"
             };
 
+            IntPtr* typeArgs = stackalloc IntPtr[1];
             for (int i = 0; i < typeNameCandidates.Length; i++)
             {
                 IntPtr typeNameStr = auraMonoStringNew(this.auraMonoRootDomain, typeNameCandidates[i]);
@@ -281,7 +278,6 @@ namespace HeartopiaMod
                 }
 
                 IntPtr exc = IntPtr.Zero;
-                IntPtr* typeArgs = stackalloc IntPtr[1];
                 typeArgs[0] = typeNameStr;
                 IntPtr typeObj = auraMonoRuntimeInvoke(this.auraMonoTypeGetTypeMethodPtr, IntPtr.Zero, (IntPtr)typeArgs, ref exc);
                 if (exc == IntPtr.Zero && typeObj != IntPtr.Zero)

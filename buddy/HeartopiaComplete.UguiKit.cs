@@ -2801,10 +2801,22 @@ namespace HeartopiaMod
             try
             {
                 RectTransform rt = content.GetComponent<RectTransform>();
-                if (rt != null)
+                if (rt == null)
                 {
-                    rt.sizeDelta = new Vector2(rt.sizeDelta.x, Mathf.Max(1f, height));
+                    return;
                 }
+
+                // Writing sizeDelta dirties layout even when the value does not change. Callers
+                // that sync every shell tick (recipe grids, virtualized lists) must be able to
+                // pass the same height without paying that write.
+                float next = Mathf.Max(1f, height);
+                Vector2 size = rt.sizeDelta;
+                if (Mathf.Abs(size.y - next) <= 0.05f)
+                {
+                    return;
+                }
+
+                rt.sizeDelta = new Vector2(size.x, next);
             }
             catch { }
         }

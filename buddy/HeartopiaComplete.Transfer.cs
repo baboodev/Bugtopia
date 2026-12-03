@@ -32,73 +32,79 @@ namespace HeartopiaMod
 {
     public partial class HeartopiaComplete
     {
-        internal unsafe void ModWarehouseBypassTickBagOpenState(out bool bypassOpen)
-        {
-            bypassOpen = this.ModTryWarehouseBagOpenForBypassCached();
-        }
-
-        internal unsafe void ModTryEnableWarehouseTabViaMono(bool itemSelected)
+        // One-shot warehouse tab unlock. Caller retries while this returns false (bag still
+        // Opening, or the tab widget was not readable yet). True means applied, or there is
+        // nothing left to do (feature off, give-up, view already Closing/Closed).
+        internal unsafe bool ModTryEnableWarehouseTabViaMono(bool itemSelected)
         {
             if (!this.warehouseBypassEnabled || this.warehouseMonoTabGiveUp)
             {
-                return;
+                return true;
             }
 
-            if (ModTryUnityFindActiveBagPanel(out GameObject unityBag)
-                && ModTryUnityBagPanelLooksStaleClosed(unityBag))
+            if (!this.EnsureAuraMonoApiReady() || !this.AttachAuraMonoThread() || auraMonoRuntimeInvoke == null)
             {
-                return;
+                return false;
             }
 
-            if (!this.ModTryWarehouseBagOpenForBypassCached())
+            if (!this.ModTryResolveAuraMonoBagPanel(out IntPtr bagPanelObj) || bagPanelObj == IntPtr.Zero)
             {
-                return;
+                return false;
             }
 
-            if (this.ModTryResolveAuraMonoBagPanel(out IntPtr bagPanelLifeObj) && bagPanelLifeObj != IntPtr.Zero
-                && this.ModTryAuraMonoReadBagPanelLifeCycle(bagPanelLifeObj, out int lifeCycle)
-                && lifeCycle != BagPanelLifeCycleOpened)
-            {
-                return;
-            }
-
-            float now = Time.unscaledTime;
-            bool maintainOnly = this.warehouseMonoTabUnlockCommitted;
-            float throttle = maintainOnly ? 1.5f : 0.25f;
-            if (now < this.warehouseMonoTabNextAttemptAt)
-            {
-                return;
-            }
-
-            this.warehouseMonoTabNextAttemptAt = now + throttle;
-
+            uint pin = AuraMonoPinNew(bagPanelObj);
             try
             {
-                if (!this.EnsureAuraMonoApiReady() || !this.AttachAuraMonoThread() || auraMonoRuntimeInvoke == null)
+                if (pin != 0U)
                 {
-                    return;
+                    IntPtr pinnedPanel = AuraMonoPinTarget(pin);
+                    if (pinnedPanel != IntPtr.Zero)
+                    {
+                        bagPanelObj = pinnedPanel;
+                    }
                 }
 
-                if (!this.ModTryResolveAuraMonoBagPanel(out IntPtr bagPanelObj) || bagPanelObj == IntPtr.Zero)
+                if (this.ModTryAuraMonoReadBagPanelLifeCycle(bagPanelObj, out int lifeCycle))
                 {
-                    return;
+                    // InitPanel locks the tab during Opening. Do not write over it until Opened.
+                    if (lifeCycle == BagPanelLifeCycleOpening)
+                    {
+                        return false;
+                    }
+
+                    if (lifeCycle != BagPanelLifeCycleOpened)
+                    {
+                        return true;
+                    }
                 }
 
+                return this.ModApplyWarehouseTabUnlock(bagPanelObj, itemSelected);
+            }
+            finally
+            {
+                AuraMonoPinFree(pin);
+            }
+        }
+
+        private unsafe bool ModApplyWarehouseTabUnlock(IntPtr bagPanelObj, bool itemSelected)
+        {
+            try
+            {
                 if (!this.TryInvokeAuraMonoZeroArg(bagPanelObj, out IntPtr nodesObj, "get_nodes") || nodesObj == IntPtr.Zero)
                 {
-                    return;
+                    return false;
                 }
 
                 if (!this.TryReadAuraMonoObjectField(nodesObj, out IntPtr tabBarObj, "tabBar_widget") || tabBarObj == IntPtr.Zero)
                 {
-                    return;
+                    return false;
                 }
 
                 IntPtr tabBarClass = auraMonoObjectGetClass(tabBarObj);
                 IntPtr getChildAt = this.FindAuraMonoMethodOnHierarchy(tabBarClass, "GetChildAt", 1);
                 if (getChildAt == IntPtr.Zero)
                 {
-                    return;
+                    return false;
                 }
 
                 int warehouseIndex = 1;
@@ -108,27 +114,36 @@ namespace HeartopiaMod
                 IntPtr tabWidgetObj = auraMonoRuntimeInvoke(getChildAt, tabBarObj, (IntPtr)childArgs, ref exc);
                 if (exc != IntPtr.Zero || tabWidgetObj == IntPtr.Zero)
                 {
-                    return;
+                    return false;
                 }
 
-                if (!maintainOnly)
+                uint tabPin = AuraMonoPinNew(tabWidgetObj);
+                try
                 {
-                    IntPtr tabWidgetClass = auraMonoObjectGetClass(tabWidgetObj);
-                    IntPtr setInteractable = this.FindAuraMonoMethodOnHierarchy(tabWidgetClass, "SetInteractable", 1);
-                    if (setInteractable == IntPtr.Zero)
+                if (tabPin != 0U)
+                {
+                    IntPtr pinnedTab = AuraMonoPinTarget(tabPin);
+                    if (pinnedTab != IntPtr.Zero)
                     {
-                        return;
+                        tabWidgetObj = pinnedTab;
                     }
+                }
 
-                    int interactable = 1;
-                    exc = IntPtr.Zero;
-                    IntPtr* interactArgs = stackalloc IntPtr[1];
-                    interactArgs[0] = (IntPtr)(&interactable);
-                    auraMonoRuntimeInvoke(setInteractable, tabWidgetObj, (IntPtr)interactArgs, ref exc);
-                    if (exc != IntPtr.Zero)
-                    {
-                        return;
-                    }
+                IntPtr tabWidgetClass = auraMonoObjectGetClass(tabWidgetObj);
+                IntPtr setInteractable = this.FindAuraMonoMethodOnHierarchy(tabWidgetClass, "SetInteractable", 1);
+                if (setInteractable == IntPtr.Zero)
+                {
+                    return false;
+                }
+
+                int interactable = 1;
+                exc = IntPtr.Zero;
+                IntPtr* interactArgs = stackalloc IntPtr[1];
+                interactArgs[0] = (IntPtr)(&interactable);
+                auraMonoRuntimeInvoke(setInteractable, tabWidgetObj, (IntPtr)interactArgs, ref exc);
+                if (exc != IntPtr.Zero)
+                {
+                    return false;
                 }
 
                 // InitPanel runs before the homeland spoof window opens and hides the warehouse
@@ -161,7 +176,6 @@ namespace HeartopiaMod
                 if (!this.warehouseMonoTabUnlockedLogged)
                 {
                     this.warehouseMonoTabUnlockedLogged = true;
-                    this.warehouseMonoTabUnlockCommitted = true;
                     WarehouseBypassFeature.LogMonoTabUnlockOnce(
                         "[WarehouseBypass] Mono tab unlock OK — TabWidget.SetInteractable(true) on warehouse tab.");
                 }
@@ -184,24 +198,29 @@ namespace HeartopiaMod
                         }
                     }
                 }
+
+                return true;
+                }
+                finally
+                {
+                    AuraMonoPinFree(tabPin);
+                }
             }
             catch (Exception ex)
             {
                 this.warehouseMonoTabGiveUp = true;
                 ModLogger.Msg("[WarehouseBypass] Mono tab unlock failed: " + ex.Message);
+                return true;
             }
         }
 
         internal void ModWarehouseOnBagClosed()
         {
             warehouseHomelandSpoofActive = false;
-            this.warehouseMonoTabNextAttemptAt = -999f;
-            this.warehouseMonoTabUnlockCommitted = false;
             this.warehouseMonoMoveButtonLogged = false;
             this.warehouseMonoTabIconLogged = false;
-            this.warehouseBagOpenBypassCacheFrame = -1;
+            ModInvalidateUnityBagPanelCache();
             WarehouseBypassFeature.ResetWarehouseBagSession();
-            WarehouseBypassFeature.ResetWarehouseTabMonoWarmup();
         }
 
         // --- Scoped homeland spoof (full bag/warehouse page away from home) ---
@@ -220,8 +239,8 @@ namespace HeartopiaMod
             "Assembly-CSharp", "Assembly-CSharp.dll"
         };
 
-        // True only while Warehouse Anywhere is on AND the bag panel is open+visible; maintained
-        // every frame by WarehouseBypassFeature.Update and forced false on close/toggle/reset.
+        // True only while Warehouse Anywhere is on and the bag is Opened and visible.
+        // Set from the panel-event drain, cleared on close, hide, toggle, and world unload.
         internal static volatile bool warehouseHomelandSpoofActive;
 
         private static NativeDetour warehouseHomelandDetour;
@@ -358,61 +377,64 @@ namespace HeartopiaMod
             return trampoline != null ? trampoline() : (byte)0;
         }
 
-        internal static bool ModTryUnityWarehouseBagShouldSkipMonoProbe()
+        internal enum WarehouseBagSessionProbe
         {
-            if (!ModTryUnityFindActiveBagPanel(out GameObject bag))
-            {
-                return true;
-            }
-
-            return ModTryUnityBagPanelLooksStaleClosed(bag);
+            Unavailable = 0,
+            NotOpen = 1,
+            Opening = 2,
+            OpenHidden = 3,
+            OpenVisible = 4
         }
 
-        internal unsafe bool ModTryWarehouseBagOpenForBypassCached()
+        // GetView returns null for Closing and Closed, and still returns the view during Opening.
+        // OpenVisible is the only state that turns the homeland spoof on.
+        internal unsafe WarehouseBagSessionProbe ModProbeWarehouseBagSession()
         {
-            if (Time.frameCount == this.warehouseBagOpenBypassCacheFrame)
+            if (!this.ModTryGetAuraMonoBagView(out IntPtr bagPanelObj, out bool lookupFailed))
             {
-                return this.warehouseBagOpenBypassCacheValue;
+                return lookupFailed
+                    ? WarehouseBagSessionProbe.Unavailable
+                    : WarehouseBagSessionProbe.NotOpen;
             }
 
-            this.warehouseBagOpenBypassCacheValue = this.ModTryWarehouseBagOpenForBypassCore();
-            this.warehouseBagOpenBypassCacheFrame = Time.frameCount;
-            return this.warehouseBagOpenBypassCacheValue;
-        }
-
-        private unsafe bool ModTryWarehouseBagOpenForBypassCore()
-        {
-            if (ModTryUnityWarehouseBagShouldSkipMonoProbe())
+            uint pin = AuraMonoPinNew(bagPanelObj);
+            try
             {
-                return false;
-            }
+                if (pin != 0U)
+                {
+                    IntPtr pinnedPanel = AuraMonoPinTarget(pin);
+                    if (pinnedPanel != IntPtr.Zero)
+                    {
+                        bagPanelObj = pinnedPanel;
+                    }
+                }
 
-            if (!this.EnsureAuraMonoApiReady() || !this.AttachAuraMonoThread())
+                if (!this.ModTryAuraMonoReadBagPanelLifeCycle(bagPanelObj, out int lifeCycle))
+                {
+                    return WarehouseBagSessionProbe.Unavailable;
+                }
+
+                if (lifeCycle == BagPanelLifeCycleOpening)
+                {
+                    return WarehouseBagSessionProbe.Opening;
+                }
+
+                if (lifeCycle != BagPanelLifeCycleOpened)
+                {
+                    return WarehouseBagSessionProbe.NotOpen;
+                }
+
+                if (!this.ModTryAuraMonoBagPanelUiIsVisible(bagPanelObj))
+                {
+                    return WarehouseBagSessionProbe.OpenHidden;
+                }
+
+                return WarehouseBagSessionProbe.OpenVisible;
+            }
+            finally
             {
-                return false;
+                AuraMonoPinFree(pin);
             }
-
-            if (!this.ModTryResolveAuraMonoBagPanel(out IntPtr bagPanelObj) || bagPanelObj == IntPtr.Zero)
-            {
-                return false;
-            }
-
-            if (!this.ModTryAuraMonoBagPanelObjectIsBagPanel(bagPanelObj))
-            {
-                return false;
-            }
-
-            if (!this.ModTryAuraMonoReadBagPanelLifeCycle(bagPanelObj, out int lifeCycle))
-            {
-                return false;
-            }
-
-            if (lifeCycle == BagPanelLifeCycleClosing || lifeCycle == BagPanelLifeCycleClosed || lifeCycle != BagPanelLifeCycleOpened)
-            {
-                return false;
-            }
-
-            return this.ModTryAuraMonoBagPanelUiIsVisible(bagPanelObj);
         }
 
         private bool TrySendTransferBatch(Dictionary<uint, int> netIdToCounts, int sourceStorageType, out string error)

@@ -146,8 +146,9 @@ Each build stamps `ModBuildVersion.Display` into the DLL (About tab, MelonLoader
 | Any commit | `{nearest-or-exact-tag} ({short-sha})`, e.g. `1.8.0 (4a31f61)` |
 | Exact tag on HEAD | same format; `IsTaggedRelease = true` |
 | Commit after nearest tag | numeric from nearest tag + current SHA, e.g. `1.8.0 (4a31f61)` on `v1.8.0~1` |
+| `Loader=BepInExAndroid` | numeric from the newer of `main` and `origin/main` nearest tags; SHA still this commit. Cherry-picks do not carry `main`'s tags, so a describe of `android` itself stays behind. |
 
-Override numeric part only: `-p:ModDisplayVersion=1.8.0` (SHA still taken from `HEAD`).
+Override numeric part only: `-p:ModDisplayVersion=1.8.0` (SHA still taken from `HEAD`). That override wins over the `main` tag.
 
 `BepInPlugin` / MelonLoader metadata use `ModBuildVersion.Numeric` (semver). About UI uses `ModBuildVersion.Display`.
 

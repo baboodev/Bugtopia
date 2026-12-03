@@ -178,11 +178,17 @@ namespace HeartopiaMod
         private readonly Dictionary<int, bool> netCookCookableCache = new Dictionary<int, bool>();
         private float nextNetCookCookableRefreshAt = 0f;
         private bool netCookCookableCacheMoveIngredients = false;
+        private bool netCookCookableCacheStrict = false;
         private int netCookCookableSweepCursor = 0;
         private bool netCookCookableSweepComplete = false;
+        // Bumped when a stored cookable verdict changes (or the cache is cleared). The recipe
+        // grid rebuilds its filtered view from this, not from every shell tick.
+        private int netCookCookableCacheGeneration;
 
         private const float NetCookCookableRefreshSeconds = 3f;
-        private const int NetCookCookableMeasureBudget = 4;
+        // One uncached recipe still runs InitCookingRecipeDetail. The bag itself is snapshotted
+        // once per sweep, so this budget is no longer "GetAllItem per recipe".
+        private const int NetCookCookableMeasureBudget = 1;
 
         internal bool IsNetCookRecipeCookable(int recipeId)
         {
@@ -208,6 +214,27 @@ namespace HeartopiaMod
             return this.netCookCookableSweepComplete;
         }
 
+        // True when the next grid sync has to measure. The steady open path uses this to skip
+        // GetVisible / Ensure entirely while the sweep is idle.
+        private bool IsNetCookCookableSweepDue()
+        {
+            if (!this.netCookCookableOnly)
+            {
+                return false;
+            }
+
+            bool strict = this.netCookPreferUnderFiveIngredients && !this.netCookUseAllIngredients;
+            if (this.netCookCookableCacheMoveIngredients != this.netCookMoveIngredients
+                || this.netCookCookableCacheStrict != strict
+                || this.netCookCookableSweepCursor > 0
+                || this.netCookCookableStockForSweep)
+            {
+                return true;
+            }
+
+            return Time.unscaledTime >= this.nextNetCookCookableRefreshAt;
+        }
+
         internal void RefreshNetCookCookableCache(List<KeyValuePair<int, string>> entries, bool force = false)
         {
             if (!this.netCookCookableOnly || entries == null || entries.Count == 0)
@@ -215,19 +242,24 @@ namespace HeartopiaMod
                 return;
             }
 
-            // Move Ingredients changes the answer (warehouse stock counts or it does not), so a
-            // toggle flip invalidates rather than waits out the interval.
-            if (this.netCookCookableCacheMoveIngredients != this.netCookMoveIngredients)
+            bool strict = this.netCookPreferUnderFiveIngredients && !this.netCookUseAllIngredients;
+            // Move Ingredients changes which storage counts. The strict preference changes which
+            // stacks inside that storage count. Either one invalidates rather than waits.
+            if (this.netCookCookableCacheMoveIngredients != this.netCookMoveIngredients
+                || this.netCookCookableCacheStrict != strict)
             {
                 this.netCookCookableCacheMoveIngredients = this.netCookMoveIngredients;
+                this.netCookCookableCacheStrict = strict;
                 this.netCookCookableCache.Clear();
                 this.netCookCookableSweepCursor = 0;
                 this.netCookCookableSweepComplete = false;
                 this.nextNetCookCookableRefreshAt = 0f;
+                this.netCookCookableCacheGeneration++;
+                this.InvalidateNetCookCookableStock();
             }
 
             float now = Time.unscaledTime;
-            bool sweepInFlight = this.netCookCookableSweepCursor > 0;
+            bool sweepInFlight = this.netCookCookableSweepCursor > 0 || this.netCookCookableStockForSweep;
             if (!force && !sweepInFlight && now < this.nextNetCookCookableRefreshAt)
             {
                 return;
@@ -236,6 +268,20 @@ namespace HeartopiaMod
             if (this.netCookCookableSweepCursor >= entries.Count)
             {
                 this.netCookCookableSweepCursor = 0;
+            }
+
+            // Cursor 0 and no snapshot yet: one GetAllItem (plus warehouse when that toggle is
+            // on) and stop. Measuring recipes in the same tick stacks a second AuraMono walk
+            // onto the bag read. The snapshot is managed ints, so the ticks after this one do
+            // not call GetAllItem per recipe.
+            if (this.netCookCookableSweepCursor == 0 && !this.netCookCookableStockForSweep)
+            {
+                if (!this.TryCaptureNetCookCookableStock(this.netCookMoveIngredients, strict))
+                {
+                    this.nextNetCookCookableRefreshAt = now + 0.5f;
+                }
+
+                return;
             }
 
             // Verdicts are overwritten in place rather than cleared up front: a row keeps its last
@@ -250,14 +296,29 @@ namespace HeartopiaMod
                 }
 
                 budget--;
-                this.netCookCookableCache[recipeId] =
-                    this.TryComputeNetCookMaxQuantity(recipeId, this.netCookMoveIngredients, out int max) && max > 0;
+                bool cookable = this.TryComputeNetCookMaxQuantity(recipeId, this.netCookMoveIngredients, true, out int max) && max > 0;
+                // First sweep only fills the cache; the grid keeps the unfiltered list until the
+                // sweep completes, so a verdict written before that must not rebuild the view.
+                if (!this.netCookCookableCache.TryGetValue(recipeId, out bool previous) || previous != cookable)
+                {
+                    this.netCookCookableCache[recipeId] = cookable;
+                    if (this.netCookCookableSweepComplete)
+                    {
+                        this.netCookCookableCacheGeneration++;
+                    }
+                }
             }
 
             if (this.netCookCookableSweepCursor >= entries.Count)
             {
                 this.netCookCookableSweepCursor = 0;
-                this.netCookCookableSweepComplete = true;
+                this.netCookCookableStockForSweep = false;
+                if (!this.netCookCookableSweepComplete)
+                {
+                    this.netCookCookableSweepComplete = true;
+                    this.netCookCookableCacheGeneration++;
+                }
+
                 this.nextNetCookCookableRefreshAt = now + NetCookCookableRefreshSeconds;
             }
         }

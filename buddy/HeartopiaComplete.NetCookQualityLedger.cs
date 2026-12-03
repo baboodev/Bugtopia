@@ -23,9 +23,12 @@ namespace HeartopiaMod
     // this feature piggybacks on its three pictorial dirty flags instead of paying 3 more hook slots
     // (event-hook-slot-budget), per plan §2.1.
     //
-    // Call-site rule: TryRefreshNetCookCollectionStars() does AuraMono work, so it is called only
-    // from the Mass Cook panel paths and the confirmed-collect path (phases 1b/2 wire those), each
-    // behind its own throttle. Never from OnUpdate, never per row (plan §2.1 refresh points).
+        // Call-site rule: TryRefreshNetCookCollectionStars() is the full AuraMono walk. It stays on
+        // the cook-start latch and the confirmed-collect cross-check, which both read the cache
+        // before they return. The recipe dropdown does not call it. While that dropdown is closed
+        // the shell pumps PumpNetCookCollectionStarsIdle a few entries at a time, and it does not
+        // pump at all on the open click or while the list is open. Never from OnUpdate, never per
+        // row (plan §2.1 refresh points).
     // ============================================================================================
     public partial class HeartopiaComplete
     {
@@ -44,6 +47,9 @@ namespace HeartopiaMod
         // Collection entry, hidden 45129 does not) -> star 1..5. Absent key = unknown, and unknown
         // is a real state, not "1★" (plan §2.3): every consumer must show nothing for it.
         private readonly Dictionary<int, int> netCookCollectionStarById = new Dictionary<int, int>(512);
+        // Bumped when Collection stars or the ledger best change, so the recipe grid can skip
+        // rebuilding its under-five filter while those caches are quiet.
+        private int netCookQualityFilterGeneration;
         private int netCookCollectionStarEpoch = -1;
         private bool netCookCollectionStarDirty = true;
         // Rising-edge tracker for the radar-flag piggyback (finding 7): true while the radar's flag
@@ -53,6 +59,13 @@ namespace HeartopiaMod
         private bool netCookCollectionStarHooksRegistered;
         private IntPtr netCookPictorialTryGetMethod = IntPtr.Zero;
         private float netCookCollectionStarNextAttemptAtSec = -999f;
+        // Idle pump only (dropdown closed). One pictorial read per shell tick: the full walk is
+        // hundreds of AuraMono invokes and is what freezes the frame the list opens on.
+        private const int NetCookCollectionStarIdleBudget = 1;
+        private bool netCookCollectionStarChunkActive;
+        private int netCookCollectionStarChunkCursor;
+        private int netCookCollectionStarChunkListGeneration = -1;
+        private Dictionary<int, int> netCookCollectionStarChunkPartial;
 
         // Source B storage (plan §2.2): "best star this install has witnessed". Written by the
         // census-diff path and the inventory seed in phase 1b; declared here so the reader below is
@@ -111,10 +124,50 @@ namespace HeartopiaMod
         // Consumes the dirty flag with a minimum interval (plan §2.1 coalescing rule). Returns true
         // only when a full scan replaced the cache. A failed scan logs once and keeps the previous
         // cache — the grid never blanks out mid-session.
+        // Full walk. Cook-start and collect read the dictionary before they return, so those
+        // callers cannot take the idle chunk. Cancels a partial UI chunk first: a collect that
+        // lands mid-pump must replace the cache in this call, not resume the leftover cursor.
         private bool TryRefreshNetCookCollectionStars()
         {
-            this.EnsureNetCookQualityHooks();
+            this.CancelNetCookCollectionStarChunk();
+            return this.RunNetCookCollectionStarScan(int.MaxValue);
+        }
 
+        // Dropdown-closed pump. No-ops while the recipe list is open so the open frame and the
+        // scroll frames do not share a tick with PictorialSystem. A chunk in progress stays
+        // parked and resumes the next time the list is closed.
+        private void PumpNetCookCollectionStarsIdle(int budget)
+        {
+            if (this.netCookRecipeDropdownOpen || budget <= 0)
+            {
+                return;
+            }
+
+            this.RunNetCookCollectionStarScan(budget);
+        }
+
+        private void CancelNetCookCollectionStarChunk()
+        {
+            this.netCookCollectionStarChunkActive = false;
+            this.netCookCollectionStarChunkCursor = 0;
+            this.netCookCollectionStarChunkListGeneration = -1;
+            if (this.netCookCollectionStarChunkPartial != null)
+            {
+                this.netCookCollectionStarChunkPartial.Clear();
+            }
+        }
+
+        // entryBudget == int.MaxValue commits every recipe in this call. A smaller budget reads
+        // that many entries, keeps the partial dictionary off the published cache, and commits
+        // once the cursor reaches the end. The system pin lives only for this call.
+        private bool RunNetCookCollectionStarScan(int entryBudget)
+        {
+            if (entryBudget <= 0)
+            {
+                return false;
+            }
+
+            this.EnsureNetCookQualityHooks();
             this.ObserveNetCookCollectionStarRadarDirtyEdge();
 
             if (this.netCookCollectionStarEpoch != AuraMonoWorldEpoch)
@@ -123,30 +176,66 @@ namespace HeartopiaMod
                 this.netCookPictorialTryGetMethod = IntPtr.Zero;
                 this.netCookCollectionStarDirty = true;
                 this.netCookCollectionStarRadarEdgeConsumed = false; // new world: a still-set radar flag arms once here, too
+                this.CancelNetCookCollectionStarChunk();
                 // The cache is deliberately NOT cleared on a world change: it is account-wide state,
                 // a successful scan replaces it, and a failed scan keeps the last known stars.
             }
 
-            if (!this.netCookCollectionStarDirty || this.netCookRecipeEntries.Count <= 0)
+            bool chunked = entryBudget != int.MaxValue;
+            int recipeCount = this.netCookRecipeEntries.Count;
+            if (chunked && this.netCookCollectionStarChunkActive
+                && (recipeCount <= 0
+                    || this.netCookCollectionStarChunkCursor > recipeCount
+                    || this.netCookCollectionStarChunkListGeneration != this.netCookRecipeListGeneration))
             {
-                // Nothing to scan yet (recipe cache not ready) or nothing marked — stay dirty.
-                return false;
+                // The recipe list was rebuilt under the cursor. Drop the partial and arm again.
+                this.CancelNetCookCollectionStarChunk();
+                this.netCookCollectionStarDirty = true;
             }
 
-            float now = Time.unscaledTime;
-            if (now < this.netCookCollectionStarNextAttemptAtSec)
+            bool continuing = chunked && this.netCookCollectionStarChunkActive;
+            if (!continuing)
             {
-                return false;
-            }
+                if (!this.netCookCollectionStarDirty || recipeCount <= 0)
+                {
+                    // Nothing to scan yet (recipe cache not ready) or nothing marked — stay dirty.
+                    return false;
+                }
 
-            this.netCookCollectionStarNextAttemptAtSec = now + NetCookCollectionStarScanMinIntervalSec;
-            this.netCookCollectionStarDirty = false;
+                float now = Time.unscaledTime;
+                if (now < this.netCookCollectionStarNextAttemptAtSec)
+                {
+                    return false;
+                }
+
+                this.netCookCollectionStarNextAttemptAtSec = now + NetCookCollectionStarScanMinIntervalSec;
+                this.netCookCollectionStarDirty = false;
+                if (chunked)
+                {
+                    this.netCookCollectionStarChunkActive = true;
+                    this.netCookCollectionStarChunkCursor = 0;
+                    this.netCookCollectionStarChunkListGeneration = this.netCookRecipeListGeneration;
+                    if (this.netCookCollectionStarChunkPartial == null)
+                    {
+                        this.netCookCollectionStarChunkPartial = new Dictionary<int, int>(recipeCount);
+                    }
+                    else
+                    {
+                        this.netCookCollectionStarChunkPartial.Clear();
+                    }
+                }
+            }
 
             try
             {
                 if (!this.EnsureAuraMonoApiReady() || !this.AttachAuraMonoThread()
                     || auraMonoRuntimeInvoke == null || auraMonoObjectGetClass == null)
                 {
+                    if (chunked)
+                    {
+                        this.CancelNetCookCollectionStarChunk();
+                    }
+
                     this.FailNetCookCollectionStarScan("aura mono unavailable");
                     return false;
                 }
@@ -156,6 +245,11 @@ namespace HeartopiaMod
                         "XDTGameSystem.GameplaySystem.Pictorial.PictorialSystem", out systemObj)
                     || systemObj == IntPtr.Zero)
                 {
+                    if (chunked)
+                    {
+                        this.CancelNetCookCollectionStarChunk();
+                    }
+
                     this.FailNetCookCollectionStarScan("PictorialSystem unresolved");
                     return false;
                 }
@@ -164,20 +258,34 @@ namespace HeartopiaMod
                 if (sysPin == 0U)
                 {
                     // Pinning unavailable → no safe scan (auramono-pinning-fail-closed).
+                    if (chunked)
+                    {
+                        this.CancelNetCookCollectionStarChunk();
+                    }
+
                     this.FailNetCookCollectionStarScan("system pin failed");
                     return false;
                 }
 
                 try
                 {
-                    Dictionary<int, int> next = new Dictionary<int, int>(this.netCookRecipeEntries.Count);
-                    for (int i = 0; i < this.netCookRecipeEntries.Count; i++)
+                    Dictionary<int, int> next = chunked
+                        ? this.netCookCollectionStarChunkPartial
+                        : new Dictionary<int, int>(recipeCount);
+                    int start = chunked ? this.netCookCollectionStarChunkCursor : 0;
+                    int end = chunked ? Math.Min(recipeCount, start + entryBudget) : recipeCount;
+                    for (int i = start; i < end; i++)
                     {
                         int recipeId = this.netCookRecipeEntries[i].Key;
                         bool known;
                         int star;
                         if (!this.TryReadNetCookCollectionStar(systemObj, recipeId, out known, out star))
                         {
+                            if (chunked)
+                            {
+                                this.CancelNetCookCollectionStarChunk();
+                            }
+
                             this.FailNetCookCollectionStarScan("entry read failed at " + recipeId);
                             return false;
                         }
@@ -188,13 +296,28 @@ namespace HeartopiaMod
                         }
                     }
 
+                    if (chunked)
+                    {
+                        this.netCookCollectionStarChunkCursor = end;
+                        if (end < recipeCount)
+                        {
+                            return false;
+                        }
+                    }
+
                     this.netCookCollectionStarById.Clear();
                     foreach (KeyValuePair<int, int> pair in next)
                     {
                         this.netCookCollectionStarById[pair.Key] = pair.Value;
                     }
 
+                    this.netCookQualityFilterGeneration++;
                     this.netCookCollectionStarScanFailedLogged = false;
+                    if (chunked)
+                    {
+                        this.CancelNetCookCollectionStarChunk();
+                    }
+
                     return true;
                 }
                 finally
@@ -204,6 +327,11 @@ namespace HeartopiaMod
             }
             catch (Exception ex)
             {
+                if (chunked)
+                {
+                    this.CancelNetCookCollectionStarChunk();
+                }
+
                 this.FailNetCookCollectionStarScan(ex.Message);
                 return false;
             }
@@ -743,6 +871,7 @@ namespace HeartopiaMod
             if (!this.netCookRecipeBestQuality.TryGetValue(recipeId, out best) || star > best)
             {
                 this.netCookRecipeBestQuality[recipeId] = star;
+                this.netCookQualityFilterGeneration++;
             }
 
             if (countsIntoRun && star > this.netCookRunBestCompletedQuality)
@@ -912,6 +1041,7 @@ namespace HeartopiaMod
                     if (!this.netCookRecipeBestQuality.TryGetValue(staticId, out best) || star > best)
                     {
                         this.netCookRecipeBestQuality[staticId] = star;
+                        this.netCookQualityFilterGeneration++;
                     }
 
                     stats.Credited++;
@@ -957,6 +1087,7 @@ namespace HeartopiaMod
         internal void DeserializeNetCookQualityLedger(string raw)
         {
             this.netCookRecipeBestQuality.Clear();
+            this.netCookQualityFilterGeneration++;
             if (string.IsNullOrWhiteSpace(raw))
             {
                 return;
