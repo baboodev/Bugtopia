@@ -268,7 +268,14 @@ namespace HeartopiaMod
             candidate.CurrencyType = this.TryReadAuraMonoStructIntField(itemObj, "currencyType");
             candidate.Price = this.TryReadAuraMonoStructIntField(itemObj, "price");
             candidate.StoreMoneyType = this.TryReadAuraMonoStructIntField(itemObj, "storeMoneyType");
-            candidate.IsUnlock = this.TryReadAuraMonoStructBoolField(itemObj, "isUnlock");
+            // isUnlock was renamed to the field isConditionUnlock. The old name is now a property
+            // (condition plus submit-unlock). The field is the CheckCondition result; fall back
+            // only when that field is absent.
+            IntPtr itemClass = auraMonoObjectGetClass != null ? auraMonoObjectGetClass(itemObj) : IntPtr.Zero;
+            bool hasConditionUnlock = this.FindAuraMonoFieldOnHierarchy(itemClass, "isConditionUnlock") != IntPtr.Zero;
+            candidate.IsUnlock = this.TryReadAuraMonoStructBoolField(
+                itemObj,
+                hasConditionUnlock ? "isConditionUnlock" : "isUnlock");
             candidate.BoughtCount = this.TryReadAuraMonoStructIntField(itemObj, "boughtCount");
             candidate.IsLimitedOne = this.TryReadAuraMonoStructBoolField(itemObj, "isLimitedOne");
             candidate.ItemStaticId = this.TryReadAuraMonoStructNestedIntField(itemObj, "rewardData", "staticId");

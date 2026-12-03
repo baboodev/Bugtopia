@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.InteropServices;
 using UnityEngine;
 
 namespace HeartopiaMod
@@ -22,67 +23,271 @@ namespace HeartopiaMod
 
         private string shopQuickSellStatus = "Idle.";
 
-        // Fashionwave / battle-pass TOKEN sell UI (XDTGame.UI.Panel.BattlePassSellPanel) — the panel
-        // that shows "Available in Fashionwave" items and sells them for the current period token via
+        // Fashionwave / battle-pass TOKEN sell UI. The view is XDTGame.UI.Panel.BattlePassSellPanel;
+        // it shows "Available in Fashionwave" items and sells them for the current period token via
         // RecycleProtocolManager.CmdBattlePassSell (same currency as Auto Sell "Festival For Tokens").
-        // Opened via its OWN static Open() which builds the intent (current period currency +
-        // per-period override prefab) and UIManager.OpenView<BattlePassSellPanel>. Separate from
+        // Since the 2026-12-03 update the view has no static Open(). The game opens the logic
+        // (XDTGame.UI.Logic.BattlePassSellPanelLogic) with
+        // M<IUIManager>.Inst.StartLogic<BattlePassSellPanelLogic>(intent)
+        // (XDTGUI.Module.BattlePass.BattlePassUIModule). A bare OpenView of the panel is an empty
+        // shell. No StartArgs object is passed: OnInitialize then sets sellMode=0 and the current
+        // battle-pass period prefab, which is what the old 0-arg Open() did. Separate from
         // ItemSellPanel above, which is the COIN sell (CmdQuickSell).
-        private const string TokenSellPanelTypeName = "XDTGame.UI.Panel.BattlePassSellPanel";
+        private const string TokenSellLogicTypeName = "XDTGame.UI.Logic.BattlePassSellPanelLogic";
         private string tokenSellPanelStatus = "Idle.";
 
-        // XDT* UI type -> AuraMono only (no managed fallback, per project convention). Invoke the
-        // 0-arg static BattlePassSellPanel.Open(); it self-populates from the active battle-pass period.
+        // XDT* types are AuraMono-only. The logic class declares neither static Open(Intent) nor
+        // static StartLogic (2026-12-03 dump); those are still preferred when a build has one.
+        // Otherwise UIManager.StartLogic(Type, Intent) — the non-generic body of
+        // IUIManager.StartLogic<BattlePassSellPanelLogic> — with Intent.Get() and no StartArgs.
         private void StartTokenSellOpenPanel()
         {
+            if (this.TryStartTokenSellPanel(out string error))
+            {
+                this.tokenSellPanelStatus = "Opened token sell panel.";
+                this.AddMenuNotification(this.tokenSellPanelStatus, new Color(0.45f, 0.88f, 1f));
+                return;
+            }
+
+            this.tokenSellPanelStatus = error ?? "Token sell open failed.";
+            this.AddMenuNotification(this.tokenSellPanelStatus, new Color(1f, 0.55f, 0.45f));
+        }
+
+        private unsafe bool TryStartTokenSellPanel(out string error)
+        {
+            error = null;
             try
             {
                 if (!this.EnsureAuraMonoApiReady() || !this.AttachAuraMonoThread() || auraMonoRuntimeInvoke == null)
                 {
-                    this.tokenSellPanelStatus = "Aura mono runtime not ready.";
-                    this.AddMenuNotification(this.tokenSellPanelStatus, new Color(1f, 0.55f, 0.45f));
-                    return;
+                    error = "Aura mono runtime not ready.";
+                    return false;
                 }
 
-                IntPtr panelClass = this.FindAuraMonoClassByFullName(TokenSellPanelTypeName);
-                if (panelClass == IntPtr.Zero)
+                IntPtr logicClass = this.FindAuraMonoClassByFullName(TokenSellLogicTypeName);
+                if (logicClass == IntPtr.Zero)
                 {
-                    panelClass = this.FindAuraMonoClassInImages(
-                        "XDTGame.UI.Panel",
-                        "BattlePassSellPanel",
+                    logicClass = this.FindAuraMonoClassInImages(
+                        "XDTGame.UI.Logic",
+                        "BattlePassSellPanelLogic",
                         new string[] { "XDTGameUI", "XDTGameUI.dll", "Client", "Client.dll" });
                 }
-                if (panelClass == IntPtr.Zero)
+
+                if (logicClass != IntPtr.Zero)
                 {
-                    this.tokenSellPanelStatus = "BattlePassSellPanel class not found.";
-                    this.AddMenuNotification(this.tokenSellPanelStatus, new Color(1f, 0.55f, 0.45f));
-                    return;
+                    // Declared on this class only. Hierarchy search would also see parents
+                    // (PanelLogic / CPartLogicContainer), which are not the static openers.
+                    IntPtr logicOpen = this.FindDeclaredAuraMonoMethod(logicClass, "Open", 1);
+                    if (logicOpen != IntPtr.Zero)
+                    {
+                        return this.TryInvokeTokenSellLogicOpener(logicOpen, 1, "BattlePassSellPanelLogic.Open(Intent)", out error);
+                    }
+
+                    IntPtr logicStart = this.FindDeclaredAuraMonoMethod(logicClass, "StartLogic", 0);
+                    if (logicStart != IntPtr.Zero)
+                    {
+                        return this.TryInvokeTokenSellLogicOpener(logicStart, 0, "BattlePassSellPanelLogic.StartLogic()", out error);
+                    }
                 }
 
-                IntPtr openMethod = this.FindAuraMonoMethodOnHierarchy(panelClass, "Open", 0);
-                if (openMethod == IntPtr.Zero)
-                {
-                    this.tokenSellPanelStatus = "BattlePassSellPanel.Open() not found.";
-                    this.AddMenuNotification(this.tokenSellPanelStatus, new Color(1f, 0.55f, 0.45f));
-                    return;
-                }
-
-                IntPtr exc = IntPtr.Zero;
-                auraMonoRuntimeInvoke(openMethod, IntPtr.Zero, IntPtr.Zero, ref exc);
-                if (exc != IntPtr.Zero)
-                {
-                    this.tokenSellPanelStatus = "BattlePassSellPanel.Open() raised an exception (no active period?).";
-                    this.AddMenuNotification(this.tokenSellPanelStatus, new Color(1f, 0.55f, 0.45f));
-                    return;
-                }
-
-                this.tokenSellPanelStatus = "Opened token sell panel.";
-                this.AddMenuNotification(this.tokenSellPanelStatus, new Color(0.45f, 0.88f, 1f));
+                return this.TryStartTokenSellViaUiManager(out error);
             }
             catch (Exception ex)
             {
-                this.tokenSellPanelStatus = "Token sell open exception: " + ex.GetType().Name;
-                this.AddMenuNotification(this.tokenSellPanelStatus, new Color(1f, 0.55f, 0.45f));
+                error = "Token sell open exception: " + ex.GetType().Name;
+                return false;
+            }
+        }
+
+        // Static opener on the logic class. Open(Intent) is called with a null intent (no StartArgs),
+        // matching ItemSellPanelLogic.Open. StartLogic() takes no argument.
+        private unsafe bool TryInvokeTokenSellLogicOpener(IntPtr method, int argCount, string label, out string error)
+        {
+            error = null;
+            IntPtr exc = IntPtr.Zero;
+            if (argCount == 0)
+            {
+                auraMonoRuntimeInvoke(method, IntPtr.Zero, IntPtr.Zero, ref exc);
+            }
+            else
+            {
+                IntPtr* args = stackalloc IntPtr[1];
+                args[0] = IntPtr.Zero;
+                auraMonoRuntimeInvoke(method, IntPtr.Zero, (IntPtr)args, ref exc);
+            }
+
+            if (exc != IntPtr.Zero)
+            {
+                error = label + " raised an exception (no active period?).";
+                return false;
+            }
+
+            return true;
+        }
+
+        // IUIManager.StartLogic<BattlePassSellPanelLogic>(Intent.Get()) with no StartArgs.
+        // StartLogic<T>(Intent) only forwards to StartLogic(typeof(T), intent); invoke that 2-arg
+        // method. Inflating the generic and mono_runtime_invoke-ing it is unsafe on this Mono.
+        private unsafe bool TryStartTokenSellViaUiManager(out string error)
+        {
+            error = null;
+            IntPtr uiManagerClass = this.FindAuraMonoClassByFullName("XDTGame.Core.UIManager");
+            if (uiManagerClass == IntPtr.Zero)
+            {
+                uiManagerClass = this.FindAuraMonoClassInImages(
+                    "XDTGame.Core",
+                    "UIManager",
+                    new string[] { "XDTGameUI", "XDTGameUI.dll", "XDTLevelAndEntity", "XDTLevelAndEntity.dll", "Client", "Client.dll" });
+            }
+            if (uiManagerClass == IntPtr.Zero)
+            {
+                error = "UIManager class not found.";
+                return false;
+            }
+
+            IntPtr getInstanceMethod = this.FindAuraMonoMethodOnHierarchy(uiManagerClass, "get_Instance", 0);
+            if (getInstanceMethod == IntPtr.Zero)
+            {
+                error = "UIManager.Instance getter not found.";
+                return false;
+            }
+
+            IntPtr startLogicMethod = this.FindAuraMonoMethodOnHierarchy(uiManagerClass, "StartLogic", 2);
+            if (startLogicMethod == IntPtr.Zero)
+            {
+                error = "UIManager.StartLogic(Type, Intent) not found.";
+                return false;
+            }
+
+            IntPtr intentClass = this.FindAuraMonoClassByFullName("XDTGame.Framework.UI.Intent");
+            if (intentClass == IntPtr.Zero)
+            {
+                intentClass = this.FindAuraMonoClassInImages(
+                    "XDTGame.Framework.UI",
+                    "Intent",
+                    new string[] { "XDTGameUI", "XDTGameUI.dll", "Client", "Client.dll" });
+            }
+            if (intentClass == IntPtr.Zero)
+            {
+                error = "Intent class not found.";
+                return false;
+            }
+
+            IntPtr intentGetMethod = this.FindAuraMonoMethodOnHierarchy(intentClass, "Get", 0);
+            if (intentGetMethod == IntPtr.Zero)
+            {
+                error = "Intent.Get() not found.";
+                return false;
+            }
+
+            if (!this.TryCreateAuraMonoSystemTypeObject(TokenSellLogicTypeName, out IntPtr typeObj) || typeObj == IntPtr.Zero)
+            {
+                error = "BattlePassSellPanelLogic Type object not found.";
+                return false;
+            }
+
+            // Pin before the next invoke. Intent.Get() allocates, and get_Instance can too;
+            // an unpinned Type or manager pointer is not a Mono root. Freed before return.
+            uint typePin = AuraMonoPinNew(typeObj);
+            uint managerPin = 0;
+            uint intentPin = 0;
+            try
+            {
+                IntPtr exc = IntPtr.Zero;
+                IntPtr uiManagerObj = auraMonoRuntimeInvoke(getInstanceMethod, IntPtr.Zero, IntPtr.Zero, ref exc);
+                if (exc != IntPtr.Zero || uiManagerObj == IntPtr.Zero)
+                {
+                    error = "UIManager instance unavailable.";
+                    return false;
+                }
+
+                managerPin = AuraMonoPinNew(uiManagerObj);
+                exc = IntPtr.Zero;
+                IntPtr intentObj = auraMonoRuntimeInvoke(intentGetMethod, IntPtr.Zero, IntPtr.Zero, ref exc);
+                if (exc != IntPtr.Zero)
+                {
+                    error = "Intent.Get() raised an exception.";
+                    return false;
+                }
+                if (intentObj == IntPtr.Zero)
+                {
+                    error = "Intent.Get() returned null.";
+                    return false;
+                }
+
+                intentPin = AuraMonoPinNew(intentObj);
+                IntPtr typeArg = typePin != 0 ? AuraMonoPinTarget(typePin) : typeObj;
+                IntPtr managerArg = managerPin != 0 ? AuraMonoPinTarget(managerPin) : uiManagerObj;
+                IntPtr intentArg = intentPin != 0 ? AuraMonoPinTarget(intentPin) : intentObj;
+                if (typeArg == IntPtr.Zero || managerArg == IntPtr.Zero || intentArg == IntPtr.Zero)
+                {
+                    error = "Token sell arguments lost before StartLogic.";
+                    return false;
+                }
+
+                IntPtr* args = stackalloc IntPtr[2];
+                args[0] = typeArg;
+                args[1] = intentArg; // Intent.Get(), no StartArgs
+                exc = IntPtr.Zero;
+                IntPtr started = auraMonoRuntimeInvoke(startLogicMethod, managerArg, (IntPtr)args, ref exc);
+                if (exc != IntPtr.Zero)
+                {
+                    error = "UIManager.StartLogic(Type, Intent) raised an exception (no active period?).";
+                    return false;
+                }
+                if (started == IntPtr.Zero)
+                {
+                    error = "UIManager.StartLogic(Type, Intent) returned null.";
+                    return false;
+                }
+
+                return true;
+            }
+            finally
+            {
+                AuraMonoPinFree(intentPin);
+                AuraMonoPinFree(managerPin);
+                AuraMonoPinFree(typePin);
+            }
+        }
+
+        // Methods declared on `classPtr` only (mono_class_get_methods does not walk parents).
+        private IntPtr FindDeclaredAuraMonoMethod(IntPtr classPtr, string methodName, int paramCount)
+        {
+            if (classPtr == IntPtr.Zero
+                || auraMonoClassGetMethods == null
+                || auraMonoMethodGetName == null
+                || auraMonoMethodSignature == null
+                || auraMonoSignatureGetParamCount == null)
+            {
+                return IntPtr.Zero;
+            }
+
+            IntPtr iter = IntPtr.Zero;
+            while (true)
+            {
+                IntPtr method = auraMonoClassGetMethods(classPtr, ref iter);
+                if (method == IntPtr.Zero)
+                {
+                    return IntPtr.Zero;
+                }
+
+                string name = Marshal.PtrToStringAnsi(auraMonoMethodGetName(method));
+                if (!string.Equals(name, methodName, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                IntPtr signature = auraMonoMethodSignature(method);
+                if (signature == IntPtr.Zero)
+                {
+                    continue;
+                }
+
+                if (unchecked((int)auraMonoSignatureGetParamCount(signature)) == paramCount)
+                {
+                    return method;
+                }
             }
         }
 
