@@ -84,7 +84,7 @@ namespace HeartopiaMod
     //    next one; during Delay/FeedPrepare/Feeding it stops the loop before a session starts.
     //  - The visible-list block (:307-377): TickPetCareAutoStatsRefresh() once per gated frame
     //    while visible (the source's own per-repaint refresh tick, self-throttled); empty-state
-    //    label "No owned pets found nearby." when the entry count is 0; else pooled 72px rows.
+    //    label "No owned pets found nearby." when the entry count is 0; else pooled rows.
     //    Row = name+type label (entry.Name or NetId fallback + "  (dog)"/"  (cat)" — double
     //    space), the stats line with per-field -1-sentinel "?" fallbacks and the actions/learned
     //    segment ENTIRELY OMITTED when MotionsTotal < 0 (" · actions ?" only — no learned
@@ -96,8 +96,10 @@ namespace HeartopiaMod
     //    snack through BeginFeed's HobbyToolNetId slot — the send the train loop already made,
     //    now reachable without arming that loop. It rides the same show/hide as the Play+Wash
     //    pair but carries a SECOND enable gate (IsPetCareEntryEnergyFull) on its own diff int,
-    //    because the game refuses an energy snack at full vitality. Room for it came out of the
-    //    name label: rowW-200 → rowW-288, the only element on that line with width to give.
+    //    because the game refuses an energy snack at full vitality. The four idle buttons are a
+    //    2×2 grid at the row's right (80×26, 4px gutter): Pet|Energy over Play|Wash. The name
+    //    label is rowW-204 and stops 8px before that grid. Stats, the message, and the feed row
+    //    sit under the grid. Pet shares the Play/Wash show and enable gates.
     //    petCareBusy comes from ONE TryGetPetCareBusyLabel call per gated frame (the source's
     //    single pre-loop call at :325), NEVER per row; IsPetCareEntryActiveSession stays per-row
     //    like the source's :355. Click closures capture the ROW HANDLE (Research idiom); the
@@ -183,6 +185,7 @@ namespace HeartopiaMod
             public GameObject PlayButton;     // idle state pair (:363-375)
             public GameObject WashButton;
             public GameObject EnergyButton;   // this port's own — standalone energy-snack feed
+            public GameObject PetButton;      // headless Pet(uint); same show/enable gate as Play and Wash
             public GameObject FeedButton;
             public GameObject SelectFoodButton;
             public GameObject FoodLabel;
@@ -241,6 +244,10 @@ namespace HeartopiaMod
             public string PetsStatusShown;
             public GameObject RefreshButton;      // "Refresh"/"Show My Pets" caption swap
             public string RefreshShown;
+            public GameObject PetAllDogsButton;
+            public string PetAllDogsShown;
+            public GameObject PetAllCatsButton;
+            public string PetAllCatsShown;
             public Toggle TrainLoopToggle;
             public Toggle KeepTrainingToggle;
             public GameObject PetsEmptyLabel;     // "No owned pets found nearby."
@@ -293,7 +300,8 @@ namespace HeartopiaMod
         // from 224 down is owned by the relayout (three of the four remaining blocks resize).
         private const float UguiPetCareConditionalTopY = 224f;
         private const float UguiPetCarePetRowsTopY = 138f;    // one checkbox row under TrainLoopToggle
-        private const float UguiPetCarePetRowStep = 104f;     // 72px source row + a food-type button
+        private const float UguiPetCarePetRowStep = 134f;     // 104px row + the second button line
+        private const float UguiPetCarePetFeedY = 98f;        // under the 2×2 grid, stats, and message
         private const float UguiPetCareFoodRowStep = 36f;     // :383 petFoodOptionHeight
         private const float UguiPetCareFoodPanelHeight = 300f; // ≈ source :454 (34 + 7*36 + 14)
         private const float UguiPetCareFoodCardClosedHeight = 86f; // :387 — EXACT source formula
@@ -460,6 +468,18 @@ namespace HeartopiaMod
             handle.RefreshButton = this.CreateUguiPrimaryButton(handle.PetsCard.transform, "RefreshButton",
                 handle.RefreshShown, new System.Action(this.OnUguiFeaturesPetCareRefreshClicked));
             PlaceUguiTopLeft(handle.RefreshButton, 16f, 38f, 160f, 30f); // :286
+
+            // Same header row as Refresh. 130px fits "Pet all dogs" / "Pet all cats" inside the card.
+            handle.PetAllDogsShown = this.L("Pet all dogs");
+            handle.PetAllDogsButton = this.CreateUguiPrimaryButton(handle.PetsCard.transform, "PetAllDogsButton",
+                handle.PetAllDogsShown, new System.Action(this.OnUguiFeaturesPetCarePetAllDogsClicked));
+            PlaceUguiTopLeft(handle.PetAllDogsButton, 180f, 38f, 130f, 30f);
+            handle.PetAllCatsShown = this.L("Pet all cats");
+            handle.PetAllCatsButton = this.CreateUguiPrimaryButton(handle.PetsCard.transform, "PetAllCatsButton",
+                handle.PetAllCatsShown, new System.Action(this.OnUguiFeaturesPetCarePetAllCatsClicked));
+            PlaceUguiTopLeft(handle.PetAllCatsButton, 314f, 38f, 130f, 30f);
+            this.SetUguiButtonInteractable(handle.PetAllDogsButton, this.petCareListVisible);
+            this.SetUguiButtonInteractable(handle.PetAllCatsButton, this.petCareListVisible);
 
             handle.TrainLoopToggle = this.CreateUguiCheckbox(handle.PetsCard.transform, "TrainLoopToggle",
                 this.L("Train until all learned (+energy food)"), this.petCareTrainLoopEnabled,
@@ -739,8 +759,8 @@ namespace HeartopiaMod
         }
 
         // ----------------------------------------------------------------------------------------
-        // Pooled MY PETS rows (grow-on-demand, rebind-by-diff, deactivate-not-destroy) — 72px
-        // pitch inside the growing card (the OUTER scroll is the scroller; the card just grows,
+        // Pooled MY PETS rows (grow-on-demand, rebind-by-diff, deactivate-not-destroy).
+        // Pitch is UguiPetCarePetRowStep inside the growing card (the OUTER scroll is the scroller; the card just grows,
         // like the source). Bound every gated frame; when the list is hidden every row deactivates.
         // ----------------------------------------------------------------------------------------
 
@@ -764,47 +784,45 @@ namespace HeartopiaMod
 
             row.NameLabel = this.CreateUguiLabel(root.transform, "Name", "", 12f, Color.white, false);
             this.TrySetUguiLabelBold(row.NameLabel);
-            // :340's rowW-200 shortened to rowW-288: the button tail grew by one 80px button plus
-            // its 4px gutter, and the name is the only element on this line that can give up width.
-            PlaceUguiTopLeft(row.NameLabel, 16f, 0f, rowW - 288f, 18f);
+            // 2×2 grid, right-aligned, 80×26, 4px gutter. Left edge is rowW-180; the name stops 8px before it.
+            PlaceUguiTopLeft(row.NameLabel, 16f, 0f, rowW - 204f, 18f);
 
             row.StatsLabel = this.CreateUguiLabel(root.transform, "Stats", "", 11f, this.UguiKitTextColor(), false);
-            PlaceUguiTopLeft(row.StatsLabel, 16f, 28f, rowW - 32f, 18f); // :352
+            PlaceUguiTopLeft(row.StatsLabel, 16f, 58f, rowW - 32f, 18f);
 
             row.MessageLabel = this.CreateUguiLabel(root.transform, "Message", "", 11f, this.UguiKitTextColor(), false);
-            PlaceUguiTopLeft(row.MessageLabel, 16f, 46f, rowW - 32f, 18f); // :353
+            PlaceUguiTopLeft(row.MessageLabel, 16f, 76f, rowW - 32f, 18f);
 
-            // Button tail (file header): Stop alone in the active-session state; Play+Wash pair
-            // otherwise (all themePrimaryButtonStyle in source). Closures capture the ROW HANDLE —
-            // BoundEntry is rebound every frame, so clicks always act on the live entry.
+            // Stop replaces the grid in the active-session state and stays in the top-right cell.
+            // Closures capture the ROW HANDLE — BoundEntry is rebound every frame.
             UguiPetCarePetRowHandle captured = row;
             row.StopButton = this.CreateUguiPrimaryButton(root.transform, "StopButton", this.L("Stop"),
                 new System.Action(() => this.OnUguiFeaturesPetCarePetStopClicked(captured)));
-            PlaceUguiTopLeft(row.StopButton, rowW - 96f, 0f, 80f, 26f); // :358
+            PlaceUguiTopLeft(row.StopButton, rowW - 96f, 0f, 80f, 26f);
             row.StopButton.SetActive(false);
-            row.PlayButton = this.CreateUguiPrimaryButton(root.transform, "PlayButton", this.L("Play"),
-                new System.Action(() => this.OnUguiFeaturesPetCarePetPlayClicked(captured)));
-            PlaceUguiTopLeft(row.PlayButton, rowW - 180f, 0f, 80f, 26f); // :366
-            row.WashButton = this.CreateUguiPrimaryButton(root.transform, "WashButton", this.L("Wash"),
-                new System.Action(() => this.OnUguiFeaturesPetCarePetWashClicked(captured)));
-            PlaceUguiTopLeft(row.WashButton, rowW - 96f, 0f, 80f, 26f); // :370
-            // This port's own third button: feeds ONE energy snack (PetSystem.GetTools' hobby-tool
-            // item) through BeginFeed's HobbyToolNetId slot. The same send the train loop makes when
-            // a pet runs dry — previously reachable only by arming that loop.
+            row.PetButton = this.CreateUguiPrimaryButton(root.transform, "PetButton", this.L("Pet"),
+                new System.Action(() => this.OnUguiFeaturesPetCarePetPetClicked(captured)));
+            PlaceUguiTopLeft(row.PetButton, rowW - 180f, 0f, 80f, 26f);
             row.EnergyButton = this.CreateUguiPrimaryButton(root.transform, "EnergyButton", this.L("Energy"),
                 new System.Action(() => this.OnUguiFeaturesPetCarePetEnergyClicked(captured)));
-            PlaceUguiTopLeft(row.EnergyButton, rowW - 264f, 0f, 80f, 26f);
+            PlaceUguiTopLeft(row.EnergyButton, rowW - 96f, 0f, 80f, 26f);
+            row.PlayButton = this.CreateUguiPrimaryButton(root.transform, "PlayButton", this.L("Play"),
+                new System.Action(() => this.OnUguiFeaturesPetCarePetPlayClicked(captured)));
+            PlaceUguiTopLeft(row.PlayButton, rowW - 180f, 30f, 80f, 26f);
+            row.WashButton = this.CreateUguiPrimaryButton(root.transform, "WashButton", this.L("Wash"),
+                new System.Action(() => this.OnUguiFeaturesPetCarePetWashClicked(captured)));
+            PlaceUguiTopLeft(row.WashButton, rowW - 96f, 30f, 80f, 26f);
 
             row.FoodShown = this.L("Any Food");
             row.FeedButton = this.CreateUguiPrimaryButton(root.transform, "FeedButton", this.L("Feed"),
                 new System.Action(() => this.OnUguiFeaturesPetCarePetFeedClicked(captured)));
-            PlaceUguiTopLeft(row.FeedButton, 16f, 68f, 64f, 26f);
+            PlaceUguiTopLeft(row.FeedButton, 16f, UguiPetCarePetFeedY, 64f, 26f);
             row.SelectFoodButton = this.CreateUguiPrimaryButton(root.transform, "SelectFoodButton", this.L("Select food"),
                 new System.Action(() => this.OnUguiFeaturesPetCarePetFoodClicked(captured)));
-            PlaceUguiTopLeft(row.SelectFoodButton, 86f, 68f, 108f, 26f);
+            PlaceUguiTopLeft(row.SelectFoodButton, 86f, UguiPetCarePetFeedY, 108f, 26f);
             row.FoodLabel = this.CreateUguiLabel(root.transform, "FoodLabel", row.FoodShown, 11f, this.UguiKitTextColor(), false);
-            PlaceUguiTopLeft(row.FoodLabel, 202f, 68f, Mathf.Max(40f, rowW - 218f), 26f);
-            row.FoodHeart = this.CreateUguiPetCareHeart(root.transform, "FoodHeart", 202f, 73f, 16f);
+            PlaceUguiTopLeft(row.FoodLabel, 202f, UguiPetCarePetFeedY, Mathf.Max(40f, rowW - 218f), 26f);
+            row.FoodHeart = this.CreateUguiPetCareHeart(root.transform, "FoodHeart", 202f, UguiPetCarePetFeedY + 5f, 16f);
             row.FoodHeart.SetActive(false);
 
             row.Root = root;
@@ -818,7 +836,7 @@ namespace HeartopiaMod
             // ONE busy probe per gated frame — the source's single pre-loop call (:325); the
             // per-NETID active-session check stays per-row like the source's :355.
             bool petCareBusy = false;
-            if (count > 0)
+            if (count > 0 || this.petCareListVisible)
             {
                 string petCareBusyLabel;
                 petCareBusy = this.TryGetPetCareBusyLabel(out petCareBusyLabel);
@@ -864,7 +882,7 @@ namespace HeartopiaMod
                     SetUguiGoActive(row.FoodHeart, foodFavorite);
                     float labelX = foodFavorite ? 222f : 202f;
                     float rowW = handle.ContentWidth - 16f;
-                    PlaceUguiTopLeft(row.FoodLabel, labelX, 68f, Mathf.Max(40f, rowW - labelX - 16f), 26f);
+                    PlaceUguiTopLeft(row.FoodLabel, labelX, UguiPetCarePetFeedY, Mathf.Max(40f, rowW - labelX - 16f), 26f);
                 }
                 bool feedBusy = petCareBusy || this.petFeedAllCoroutine != null || Time.realtimeSinceStartup < this.petFeedAllBusyUntil;
                 int feedState = feedBusy ? 0 : 1;
@@ -884,16 +902,18 @@ namespace HeartopiaMod
                     SetUguiGoActive(row.PlayButton, !rowIsActiveSession);
                     SetUguiGoActive(row.WashButton, !rowIsActiveSession);
                     SetUguiGoActive(row.EnergyButton, !rowIsActiveSession);
+                    SetUguiGoActive(row.PetButton, !rowIsActiveSession);
                 }
                 if (!rowIsActiveSession)
                 {
-                    // :365 — BOTH gated together on the one shared flag.
+                    // Play, Wash and Pet share one gate. Energy has its own full-vitality gate.
                     int enabledState = petCareBusy ? 0 : 1;
                     if (enabledState != row.PlayWashEnabledShown)
                     {
                         row.PlayWashEnabledShown = enabledState;
                         this.SetUguiButtonInteractable(row.PlayButton, !petCareBusy);
                         this.SetUguiButtonInteractable(row.WashButton, !petCareBusy);
+                        this.SetUguiButtonInteractable(row.PetButton, !petCareBusy);
                     }
 
                     // Energy carries a SECOND gate the other two do not have: the game refuses an
@@ -917,6 +937,25 @@ namespace HeartopiaMod
                     row.Root.SetActive(false);
                 }
             }
+
+            this.SyncUguiFeaturesPetCarePetAllButton(handle.PetAllDogsButton, ref handle.PetAllDogsShown, true, petCareBusy);
+            this.SyncUguiFeaturesPetCarePetAllButton(handle.PetAllCatsButton, ref handle.PetAllCatsShown, false, petCareBusy);
+        }
+
+        // Header queue buttons. Stop only while that species still has pending netIds or its pet
+        // is in flight. The other species stays disabled for the whole petCareBusy window.
+        // Hidden list: left visible, not interactable, same as the other header controls staying put.
+        private void SyncUguiFeaturesPetCarePetAllButton(GameObject button, ref string shown, bool dogs, bool petCareBusy)
+        {
+            bool stop = this.IsPetCarePetQueueStopTarget(dogs);
+            string label = stop ? this.L("Stop") : (dogs ? this.L("Pet all dogs") : this.L("Pet all cats"));
+            if (!string.Equals(label, shown, StringComparison.Ordinal))
+            {
+                shown = label;
+                this.SetUguiButtonLabel(button, label);
+            }
+
+            this.SetUguiButtonInteractable(button, this.petCareListVisible && (stop || !petCareBusy));
         }
 
         // ----------------------------------------------------------------------------------------
@@ -1473,6 +1512,30 @@ namespace HeartopiaMod
             this.PetPlayLog("Pet wash " + (value ? "enabled" : "disabled"));
         }
 
+        private void OnUguiFeaturesPetCarePetAllDogsClicked()
+        {
+            try
+            {
+                this.OnPetCarePetAllClicked(true);
+            }
+            catch (Exception ex)
+            {
+                ModLogger.Msg("[UguiShell] Pet Care pet all dogs error: " + ex.Message);
+            }
+        }
+
+        private void OnUguiFeaturesPetCarePetAllCatsClicked()
+        {
+            try
+            {
+                this.OnPetCarePetAllClicked(false);
+            }
+            catch (Exception ex)
+            {
+                ModLogger.Msg("[UguiShell] Pet Care pet all cats error: " + ex.Message);
+            }
+        }
+
         // :286-290 — sets visible TRUE (never toggles off) + refresh; the list's appearance
         // lands via the layout signature (+ an immediate refresh for click responsiveness).
         private void OnUguiFeaturesPetCareRefreshClicked()
@@ -1549,6 +1612,22 @@ namespace HeartopiaMod
             catch (Exception ex)
             {
                 ModLogger.Msg("[UguiShell] Pet Care stop error: " + ex.Message);
+            }
+        }
+
+        private void OnUguiFeaturesPetCarePetPetClicked(UguiPetCarePetRowHandle row)
+        {
+            if (row == null || row.BoundEntry == null)
+            {
+                return;
+            }
+            try
+            {
+                this.OnPetCarePetClicked(row.BoundEntry);
+            }
+            catch (Exception ex)
+            {
+                ModLogger.Msg("[UguiShell] Pet Care pet error: " + ex.Message);
             }
         }
 

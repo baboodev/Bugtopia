@@ -102,6 +102,10 @@ namespace HeartopiaMod
         private bool petCareAutoHooksRegistered = false;
         private const string PetFeedEndResultEventName = "XDTDataAndProtocol.Events.PetFeedEndResultEvent";
         private const string PetFavorChangedEventName = "XDTDataAndProtocol.Events.PetFavorChangedEvent";
+        // Global begin (no pet id). Per-netId end; snapshot NetId is the pet.
+        private const string PetInteractionBeginResultEventName = "XDTDataAndProtocol.Events.PetInteractionBeginResultEvent";
+        private const string PetInteractionEndResultEventName = "XDTDataAndProtocol.Events.PetInteractionEndResultEvent";
+        private const int PetInteractionResultEventBytes = 8;
 
         // ---- Headless dog training (protocol-only, no game mode / panels) ----
         private enum PetPlayHeadlessDogState
@@ -209,6 +213,31 @@ namespace HeartopiaMod
         // A read attempted before TableData is live fails; without this the retry would re-walk the
         // whole table on every stats load.
         private float petCareMaxVitalityNextRetryAt = 0f;
+
+        // ---- Headless pet (PetProtocolManager.Pet). One in-flight pet. Not an active session:
+        // it joins TryGetPetCareBusyLabel so the other row actions block, and it does not join
+        // IsPetCareEntryActiveSession, so the row does not show Stop. There is no client cancel.
+        // Pet all dogs / Pet all cats is a queue of netIds on this same session. Pending entries
+        // count as "petting". Stop drops only the pets not yet sent.
+        private enum PetCarePetPhase
+        {
+            Idle,
+            Beginning,
+            Refused,
+            InProgress
+        }
+
+        private PetCarePetPhase petCarePetPhase = PetCarePetPhase.Idle;
+        private uint petCarePetNetId = 0U;
+        private float petCarePetPhaseSentAt = 0f;
+        private const float PetCarePetBeginTimeoutSeconds = 6f;
+        private const float PetCarePetEndTimeoutSeconds = 30f;
+        private readonly List<uint> petCarePetQueue = new List<uint>();
+        private bool petCarePetQueueDogs;
+        private bool petCarePetQueueInFlight;
+        private int petCarePetQueueIndex;
+        private int petCarePetQueueTotal;
+
         // PetProtocolManager.EndFeedResult dispatches Tip(259) when the feed raised vitality.
         private const int PetTipEnergyIncreased = 259;
         // UITipEvent (ScriptsRefactory.DataAndProtocol.Events): tipId(int)@0. AnimalProtocolManager.Tip
@@ -228,6 +257,20 @@ namespace HeartopiaMod
         private const int DogTipPetOccupied = 231;      // pet busy (still eating) -> wait
         private const int DogTipHungry = 240;           // needs normal food -> stop
         private const int DogTipNoVitality = 248;       // needs energy -> feed energy item
+        // BeginPetResult tips (dispatched after PetInteractionBeginResultEvent). Dog and cat
+        // use different ids for the same PetInteractionBeginResult. Not on the begin event itself.
+        private const int PetTipDogAngry = 239;
+        private const int PetTipDogPetBusy = 231;
+        private const int PetTipDogPlayerBusy = 270;
+        private const int PetTipDogHungry = 240;
+        private const int PetTipDogInvalid = 241;
+        private const int PetTipCatAngry = 11014;
+        private const int PetTipCatPetBusy = 11015;
+        private const int PetTipCatPlayerBusy = 11019;
+        private const int PetTipCatHungry = 11025;
+        private const int PetTipCatInvalid = 11016;
+        private const int PetTipNoStamina = 11033;
+        private const int PetTipFeatureClosed = 1000;
 
         // ---- Dog session trace (Auto vs Headless comparison): logs every server event, dog motion
         // change, panel state change and answer send with timestamps while a dog context is active.
@@ -276,6 +319,7 @@ namespace HeartopiaMod
         private IntPtr petPlayAuraPetBeginTeaseMethod = IntPtr.Zero;
         private IntPtr petPlayAuraPetBathingBeginMethod = IntPtr.Zero;
         private IntPtr petPlayAuraPetBathingCancelMethod = IntPtr.Zero;
+        private IntPtr petPlayAuraPetPetMethod = IntPtr.Zero;
 
         // ---- Headless pet wash (protocol-only round loop) ----
         private enum PetPlayHeadlessWashState
@@ -356,9 +400,10 @@ namespace HeartopiaMod
             bool headlessWashActive = this.petPlayHeadlessWashState != PetPlayHeadlessWashState.Idle;
             bool trainLoopActive = this.petCareTrainLoopPhase != PetCareTrainLoopPhase.Idle;
             bool energyFeedActive = this.petCareEnergyFeedPhase != PetCareEnergyFeedPhase.Idle;
+            bool pettingActive = this.petCarePetPhase != PetCarePetPhase.Idle;
             if (!this.petPlayAutoCatEnabled && !this.petPlayAutoDogEnabled && !this.petPlayAutoWashEnabled
                 && !headlessCatActive && !headlessDogActive && !headlessWashActive && !trainLoopActive
-                && !energyFeedActive)
+                && !energyFeedActive && !pettingActive)
             {
                 return;
             }
@@ -407,6 +452,11 @@ namespace HeartopiaMod
             if (energyFeedActive)
             {
                 this.UpdatePetCareEnergyFeed();
+            }
+
+            if (pettingActive)
+            {
+                this.UpdatePetCarePetting();
             }
 
             if (this.petPlayAutoDogEnabled)
@@ -1102,6 +1152,11 @@ namespace HeartopiaMod
             this.RegisterGameEventHookByNetId(PetFeedEndResultEventName, 4, this.OnPetCareFeedEndEvent);
             // Own-pet chemistry grew (global, payload = delta only, no netId) — burst-refresh all rows.
             this.RegisterGameEventHook(PetFavorChangedEventName, 4, this.OnPetCareFavorChangedEvent);
+            // Pet(uint) replies. Installed with the list scan so both detours are up before a click.
+            // The tip hook is the existing UITipEvent registration — BeginPetResult toasts after the begin event.
+            this.RegisterGameEventHook(PetInteractionBeginResultEventName, PetInteractionResultEventBytes, this.OnPetInteractionBeginResultEvent);
+            this.RegisterGameEventHookByNetId(PetInteractionEndResultEventName, PetInteractionResultEventBytes, this.OnPetInteractionEndResultEvent);
+            this.EnsurePetCareTipHook();
         }
 
         private void OnPetCareFeedEndEvent(GameEventSnapshot e)
@@ -1253,6 +1308,13 @@ namespace HeartopiaMod
                 return true;
             }
 
+            // Pending queue entries count as petting so the next send cannot overlap this session.
+            if (this.petCarePetPhase != PetCarePetPhase.Idle || this.petCarePetQueue.Count > 0)
+            {
+                busy = "petting";
+                return true;
+            }
+
             busy = string.Empty;
             return false;
         }
@@ -1359,6 +1421,367 @@ namespace HeartopiaMod
             }
 
             this.StartHeadlessWash(entry.NetId, entry.Name);
+        }
+
+        // ================= Headless pet (MY PETS row button) =================
+        // PetProtocolManager.Pet(uint) sends PetInteractionBeginNetworkCommand. The game's own
+        // OnExecuteAsync is what enters PlayerStatePetPet and the petting camera; this path does not.
+
+        private void OnPetCarePetClicked(PetCareEntry entry)
+        {
+            if (entry == null || entry.NetId == 0U)
+            {
+                return;
+            }
+
+            if (this.TryGetPetCareBusyLabel(out string busy))
+            {
+                this.SetPetCareMessage(entry.NetId, "Busy: " + busy + " already in progress.");
+                return;
+            }
+
+            // Idle and nothing queued: drop leftover index bookkeeping so this pet is not prefixed.
+            this.ResetPetCarePetQueueBookkeeping();
+            this.TrySendPetCarePet(entry);
+        }
+
+        // Shared send for the row button and the species queue. The row click checks
+        // TryGetPetCareBusyLabel first. Later queue pets call this only after the previous
+        // session is idle, so the queue's own "petting" flag does not block the next send.
+        private bool TrySendPetCarePet(PetCareEntry entry)
+        {
+            if (entry == null || entry.NetId == 0U)
+            {
+                return false;
+            }
+
+            this.TryLoadPetCareStats(entry);
+            if (entry.Fullness == 0)
+            {
+                this.SetPetCarePetProgress(entry.NetId, "Pet is hungry - feed it before petting.");
+                return false;
+            }
+
+            if (!this.TryInvokeAuraMonoPetUIntMethod("Pet", ref this.petPlayAuraPetPetMethod, entry.NetId))
+            {
+                this.SetPetCarePetProgress(entry.NetId, "Pet start failed (protocol unavailable).");
+                return false;
+            }
+
+            this.petCarePetPhase = PetCarePetPhase.Beginning;
+            this.petCarePetNetId = entry.NetId;
+            this.petCarePetPhaseSentAt = Time.unscaledTime;
+            this.SetPetCarePetProgress(entry.NetId, "Petting: asking server...");
+            this.PetPlayLog("Pet: Pet sent netId=" + entry.NetId + ".");
+            return true;
+        }
+
+        private void OnPetCarePetAllClicked(bool dogs)
+        {
+            if (this.IsPetCarePetQueueStopTarget(dogs))
+            {
+                int pending = this.petCarePetQueue.Count;
+                this.petCarePetQueue.Clear();
+                if (pending == 0)
+                {
+                    return;
+                }
+
+                if (this.petCarePetPhase == PetCarePetPhase.Idle)
+                {
+                    this.ResetPetCarePetQueueBookkeeping();
+                    this.PetPlayLog("Pet queue stopped.");
+                    return;
+                }
+
+                this.PetPlayLog("Pet queue stopped; the in-flight pet still runs until the server ends it.");
+                return;
+            }
+
+            this.StartPetCarePetQueue(dogs);
+        }
+
+        private bool IsPetCarePetQueueStopTarget(bool dogs)
+        {
+            if (this.petCarePetQueueDogs != dogs || (this.petCarePetQueue.Count == 0 && !this.petCarePetQueueInFlight))
+            {
+                return false;
+            }
+
+            if (this.petCarePetQueue.Count > 0)
+            {
+                return true;
+            }
+
+            return this.petCarePetPhase != PetCarePetPhase.Idle;
+        }
+
+        private void StartPetCarePetQueue(bool dogs)
+        {
+            if (!this.petCareListVisible)
+            {
+                return;
+            }
+
+            if (this.TryGetPetCareBusyLabel(out string busy))
+            {
+                this.petCareListStatus = "Busy: " + busy + " already in progress.";
+                this.PetPlayLog("Pet queue refused: " + busy + " already in progress.");
+                return;
+            }
+
+            this.petCarePetQueue.Clear();
+            for (int i = 0; i < this.petCareEntries.Count; i++)
+            {
+                PetCareEntry entry = this.petCareEntries[i];
+                if (entry == null || entry.IsDog != dogs || entry.NetId == 0U)
+                {
+                    continue;
+                }
+
+                this.TryLoadPetCareStats(entry);
+                if (entry.Fullness == 0)
+                {
+                    continue;
+                }
+
+                this.petCarePetQueue.Add(entry.NetId);
+            }
+
+            if (this.petCarePetQueue.Count == 0)
+            {
+                string none = dogs ? "No dogs to pet." : "No cats to pet.";
+                this.petCareListStatus = none;
+                this.PetPlayLog(none);
+                return;
+            }
+
+            this.petCarePetQueueDogs = dogs;
+            this.petCarePetQueueTotal = this.petCarePetQueue.Count;
+            this.petCarePetQueueIndex = 0;
+            this.petCarePetQueueInFlight = false;
+            this.TryStartNextPetCarePetFromQueue();
+        }
+
+        // Takes the next netId only while the session is idle. A netId that left the list is
+        // dropped. Hungry and invoke failures finish that pet and keep walking. The 30s watchdog
+        // does not call this.
+        private void TryStartNextPetCarePetFromQueue()
+        {
+            if (this.petCarePetPhase != PetCarePetPhase.Idle)
+            {
+                return;
+            }
+
+            while (this.petCarePetQueue.Count > 0)
+            {
+                uint netId = this.petCarePetQueue[0];
+                this.petCarePetQueue.RemoveAt(0);
+                this.petCarePetQueueIndex++;
+                PetCareEntry entry = this.FindPetCareEntry(netId);
+                if (entry == null || entry.NetId == 0U)
+                {
+                    continue;
+                }
+
+                // Set before Pet() so a synchronous end still sees this pet as the queue's.
+                this.petCarePetQueueInFlight = true;
+                if (!this.TrySendPetCarePet(entry))
+                {
+                    this.petCarePetQueueInFlight = false;
+                    continue;
+                }
+
+                // A synchronous end may already have advanced or cleared the queue.
+                return;
+            }
+
+            this.ResetPetCarePetQueueBookkeeping();
+        }
+
+        private void ResetPetCarePetQueueBookkeeping()
+        {
+            this.petCarePetQueue.Clear();
+            this.petCarePetQueueDogs = false;
+            this.petCarePetQueueInFlight = false;
+            this.petCarePetQueueIndex = 0;
+            this.petCarePetQueueTotal = 0;
+        }
+
+        private void SetPetCarePetProgress(uint netId, string message)
+        {
+            this.SetPetCareMessage(netId, this.FormatPetQueueProgress(message));
+        }
+
+        private string FormatPetQueueProgress(string message)
+        {
+            if (this.petCarePetQueueTotal <= 0 || this.petCarePetQueueIndex <= 0 || string.IsNullOrEmpty(message))
+            {
+                return message;
+            }
+
+            string index = this.petCarePetQueueIndex.ToString() + "/" + this.petCarePetQueueTotal.ToString();
+            if (string.Equals(message, "Petting...", StringComparison.Ordinal))
+            {
+                return "Petting " + index + "...";
+            }
+
+            if (message.StartsWith("Petting:", StringComparison.Ordinal))
+            {
+                return "Petting " + index + message.Substring("Petting".Length);
+            }
+
+            return index + " " + message;
+        }
+
+        private void OnPetInteractionBeginResultEvent(GameEventSnapshot e)
+        {
+            // Global event, no pet id. Only the one session we just sent is in Beginning.
+            if (this.petCarePetPhase != PetCarePetPhase.Beginning || this.petCarePetNetId == 0U)
+            {
+                return;
+            }
+
+            // Do not finish here. BeginPetResult dispatches the tip after this hook returns,
+            // and that tip is what names a refusal.
+            if (e.ReadBool(0))
+            {
+                this.petCarePetPhase = PetCarePetPhase.InProgress;
+                this.petCarePetPhaseSentAt = Time.unscaledTime;
+                this.SetPetCarePetProgress(this.petCarePetNetId, "Petting...");
+                return;
+            }
+
+            this.petCarePetPhase = PetCarePetPhase.Refused;
+            this.SetPetCarePetProgress(this.petCarePetNetId, "Pet refused.");
+        }
+
+        private void OnPetInteractionEndResultEvent(GameEventSnapshot e)
+        {
+            if (this.petCarePetPhase == PetCarePetPhase.Idle || e.NetId != this.petCarePetNetId)
+            {
+                return;
+            }
+
+            // showCleanToast (@4) stays with the game.
+            this.FinishPetCarePetting(DescribePetInteractionEnd(e.ReadInt32(0)), true);
+        }
+
+        private void UpdatePetCarePetting()
+        {
+            float waited = Time.unscaledTime - this.petCarePetPhaseSentAt;
+            if (this.petCarePetPhase == PetCarePetPhase.Beginning || this.petCarePetPhase == PetCarePetPhase.Refused)
+            {
+                if (waited > PetCarePetBeginTimeoutSeconds)
+                {
+                    this.FinishPetCarePetting("Pet start timed out.", true);
+                }
+
+                return;
+            }
+
+            if (this.petCarePetPhase == PetCarePetPhase.InProgress && waited > PetCarePetEndTimeoutSeconds)
+            {
+                // The server may still hold the player. Do not send another Pet().
+                this.FinishPetCarePetting("Pet timed out — the server may still have the player busy until it ends the interaction.", false);
+            }
+        }
+
+        private void FinishPetCarePetting(string message, bool continueQueue)
+        {
+            if (this.petCarePetPhase == PetCarePetPhase.Idle)
+            {
+                return;
+            }
+
+            uint netId = this.petCarePetNetId;
+            bool fromQueue = this.petCarePetQueueInFlight;
+            this.petCarePetPhase = PetCarePetPhase.Idle;
+            this.petCarePetNetId = 0U;
+            this.petCarePetQueueInFlight = false;
+            if (!continueQueue)
+            {
+                this.petCarePetQueue.Clear();
+            }
+
+            if (netId != 0U)
+            {
+                if (!string.IsNullOrEmpty(message))
+                {
+                    string shown = (fromQueue && continueQueue) ? this.FormatPetQueueProgress(message) : message;
+                    this.SetPetCareMessage(netId, shown);
+                }
+
+                this.RefreshPetCareEntryStats(netId);
+            }
+
+            this.PetPlayLog("Pet: " + message);
+            if (fromQueue && continueQueue)
+            {
+                this.TryStartNextPetCarePetFromQueue();
+                return;
+            }
+
+            if (this.petCarePetQueue.Count == 0)
+            {
+                this.ResetPetCarePetQueueBookkeeping();
+            }
+        }
+
+        // PetInteractionEndResult: 0 Invalid, 1 GoodMood, 2 BadMood, 3 Angry,
+        // 4 VeryHappy, 5 Happy, 6 Good, 7 Bad, 8 Angry. 4-8 counted; 1-3 finished without counting.
+        private static string DescribePetInteractionEnd(int result)
+        {
+            switch (result)
+            {
+                case 0: return "Petting finished (invalid).";
+                case 1: return "Petting finished (good mood) - did not count.";
+                case 2: return "Petting finished (bad mood) - did not count.";
+                case 3: return "Petting finished (angry) - did not count.";
+                case 4: return "Petted (very happy).";
+                case 5: return "Petted (happy).";
+                case 6: return "Petted.";
+                case 7: return "Petted (bad mood).";
+                case 8: return "Petted (angry).";
+                default: return "Petting finished (result " + result + ").";
+            }
+        }
+
+        // Begin-failure tips only. Any other id stays on the train-loop / energy path.
+        private static bool TryDescribePetCarePetTip(int tipId, out string message)
+        {
+            switch (tipId)
+            {
+                case PetTipDogAngry:
+                case PetTipCatAngry:
+                    message = "Pet is angry - petting unavailable.";
+                    return true;
+                case PetTipDogPetBusy:
+                case PetTipCatPetBusy:
+                    message = "Pet is busy - petting unavailable.";
+                    return true;
+                case PetTipDogPlayerBusy:
+                case PetTipCatPlayerBusy:
+                    message = "Player is busy - petting unavailable.";
+                    return true;
+                case PetTipNoStamina:
+                    message = "No player stamina for petting.";
+                    return true;
+                case PetTipDogHungry:
+                case PetTipCatHungry:
+                    message = "Pet is hungry - feed it before petting.";
+                    return true;
+                case PetTipDogInvalid:
+                case PetTipCatInvalid:
+                    message = "Petting unavailable (invalid).";
+                    return true;
+                case PetTipFeatureClosed:
+                    message = "Petting unavailable (feature closed).";
+                    return true;
+                default:
+                    message = null;
+                    return false;
+            }
         }
 
         // ================= Standalone energy feed (MY PETS row button) =================
@@ -1540,13 +1963,32 @@ namespace HeartopiaMod
         // tease-begin reject codes are recorded, and only while a cat train loop is running.
         private void OnPetCareTipEvent(GameEventSnapshot e)
         {
+            bool petting = this.petCarePetPhase != PetCarePetPhase.Idle;
             if (this.petCareTrainLoopPhase == PetCareTrainLoopPhase.Idle
-                && this.petCareEnergyFeedPhase == PetCareEnergyFeedPhase.Idle)
+                && this.petCareEnergyFeedPhase == PetCareEnergyFeedPhase.Idle
+                && !petting)
             {
                 return;
             }
 
             int tipId = e.ReadInt32(0);
+
+            // Refusal tips arrive after the begin hook. Only beginning/refused; an in-progress
+            // tip is not a begin failure. Unmapped ids fall through to the train/energy path.
+            if (this.petCarePetPhase == PetCarePetPhase.Refused || this.petCarePetPhase == PetCarePetPhase.Beginning)
+            {
+                if (TryDescribePetCarePetTip(tipId, out string petMessage))
+                {
+                    this.FinishPetCarePetting(petMessage, true);
+                    return;
+                }
+            }
+
+            if (this.petCareTrainLoopPhase == PetCareTrainLoopPhase.Idle
+                && this.petCareEnergyFeedPhase == PetCareEnergyFeedPhase.Idle)
+            {
+                return;
+            }
 
             // Same "done eating" signal as the train loop's, for the standalone row feed.
             if (tipId == PetTipEnergyIncreased && this.petCareEnergyFeedPhase == PetCareEnergyFeedPhase.Feeding)
