@@ -646,7 +646,8 @@ namespace HeartopiaMod
             int selectedStaticId = this.autoSellMatchFamily ? 0 : Math.Max(0, this.autoSellSelectedStaticId);
             int selectedStar = Mathf.Clamp(this.autoSellSelectedStar, 0, 5);
             string key = this.GetActiveAutoSellMatchKey();
-            if (selectedStaticId <= 0 && (string.IsNullOrWhiteSpace(key) || key.Length < 2))
+            if (!this.IsAutoSellCategoryMode()
+                && selectedStaticId <= 0 && (string.IsNullOrWhiteSpace(key) || key.Length < 2))
             {
                 this.autoSellLastMatchSummary = "Safety: no item selected (match key empty/too short).";
                 this.autoSellSelectedDetails = "";
@@ -666,7 +667,7 @@ namespace HeartopiaMod
             }
 
             reservedKept = this.ApplyAutoSellReserve(sellItems, reserveGroupsByNetId, bagCountsByNetId);
-            if (!this.autoSellAllMatchingStacks && !this.autoSellFestivalTokensEnabled)
+            if (!this.autoSellAllMatchingStacks && !this.autoSellFestivalTokensEnabled && !this.IsAutoSellCategoryMode())
             {
                 this.LimitAutoSellToSingleStack(sellItems);
             }
@@ -893,6 +894,9 @@ namespace HeartopiaMod
         // the selection identity (staticId) when set, otherwise by descriptor text (typed key or
         // family mode). Star data is resolved only for already-matched items and only when the
         // selection carries a star — the rest of the bag never pays the star-lookup invoke cost.
+        // Category mode skips that key/staticId/exact-star test. It resolves star for stacks whose
+        // entity type is an active category (even though the single-target star is 0) and keeps
+        // StarRate 1..star max. StarRate 0 stays out.
         private void CollectDirectSellItemsMono(int selectedStaticId, int selectedStar, string normalizedKey, Dictionary<uint, int> bagCountsByNetId, Dictionary<uint, string> reserveGroupsByNetId, Dictionary<uint, string> sellDetailsByNetId, List<string> skippedSamples, ref int inspected, ref int skippedStar)
         {
             try
@@ -954,6 +958,36 @@ namespace HeartopiaMod
                             inspected++;
                             if (!this.TryGetDirectBackpackItemNetId(itemObj, out uint netId) || netId == 0U)
                             {
+                                continue;
+                            }
+
+                            if (this.IsAutoSellCategoryMode())
+                            {
+                                if (this.TryGetDirectBackpackItemEntityType(itemObj, out int categoryEntityType)
+                                    && this.AutoSellEntityTypeIsActiveCategory(categoryEntityType))
+                                {
+                                    this.TryGetDirectBackpackItemStaticId(itemObj, out int categoryStaticId);
+                                    string categoryDescriptor = this.GetDirectBackpackItemDescriptor(itemObj);
+                                    this.TryGetDirectBackpackItemCount(itemObj, out int categoryCount);
+                                    categoryCount = Math.Max(1, categoryCount);
+                                    int categoryStar = 0;
+                                    this.TryResolveAutoSellMonoItemStar(netId, itemObj, categoryDescriptor, categoryCount, out categoryStar);
+                                    if (this.AutoSellCategoryMatches(categoryEntityType, categoryStar))
+                                    {
+                                        this.MergeAutoSellBagCount(bagCountsByNetId, netId, categoryCount);
+                                        this.RememberAutoSellCollectedStaticId(netId, categoryStaticId);
+                                        reserveGroupsByNetId[netId] = this.GetAutoSellReserveGroupKey(categoryDescriptor, categoryStar);
+                                        sellDetailsByNetId[netId] = (categoryStar > 0 ? categoryStar + "* " : "") + categoryDescriptor;
+                                    }
+                                    else
+                                    {
+                                        skippedStar++;
+                                        if (skippedSamples.Count < 6)
+                                        {
+                                            skippedSamples.Add("skip star=" + categoryStar + " want<=" + this.ClampedAutoSellStarMax() + " " + categoryDescriptor);
+                                        }
+                                    }
+                                }
                                 continue;
                             }
 
@@ -1058,10 +1092,93 @@ namespace HeartopiaMod
             return key;
         }
 
-        // A selection exists when either the clicked identity (exact mode) or a usable text key
-        // (typed key / family mode) is present.
+        // Cooked food, insects, fish, and bird photos. Fruit, mushrooms, ingredients, and the
+        // other bird type stay out of category mode.
+        private const int AutoSellCategoryEntityInsect = 70;
+        private const int AutoSellCategoryEntityFish = 30;
+        private const int AutoSellCategoryEntityBird = 504;
+        private const int AutoSellCategoryEntityFood = 45;
+
+        private bool IsAutoSellCategoryMode()
+        {
+            return this.autoSellSelectInsects
+                || this.autoSellSelectFish
+                || this.autoSellSelectBirds
+                || this.autoSellSelectFood;
+        }
+
+        private int ClampedAutoSellStarMax()
+        {
+            int starMax = this.autoSellStarMax;
+            if (starMax < 1 || starMax > 5)
+            {
+                return 5;
+            }
+
+            return starMax;
+        }
+
+        private bool AutoSellEntityTypeIsActiveCategory(int entityType)
+        {
+            if (entityType == AutoSellCategoryEntityInsect)
+            {
+                return this.autoSellSelectInsects;
+            }
+
+            if (entityType == AutoSellCategoryEntityFish)
+            {
+                return this.autoSellSelectFish;
+            }
+
+            if (entityType == AutoSellCategoryEntityBird)
+            {
+                return this.autoSellSelectBirds;
+            }
+
+            if (entityType == AutoSellCategoryEntityFood)
+            {
+                return this.autoSellSelectFood;
+            }
+
+            return false;
+        }
+
+        // Grid highlight and the sell scan share this. StarRate 0 never matches.
+        private bool AutoSellCategoryMatches(int entityType, int starRate)
+        {
+            if (!this.AutoSellEntityTypeIsActiveCategory(entityType))
+            {
+                return false;
+            }
+
+            int star = this.NormalizeAutoSellStarRate(starRate);
+            return star >= 1 && star <= this.ClampedAutoSellStarMax();
+        }
+
+        private void ClearAutoSellCategorySelection()
+        {
+            this.autoSellSelectInsects = false;
+            this.autoSellSelectFish = false;
+            this.autoSellSelectBirds = false;
+            this.autoSellSelectFood = false;
+        }
+
+        private void ClearAutoSellSingleTargetIdentity()
+        {
+            this.autoSellItemKey = "";
+            this.autoSellSelectedStaticId = 0;
+            this.autoSellSelectedStar = 0;
+        }
+
+        // A selection exists when category mode is on, or either the clicked identity (exact mode)
+        // or a usable text key (typed key / family mode) is present.
         private bool HasAutoSellSelection()
         {
+            if (this.IsAutoSellCategoryMode())
+            {
+                return true;
+            }
+
             if (!this.autoSellMatchFamily && this.autoSellSelectedStaticId > 0)
             {
                 return true;

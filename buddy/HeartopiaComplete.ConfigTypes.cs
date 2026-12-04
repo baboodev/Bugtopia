@@ -567,6 +567,11 @@ namespace HeartopiaMod
             public bool autoSellHideBagItems;
             public int autoSellSelectedStaticId;
             public int autoSellSelectedStar;
+            public bool autoSellSelectInsects;
+            public bool autoSellSelectFish;
+            public bool autoSellSelectBirds;
+            public bool autoSellSelectFood;
+            public int autoSellStarMax;
             public float autoSellInterval;
             public int autoSellScanSource;
             public bool autoSellFestivalTokensEnabled;

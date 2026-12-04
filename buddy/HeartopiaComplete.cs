@@ -4761,6 +4761,14 @@ namespace HeartopiaMod
         // there is no separate global star filter.
         private int autoSellSelectedStaticId = 0;
         private int autoSellSelectedStar = 0;
+        // Category mass-sell. Any flag turns category mode on; the single-target identity is
+        // cleared when the first flag turns on and is not restored when the last one turns off.
+        // StarRate 0 never matches. Star ≤ N keeps stars 1..N.
+        private bool autoSellSelectInsects = false;
+        private bool autoSellSelectFish = false;
+        private bool autoSellSelectBirds = false;
+        private bool autoSellSelectFood = false;
+        private int autoSellStarMax = 5;
         private bool autoSellFestivalTokensEnabled = false;
         private readonly Dictionary<uint, int> autoSellCollectedStaticIdsByNetId = new Dictionary<uint, int>();
         private Dictionary<uint, string> autoSellLastSellDetailsByNetId = new Dictionary<uint, string>();

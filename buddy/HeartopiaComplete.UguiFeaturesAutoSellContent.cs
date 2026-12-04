@@ -170,6 +170,18 @@ namespace HeartopiaMod
             public string SigName;
         }
 
+        // One category toggle in the strip above the grid. The fill/ring/label are repainted
+        // while the flag is on so the button stays visibly pressed.
+        private sealed class UguiAutoSellCategoryButton
+        {
+            public GameObject Root;
+            public Image Bg;
+            public Image Ring;
+            public GameObject Label;
+            public bool Painted;
+            public bool ShownOn;
+        }
+
         private sealed class UguiShellFeaturesAutoSellHandle
         {
             public GameObject Root;
@@ -225,6 +237,19 @@ namespace HeartopiaMod
             public string StatusShown;
             public GameObject MatchSummaryLabel;
             public string MatchSummaryShown;
+
+            // Category strip above the grid (positions owned by the relayout).
+            public readonly UguiAutoSellCategoryButton[] CategoryButtons = new UguiAutoSellCategoryButton[4];
+            public bool CategoryColorsReady;
+            public Color CategoryOnFill;
+            public Color CategoryOffFill;
+            public Color CategoryOnRing;
+            public Color CategoryOffRing;
+            public Color CategoryOnText;
+            public Color CategoryOffText;
+            public GameObject StarMaxLabel;
+            public string StarMaxShown;
+            public Slider StarMaxSlider;
 
             // Grid region (positions owned by the relayout)
             public GameObject GridHeaderLabel;
@@ -513,6 +538,37 @@ namespace HeartopiaMod
                 handle.MatchSummaryShown, 11f, mutedColor, false);
             PlaceUguiTopLeft(handle.MatchSummaryLabel, 12f, 27f, panelW - 24f, 18f);
 
+            // Category strip. Built once; Relayout places it above the grid. The settings card
+            // stays 204px — this strip lives in the dynamic region under the status card.
+            Color categoryAccent = this.UguiKitAccent();
+            handle.CategoryOnFill = categoryAccent;
+            handle.CategoryOffFill = this.UguiKitControlFill();
+            handle.CategoryOnRing = handle.RingSelected;
+            handle.CategoryOffRing = UguiKitSecondaryRing;
+            handle.CategoryOnText = this.GetUiTextOnAccent(categoryAccent);
+            handle.CategoryOffText = textColor;
+            handle.CategoryColorsReady = true;
+            string[] categoryLabels = new string[]
+            {
+                this.L("Insects"), this.L("Fish"), this.L("Birds"), this.L("Food")
+            };
+            string[] categoryNames = new string[] { "Insects", "Fish", "Birds", "Food" };
+            for (int c = 0; c < categoryLabels.Length; c++)
+            {
+                int categoryIndex = c;
+                GameObject categoryButton = this.CreateUguiSecondaryButton(scrollContent,
+                    "Category" + categoryNames[c], categoryLabels[c],
+                    new System.Action(() => this.OnUguiFeaturesAutoSellCategoryToggled(categoryIndex)));
+                handle.CategoryButtons[c] = this.BindUguiFeaturesAutoSellCategoryButton(categoryButton);
+            }
+
+            handle.StarMaxShown = this.BuildUguiFeaturesAutoSellStarMaxLabel();
+            handle.StarMaxLabel = this.CreateUguiLabel(scrollContent, "StarMaxLabel",
+                handle.StarMaxShown, 12f, textColor, false);
+            handle.StarMaxSlider = this.CreateUguiSlider(scrollContent, "StarMaxSlider",
+                1f, 5f, this.ClampedAutoSellStarMax(), true,
+                new System.Action<float>(this.OnUguiFeaturesAutoSellStarMaxChanged));
+
             // -------- Grid region (:253-347 — positions owned by the relayout) --------
             handle.GridHeaderLabel = this.CreateUguiLabel(scrollContent, "GridHeader", "", 12f, textColor, false);
             this.TrySetUguiLabelBold(handle.GridHeaderLabel);                     // fieldLabelStyle (:260)
@@ -543,6 +599,7 @@ namespace HeartopiaMod
             handle.LayoutSignature = this.ComputeUguiFeaturesAutoSellLayoutSignature();
             this.RelayoutUguiShellFeaturesAutoSell(handle);
             this.SyncUguiFeaturesAutoSellTexts(handle);
+            this.SyncUguiFeaturesAutoSellCategoryControls(handle);
             this.SyncUguiFeaturesAutoSellGrid(handle);
 
             handle.Root = block;
@@ -602,6 +659,169 @@ namespace HeartopiaMod
             return w;
         }
 
+        // Secondary button with Transition.None so the category sync owns the pressed fill.
+        private UguiAutoSellCategoryButton BindUguiFeaturesAutoSellCategoryButton(GameObject button)
+        {
+            UguiAutoSellCategoryButton slot = new UguiAutoSellCategoryButton();
+            slot.Root = button;
+            if (button == null)
+            {
+                return slot;
+            }
+
+            try
+            {
+                Button uiButton = button.GetComponent<Button>();
+                if (uiButton != null)
+                {
+                    uiButton.transition = Selectable.Transition.None;
+                }
+                slot.Bg = button.GetComponent<Image>();
+                Transform ringT = button.transform.Find("Ring");
+                slot.Ring = (ringT != null) ? ringT.GetComponent<Image>() : null;
+                Transform labelT = button.transform.Find("Label");
+                slot.Label = (labelT != null) ? labelT.gameObject : null;
+            }
+            catch { }
+            return slot;
+        }
+
+        // One strip: four category buttons, then the Star ≤ slider. Returns the y under the strip.
+        private float PlaceUguiFeaturesAutoSellCategoryStrip(UguiShellFeaturesAutoSellHandle handle, float yCur)
+        {
+            float panelW = handle.PanelW;
+            float gap = 6f;
+            float btnH = 28f;
+            float btnW = (panelW - (3f * gap)) / 4f;
+            if (btnW < 48f)
+            {
+                btnW = 48f;
+            }
+
+            float x = 8f;
+            UguiAutoSellCategoryButton[] buttons = handle.CategoryButtons;
+            for (int i = 0; buttons != null && i < buttons.Length; i++)
+            {
+                UguiAutoSellCategoryButton button = buttons[i];
+                if (button != null && button.Root != null)
+                {
+                    PlaceUguiTopLeft(button.Root, x, yCur, btnW, btnH);
+                }
+                x += btnW + gap;
+            }
+
+            float sliderRowY = yCur + btnH + 6f;
+            float labelW = 84f;
+            if (handle.StarMaxLabel != null)
+            {
+                PlaceUguiTopLeft(handle.StarMaxLabel, 8f, sliderRowY, labelW, 20f);
+            }
+            float sliderW = panelW - labelW - 6f;
+            if (sliderW < 40f)
+            {
+                sliderW = 40f;
+            }
+            if (handle.StarMaxSlider != null)
+            {
+                PlaceUguiTopLeft(handle.StarMaxSlider.gameObject, 8f + labelW + 6f, sliderRowY, sliderW, 20f);
+            }
+            return sliderRowY + 20f + 8f;
+        }
+
+        private string BuildUguiFeaturesAutoSellStarMaxLabel()
+        {
+            return this.L("Star ≤") + " " + this.ClampedAutoSellStarMax();
+        }
+
+        private string BuildUguiFeaturesAutoSellCategoryTitle()
+        {
+            string title = string.Empty;
+            if (this.autoSellSelectInsects)
+            {
+                title = this.JoinUguiFeaturesAutoSellCategory(title, this.L("Insects"));
+            }
+            if (this.autoSellSelectFish)
+            {
+                title = this.JoinUguiFeaturesAutoSellCategory(title, this.L("Fish"));
+            }
+            if (this.autoSellSelectBirds)
+            {
+                title = this.JoinUguiFeaturesAutoSellCategory(title, this.L("Birds"));
+            }
+            if (this.autoSellSelectFood)
+            {
+                title = this.JoinUguiFeaturesAutoSellCategory(title, this.L("Food"));
+            }
+            return string.IsNullOrEmpty(title) ? "No item selected" : title;
+        }
+
+        private string JoinUguiFeaturesAutoSellCategory(string title, string name)
+        {
+            return string.IsNullOrEmpty(title) ? name : title + ", " + name;
+        }
+
+        private bool IsUguiFeaturesAutoSellCategoryOn(int index)
+        {
+            switch (index)
+            {
+                case 0: return this.autoSellSelectInsects;
+                case 1: return this.autoSellSelectFish;
+                case 2: return this.autoSellSelectBirds;
+                case 3: return this.autoSellSelectFood;
+                default: return false;
+            }
+        }
+
+        private void SyncUguiFeaturesAutoSellCategoryControls(UguiShellFeaturesAutoSellHandle handle)
+        {
+            if (handle == null || !handle.CategoryColorsReady)
+            {
+                return;
+            }
+
+            UguiAutoSellCategoryButton[] buttons = handle.CategoryButtons;
+            for (int i = 0; buttons != null && i < buttons.Length; i++)
+            {
+                UguiAutoSellCategoryButton button = buttons[i];
+                if (button == null)
+                {
+                    continue;
+                }
+
+                bool on = this.IsUguiFeaturesAutoSellCategoryOn(i);
+                if (button.Painted && button.ShownOn == on)
+                {
+                    continue;
+                }
+
+                button.Painted = true;
+                button.ShownOn = on;
+                if (button.Bg != null)
+                {
+                    button.Bg.color = on ? handle.CategoryOnFill : handle.CategoryOffFill;
+                }
+                if (button.Ring != null)
+                {
+                    button.Ring.color = on ? handle.CategoryOnRing : handle.CategoryOffRing;
+                }
+                this.SetUguiLabelColor(button.Label, on ? handle.CategoryOnText : handle.CategoryOffText);
+            }
+        }
+
+        private void ClearUguiFeaturesAutoSellMatchKeyField(UguiShellFeaturesAutoSellHandle handle)
+        {
+            if (handle == null)
+            {
+                return;
+            }
+
+            handle.MatchKeySeen = string.Empty;
+            if (handle.MatchKeyField != null)
+            {
+                try { handle.MatchKeyField.SetTextWithoutNotify(string.Empty); } catch { }
+            }
+        }
+
         // ----------------------------------------------------------------------------------------
         // Layout (the dynamic region below the status card — grid states + trailing block)
         // ----------------------------------------------------------------------------------------
@@ -616,7 +836,7 @@ namespace HeartopiaMod
             bool scanned = items != null;
             int count = scanned ? items.Count : 0;
             bool showGrid = !this.autoSellHideBagItems && count > 0;
-            float yCur = UguiAutoSellDynamicTopY;
+            float yCur = this.PlaceUguiFeaturesAutoSellCategoryStrip(handle, UguiAutoSellDynamicTopY);
 
             SetUguiGoActive(handle.GridHeaderLabel, showGrid);
             SetUguiGoActive(handle.Grid != null ? handle.Grid.Root : null, showGrid);
@@ -747,6 +967,12 @@ namespace HeartopiaMod
                 {
                     handle.KeepSlider.SetValueWithoutNotify(this.autoSellReserveCount);
                 }
+                int starMax = this.ClampedAutoSellStarMax();
+                if (handle.StarMaxSlider != null
+                    && Mathf.RoundToInt(handle.StarMaxSlider.value) != starMax)
+                {
+                    handle.StarMaxSlider.SetValueWithoutNotify(starMax);
+                }
 
                 // Fast labels — IMGUI drew all five per frame; drag/toggle feedback must not lag
                 // the 0.25s tick (Food & Repair slider-label precedent).
@@ -758,6 +984,9 @@ namespace HeartopiaMod
                     this.autoSellFullStack ? "Cap: ignored" : this.LF("Cap: {0}", this.autoSellMaxPerStack));
                 this.SyncUguiSelfLabelText(handle.KeepLabel, ref handle.KeepShown,
                     this.LF("Keep Per Item: {0}", this.autoSellReserveCount));
+                this.SyncUguiSelfLabelText(handle.StarMaxLabel, ref handle.StarMaxShown,
+                    this.BuildUguiFeaturesAutoSellStarMaxLabel());
+                this.SyncUguiFeaturesAutoSellCategoryControls(handle);
                 this.SyncUguiSelfLabelText(handle.StarInfoLabel, ref handle.StarInfoShown,
                     this.BuildUguiFeaturesAutoSellStarInfoText());
                 this.SyncUguiSelfLabelText(handle.SellModeHelpLabel, ref handle.SellModeHelpShown,
@@ -807,23 +1036,37 @@ namespace HeartopiaMod
 
         private void SyncUguiFeaturesAutoSellTexts(UguiShellFeaturesAutoSellHandle handle)
         {
-            // Selected-item card (:112-120) — title, key line, meta, all verbatim conditionals.
-            AutoSellBagItemEntry selectedEntry = this.GetSelectedAutoSellBagItemEntry();
-            string selectedTitle = selectedEntry != null ? selectedEntry.DisplayName : "No item selected";
-            string selectedKey = this.GetActiveAutoSellMatchKey();
-            if (string.IsNullOrWhiteSpace(selectedKey))
+            // Selected-item card. Category mode names the active categories and the star ceiling.
+            // Otherwise the title, key line, and meta stay the single-target conditionals.
+            bool categoryMode = this.IsAutoSellCategoryMode();
+            AutoSellBagItemEntry selectedEntry = categoryMode ? null : this.GetSelectedAutoSellBagItemEntry();
+            string selectedTitle;
+            string keyLine;
+            string selectedMeta;
+            if (categoryMode)
             {
-                selectedKey = "Choose from scanned items or type a key below";
+                selectedTitle = this.BuildUguiFeaturesAutoSellCategoryTitle();
+                keyLine = this.BuildUguiFeaturesAutoSellStarMaxLabel();
+                selectedMeta = this.autoSellLastMatchSummary ?? "No scan yet";
             }
-            string keyLine = (this.autoSellMatchFamily ? "Similar: " : "Exact: ") + selectedKey
-                + (this.autoSellSelectedStar > 0 ? ("  " + this.autoSellSelectedStar + "*") : "");
-            string selectedMeta = selectedEntry != null && selectedEntry.Count > 0
-                ? ("Source: " + this.GetAutoSellStorageLabel(selectedEntry.FromBackpack, selectedEntry.FromWarehouse)
-                    + "  Count: " + selectedEntry.Count
-                    + (selectedEntry.StackCount > 1 ? (" in " + selectedEntry.StackCount + " stacks") : "")
-                    + this.GetAutoSellStarSummary(selectedEntry)
-                    + (selectedEntry.StaticId > 0 ? ("  staticId: " + selectedEntry.StaticId) : ""))
-                : (this.autoSellLastMatchSummary ?? "No scan yet");
+            else
+            {
+                selectedTitle = selectedEntry != null ? selectedEntry.DisplayName : "No item selected";
+                string selectedKey = this.GetActiveAutoSellMatchKey();
+                if (string.IsNullOrWhiteSpace(selectedKey))
+                {
+                    selectedKey = "Choose from scanned items or type a key below";
+                }
+                keyLine = (this.autoSellMatchFamily ? "Similar: " : "Exact: ") + selectedKey
+                    + (this.autoSellSelectedStar > 0 ? ("  " + this.autoSellSelectedStar + "*") : "");
+                selectedMeta = selectedEntry != null && selectedEntry.Count > 0
+                    ? ("Source: " + this.GetAutoSellStorageLabel(selectedEntry.FromBackpack, selectedEntry.FromWarehouse)
+                        + "  Count: " + selectedEntry.Count
+                        + (selectedEntry.StackCount > 1 ? (" in " + selectedEntry.StackCount + " stacks") : "")
+                        + this.GetAutoSellStarSummary(selectedEntry)
+                        + (selectedEntry.StaticId > 0 ? ("  staticId: " + selectedEntry.StaticId) : ""))
+                    : (this.autoSellLastMatchSummary ?? "No scan yet");
+            }
             this.SyncUguiSelfLabelText(handle.SelectedTitle, ref handle.ShownSelTitle, selectedTitle);
             this.SyncUguiSelfLabelText(handle.SelectedKeyLine, ref handle.ShownSelKey, keyLine);
             this.SyncUguiSelfLabelText(handle.SelectedMeta, ref handle.ShownSelMeta, selectedMeta);
@@ -932,17 +1175,25 @@ namespace HeartopiaMod
                     continue;
                 }
 
-                // Highlight must mirror the sell-time match exactly (:292-298): identity
-                // (staticId + star) in exact mode, key + star in family/typed mode. Two-branch
-                // shape verbatim — do NOT simplify.
-                string entrySelectKey = this.autoSellMatchFamily
-                    ? this.GetAutoSellFamilyKey(entry.MatchKey)
-                    : entry.MatchKey;
-                bool isSelected = !this.autoSellMatchFamily && this.autoSellSelectedStaticId > 0
-                    ? (entry.StaticId == this.autoSellSelectedStaticId
-                        && Math.Max(0, entry.StarRate) == this.autoSellSelectedStar)
-                    : (string.Equals(activeAutoSellKey, entrySelectKey, StringComparison.OrdinalIgnoreCase)
-                        && (this.autoSellSelectedStar <= 0 || entry.StarRate == this.autoSellSelectedStar));
+                // Category mode highlights entity type + StarRate 1..star max. Otherwise the
+                // highlight mirrors the sell-time match: identity (staticId + star) in exact
+                // mode, key + star in family/typed mode.
+                bool isSelected;
+                if (this.IsAutoSellCategoryMode())
+                {
+                    isSelected = this.AutoSellCategoryMatches(entry.EntityType, entry.StarRate);
+                }
+                else
+                {
+                    string entrySelectKey = this.autoSellMatchFamily
+                        ? this.GetAutoSellFamilyKey(entry.MatchKey)
+                        : entry.MatchKey;
+                    isSelected = !this.autoSellMatchFamily && this.autoSellSelectedStaticId > 0
+                        ? (entry.StaticId == this.autoSellSelectedStaticId
+                            && Math.Max(0, entry.StarRate) == this.autoSellSelectedStar)
+                        : (string.Equals(activeAutoSellKey, entrySelectKey, StringComparison.OrdinalIgnoreCase)
+                            && (this.autoSellSelectedStar <= 0 || entry.StarRate == this.autoSellSelectedStar));
+                }
 
                 if (w.SigIndex == index && w.SigNetId == entry.NetId && w.SigCount == entry.Count
                     && w.SigStar == entry.StarRate && w.SigSelected == isSelected
@@ -1063,6 +1314,7 @@ namespace HeartopiaMod
                     this.RelayoutUguiShellFeaturesAutoSell(handle);
                 }
                 this.SyncUguiFeaturesAutoSellTexts(handle);
+                this.SyncUguiFeaturesAutoSellCategoryControls(handle);
                 this.SyncUguiFeaturesAutoSellGrid(handle);
             }
             catch (Exception ex)
@@ -1115,11 +1367,14 @@ namespace HeartopiaMod
             {
                 return;
             }
+            // A typed key leaves category mode and uses the existing single-target match.
+            this.ClearAutoSellCategorySelection();
             this.autoSellItemKey = raw;
             // Hand-typed key = plain text matching: no item identity, no star constraint.
             this.autoSellSelectedStaticId = 0;
             this.autoSellSelectedStar = 0;
             try { this.SaveKeybinds(false); } catch { }
+            this.RefreshUguiFeaturesAutoSellAfterAction(handle);
         }
 
         // AutoSell.cs:153-156 — assignment always (double clamp), save only on a real change.
@@ -1212,6 +1467,46 @@ namespace HeartopiaMod
             }
         }
 
+        // Second click clears only that flag. The first flag to turn on drops the single-target
+        // identity and does not put it back when the last flag turns off.
+        private void OnUguiFeaturesAutoSellCategoryToggled(int category)
+        {
+            bool wasCategory = this.IsAutoSellCategoryMode();
+            switch (category)
+            {
+                case 0: this.autoSellSelectInsects = !this.autoSellSelectInsects; break;
+                case 1: this.autoSellSelectFish = !this.autoSellSelectFish; break;
+                case 2: this.autoSellSelectBirds = !this.autoSellSelectBirds; break;
+                case 3: this.autoSellSelectFood = !this.autoSellSelectFood; break;
+                default: return;
+            }
+
+            if (!wasCategory && this.IsAutoSellCategoryMode())
+            {
+                this.ClearAutoSellSingleTargetIdentity();
+                this.ClearUguiFeaturesAutoSellMatchKeyField(this.uguiShellFeaturesAutoSell);
+            }
+
+            try { this.SaveKeybinds(false); } catch { }
+            UguiShellFeaturesAutoSellHandle handle = this.uguiShellFeaturesAutoSell;
+            this.SyncUguiFeaturesAutoSellCategoryControls(handle);
+            this.RefreshUguiFeaturesAutoSellAfterAction(handle);
+        }
+
+        private void OnUguiFeaturesAutoSellStarMaxChanged(float value)
+        {
+            int prev = this.autoSellStarMax;
+            this.autoSellStarMax = Mathf.Clamp(Mathf.RoundToInt(value), 1, 5);
+            if (this.autoSellStarMax == prev)
+            {
+                return;
+            }
+
+            try { this.SaveKeybinds(false); } catch { }
+            // The highlight follows the ceiling immediately while a category is on.
+            this.RefreshUguiFeaturesAutoSellAfterAction(this.uguiShellFeaturesAutoSell);
+        }
+
         // AutoSell.cs:390-399 — the option-pick block verbatim (minus the IMGUI-only
         // dropdownOpen close): source index, list nulled back to "press scan", the shared
         // scroll-pos reset (+ the UGUI grid's own top-snap analog), status + summary, save.
@@ -1298,6 +1593,8 @@ namespace HeartopiaMod
                     return;
                 }
 
+                // A cell click leaves category mode, then the cell becomes the single target.
+                this.ClearAutoSellCategorySelection();
                 this.autoSellItemKey = this.autoSellMatchFamily
                     ? this.GetAutoSellFamilyKey(entry.MatchKey)
                     : entry.MatchKey;
@@ -1323,10 +1620,11 @@ namespace HeartopiaMod
             }
         }
 
-        // AutoSell.cs:349-357 — danger-tier full selection reset, verbatim; the emptied key is
-        // mirrored into the Match Item field immediately.
+        // Full selection reset: the single-target identity and the category flags. The emptied
+        // key is mirrored into the Match Item field immediately. Refresh repaints the strip.
         private void OnUguiFeaturesAutoSellClearClicked()
         {
+            this.ClearAutoSellCategorySelection();
             this.autoSellItemKey = "";
             this.autoSellSelectedStaticId = 0;
             this.autoSellSelectedStar = 0;

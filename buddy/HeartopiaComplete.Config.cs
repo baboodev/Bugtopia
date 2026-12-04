@@ -520,6 +520,11 @@ namespace HeartopiaMod
             data.autoSellHideBagItems = this.autoSellHideBagItems;
             data.autoSellSelectedStaticId = this.autoSellSelectedStaticId;
             data.autoSellSelectedStar = this.autoSellSelectedStar;
+            data.autoSellSelectInsects = this.autoSellSelectInsects;
+            data.autoSellSelectFish = this.autoSellSelectFish;
+            data.autoSellSelectBirds = this.autoSellSelectBirds;
+            data.autoSellSelectFood = this.autoSellSelectFood;
+            data.autoSellStarMax = this.autoSellStarMax;
             data.autoSellInterval = this.autoSellInterval;
             data.autoSellScanSource = this.autoSellScanSource;
             data.autoSellFestivalTokensEnabled = this.autoSellFestivalTokensEnabled;
@@ -1097,6 +1102,14 @@ namespace HeartopiaMod
             this.autoSellHideBagItems = hasAutoSellConfig && data.autoSellHideBagItems;
             this.autoSellSelectedStaticId = Mathf.Max(0, data.autoSellSelectedStaticId);
             this.autoSellSelectedStar = Mathf.Clamp(data.autoSellSelectedStar, 0, 5);
+            this.autoSellSelectInsects = data.autoSellSelectInsects;
+            this.autoSellSelectFish = data.autoSellSelectFish;
+            this.autoSellSelectBirds = data.autoSellSelectBirds;
+            this.autoSellSelectFood = data.autoSellSelectFood;
+            // Absent on old configs, so the deserializer leaves 0. That is outside 1..5 and means 5.
+            this.autoSellStarMax = (data.autoSellStarMax >= 1 && data.autoSellStarMax <= 5)
+                ? data.autoSellStarMax
+                : 5;
             this.autoSellInterval = Mathf.Clamp(data.autoSellInterval > 0f ? data.autoSellInterval : 5f, 1f, 120f);
             this.autoSellScanSource = Mathf.Clamp(data.autoSellScanSource, 0, 2);
             this.autoSellFestivalTokensEnabled = data.autoSellFestivalTokensEnabled;
