@@ -526,7 +526,7 @@ namespace HeartopiaMod
         // Set by the bridge plugin. One null test per dispatched event when the plugin is not loaded.
         internal static Action<string, uint, int> GameEventObserved;
 
-        public void OnInitializeMelon()
+        public void OnInitialize()
         {
             // Breadcrumb trail: pinpoints the running operation when a crash leaves no dump/log.
             Breadcrumbs.Init();
@@ -647,12 +647,6 @@ namespace HeartopiaMod
             // ou.end, so the mod's self-cost measurement spans the whole of OnUpdate. Begin also
             // grades the PREVIOUS frame's delta and is what emits the hitch / drop log lines.
             this.BeginFpsWatchdogFrame();
-            // One-shot (MelonSceneHookCleanup.cs): remove the two permanent inline hooks MelonLoader
-            // writes into GameAssembly.dll's .text for its scene callbacks. Runs here because under
-            // MelonLoader this very callback is driven by SM_Component, so reaching this line proves
-            // the pump the scene hook was needed to create already exists. Hard no-op under BepInEx
-            // (and one bool test per frame afterwards).
-            this.TryCleanupMelonSceneHooks();
             // Managed coroutine scheduler (ModCoroutines.cs). Stepped here so `yield return null`
             // resumes after Update, as under Unity. Replaces the il2cpp-injected enumerator bridge —
             // the last thing that pulled ClassInjector (and its 5 GameAssembly .text detours) in.
@@ -671,6 +665,7 @@ namespace HeartopiaMod
             // Direct game-icon loads (docs/ITEM_ICON_PIPELINE.md): drain completed sprite loads,
             // time out stuck ones. No-op (two dictionary count checks) while idle.
             this.ProcessGameIconLoads();
+            this.AdvanceWorldSettleCarry(Time.unscaledTime);
             // NOTE: the mod installs NO IL2CPP-.text Harmony patches anymore. Surfaces #2 (NetCook)
             // and #3 (Physics) were deleted; #4 (Transform.position/rotation setters) was migrated —
             // noclip/teleport drive the game's own PlayerMoveComponent and mouse-look drives the
@@ -3725,12 +3720,6 @@ namespace HeartopiaMod
 
 
 
-#if BEPINEX
-#endif
-
-#if BEPINEX
-
-#endif
 
 
 
@@ -3746,13 +3735,6 @@ namespace HeartopiaMod
 
 
 
-#if BEPINEX
-
-
-
-
-
-#endif
 
 
 
@@ -5285,7 +5267,7 @@ namespace HeartopiaMod
 
 
 
-        public void OnDeinitializeMelon()
+        public void OnDeinitialize()
         {
             // Final word on the injection gates before the process goes away (InjectionGateCanary.cs).
             InjectionGateCanary.SampleOnShutdown();

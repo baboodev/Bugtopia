@@ -181,7 +181,7 @@ namespace HeartopiaMod
         /// <summary>Human-readable version for UI (e.g. 1.8.0 (4a31f61)).</summary>
         public const string Display = "$displayEscaped";
 
-        /// <summary>SemVer core for BepInEx/MelonLoader metadata (e.g. 1.8.0).</summary>
+        /// <summary>SemVer core for BepInEx metadata (e.g. 1.8.0).</summary>
         public const string Numeric = "$numericEscaped";
 
         public const string Sha = "$shaEscaped";

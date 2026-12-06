@@ -30,9 +30,9 @@ namespace HeartopiaMod
     //
     // Hard-won interop facts baked into this file (verified against gameassembly-dumps for THIS
     // game build, Unity 2020.3.13 — do not rediscover):
-    //  - UnityEngine.UI survived IL2CPP stripping intact. The TMP namespace is UNprefixed (TMPro)
-    //    in the BepInEx interop but PREFIXED (Il2CppTMPro) in MelonLoader's — which is why every
-    //    TMP type ref lives in UguiKitTmp.cs behind the UguiTmpTypesLoadable() runtime probe.
+    //  - UnityEngine.UI survived IL2CPP stripping intact. BepInEx interop uses unprefixed TMPro.
+    //    TMP type refs live in UguiKitTmp.cs behind the UguiTmpTypesLoadable() probe so a prefixed
+    //    generator falls back to legacy Text.
     //  - TMP_Dropdown / TMP_InputField are STRIPPED — Dropdown caption/items must be legacy Text
     //    (Dropdown.captionText/itemText are typed Text), which is why the kit resolves a legacy
     //    Font alongside the TMP font.

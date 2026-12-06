@@ -1,6 +1,6 @@
 # Features Reference
 
-Complete feature catalog for **Bugtopia**. Works identically under MelonLoader and BepInEx (same `HeartopiaComplete` core). Menu toggled with **Insert** by default. Labels support en, es, zh-CN, pt-BR.
+Complete feature catalog for **Bugtopia** (BepInEx). Menu toggled with **Insert** by default. Labels support en, es, zh-CN, pt-BR.
 
 ---
 
@@ -2750,7 +2750,7 @@ Legacy / experimental files on disk but **excluded from `buddy.csproj`**:
 | `InsectFarm.cs` | Replaced by `InsectNetFarm` |
 | `MonoEcs*.cs`, `RuntimeDump.cs`, `FishingAutoDump.cs` | Research / dump tooling (see `test` branch) |
 
-Loader entry points **`MelonLoaderPlugin.cs`**, **`BepInExPlugin.cs`**, **`ModLogger.cs`**, and **`ModCoroutines.cs`** are compiled and required for every build.
+Loader entry **`BepInExPlugin.cs`**, plus **`ModLogger.cs`** and **`ModCoroutines.cs`**, are compiled and required for every build.
 
 ---
 

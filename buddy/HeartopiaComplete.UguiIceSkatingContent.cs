@@ -368,7 +368,7 @@ namespace HeartopiaMod
             // -------- Conditional logs line (:4163-4167 — iff AutoIceSkatingLogsEnabled) --------
             handle.LogsHintVisible = AutoIceSkatingLogsEnabled;
             handle.LogsHintLabel = this.CreateUguiLabel(scrollContent, "LogsHint",
-                "Logs: BepInEx/LogOutput.log or MelonLoader/Latest.log", 14f, textColor, false);
+                "Logs: BepInEx/LogOutput.log", 14f, textColor, false);
             PlaceUguiTopLeft(handle.LogsHintLabel, 8f, 448f, panelW, 22f);
             handle.LogsHintLabel.SetActive(handle.LogsHintVisible);
 

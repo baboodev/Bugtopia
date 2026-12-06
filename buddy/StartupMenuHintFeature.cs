@@ -11,7 +11,7 @@ namespace HeartopiaMod
     // sees that screen: nothing in the game itself says which key exists. This is the in-game half
     // of that hint.
     //
-    // Timing: straight from OnInitializeMelon, NOT the world-ready gate. The gate never opens for a
+    // Timing: straight from OnInitialize, NOT the world-ready gate. The gate never opens for a
     // session that ends at the login screen, which is exactly the session where someone is hunting
     // for the menu. Nothing here touches game code — the toast stack is pure Unity UI and already
     // renders this early (LoadUiTheme's own "UI theme loaded" toast rides the same moment, and

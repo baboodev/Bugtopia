@@ -124,7 +124,7 @@ namespace HeartopiaMod
                     // Deferred to the first tick, not done in Load(): the mod is only constructed once
                     // we KNOW the pump is alive, so a dead pump can never leave a half-initialised mod.
                     _mod = new HeartopiaComplete();
-                    _mod.OnInitializeMelon();
+                    _mod.OnInitialize();
                     PlayerLoopPumpMarker.Clear();
                     ModLogger.Msg("[PlayerLoopProbe] first tick — mod now driven by the Unity player loop "
                                   + "(no MonoBehaviour injected by this mod).");
@@ -489,7 +489,7 @@ namespace HeartopiaMod
         {
             _shuttingDown = true;
             Disable();
-            try { _mod?.OnDeinitializeMelon(); }
+            try { _mod?.OnDeinitialize(); }
             catch { }
         }
     }

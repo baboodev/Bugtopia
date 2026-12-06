@@ -1,9 +1,7 @@
-# Builds all three flavors (ReleaseShip): Loader=MelonLoader / BepInEx / Universal, then every
-# plugins\*\*.csproj against the BepInEx dll this release publishes. On v* tags it publishes those
-# mod DLLs and the plugin DLLs. Universal works under either loader; the single-loader builds need
-# only that loader. Build deps come from unified-ci-deps.zip on the 'deps' release (regenerate with
-# ci/prepare-ci-deps.ps1 from an install that has both loaders). internal-plugins is not in the
-# checkout, so it is not built here.
+# Builds ReleaseShip with Loader=BepInEx, then every plugins\*\*.csproj against the BepInEx dll this
+# release publishes. On v* tags it publishes that mod DLL and the plugin DLLs. Build deps come from
+# unified-ci-deps.zip on the 'deps' release (regenerate with ci/prepare-ci-deps.ps1 from a BepInEx
+# install). internal-plugins is not in the checkout, so it is not built here.
 name: ReleaseShip
 
 # Tags only. Every step here exists to produce a release, and the two NativeAOT publishes at the
@@ -49,7 +47,7 @@ jobs:
       - name: Restore build dependencies
         shell: pwsh
         env:
-          DEPS_URL_SECRET: ${{ secrets.MELONLOADER_CI_DEPS_URL }}
+          DEPS_URL_SECRET: ${{ secrets.CI_DEPS_URL }}
           DEPS_URL_INPUT: ${{ github.event.inputs.deps_url }}
           # Read by `gh` below. The deps download used to be an anonymous API call, which is 60
           # requests/hour per IP — and runner IPs are shared, so it failed on someone else's
@@ -94,18 +92,15 @@ jobs:
           if (-not $haveZip) {
             throw @"
           Unified CI dependencies are not configured.
-          1. Run: pwsh ci/prepare-ci-deps.ps1 -HeartopiaDir '<Game>'   (needs an install with BOTH loaders)
+          1. Run: pwsh ci/prepare-ci-deps.ps1 -HeartopiaDir '<Game>'   (needs a BepInEx install)
           2. Upload ci/unified-ci-deps.zip to the GitHub release tagged deps, or
-          3. Set repository secret MELONLOADER_CI_DEPS_URL to a direct download URL.
+          3. Set repository secret CI_DEPS_URL to a direct download URL.
           "@
           }
 
           Expand-Archive -Path $zipPath -DestinationPath $depsRoot -Force
 
           $required = @(
-            "MelonLoader\net6\MelonLoader.dll",
-            "MelonLoader\net6\Il2CppInterop.Runtime.dll",
-            "MelonLoader\Il2CppAssemblies\Il2Cppmscorlib.dll",
             "BepInEx\core\BepInEx.Core.dll",
             "BepInEx\core\BepInEx.Unity.IL2CPP.dll",
             "BepInEx\core\MonoMod.RuntimeDetour.dll",
@@ -114,15 +109,13 @@ jobs:
             # Added with Settings->Game Keys. Listed here so a STALE archive fails at this step with
             # the regenerate instructions, instead of as a puzzling CS0234 three steps later.
             "BepInEx\interop\Unity.InputSystem.dll",
-            "MelonLoader\Il2CppAssemblies\Unity.InputSystem.dll",
             # Added with the Aura Farm walk-to-node mode (UnityEngine.AI.NavMesh path following).
-            "BepInEx\interop\UnityEngine.AIModule.dll",
-            "MelonLoader\Il2CppAssemblies\UnityEngine.AIModule.dll"
+            "BepInEx\interop\UnityEngine.AIModule.dll"
           )
           foreach ($rel in $required) {
             $path = Join-Path $depsRoot $rel
             if (-not (Test-Path $path)) {
-              throw "Dependency archive is missing required file: $rel (regenerate unified-ci-deps.zip with ci/prepare-ci-deps.ps1 from an install that has both loaders)."
+              throw "Dependency archive is missing required file: $rel (regenerate unified-ci-deps.zip with ci/prepare-ci-deps.ps1 from a BepInEx install)."
             }
           }
 
@@ -131,27 +124,23 @@ jobs:
       # it. Copying them out before those builds run is simpler and less fragile than fighting
       # MSBuild over the output path.
       #
-      # Universal ships as a DLL of its own; BepInEx goes inside the offline-nolink launcher.
-      - name: Build Universal and BepInEx without the Telegram link (Telegram=false)
+      - name: Build BepInEx without the Telegram link
         shell: pwsh
         run: |
           $deps = "${{ github.workspace }}\ci\heartopia"
           New-Item -ItemType Directory -Force dist | Out-Null
-          foreach ($loader in 'Universal', 'BepInEx') {
-            Write-Host "::group::Build $loader (no link)"
-            dotnet build buddy/buddy.csproj `
-              -c ReleaseShip `
-              -p:Loader=$loader `
-              -p:Telegram=false `
-              -p:HeartopiaDir="$deps" `
-              -p:ContinuousIntegrationBuild=true `
-              --nologo
-            if ($LASTEXITCODE -ne 0) { throw "Build failed for $loader (Telegram=false)" }
-            Write-Host "::endgroup::"
-            $name = $loader.ToLowerInvariant()
-            Copy-Item buddy/bin/$loader/ReleaseShip/bugtopia.dll dist/bugtopia-$name-nolink.dll
-            Copy-Item buddy/bin/$loader/ReleaseShip/bugtopia.pdb dist/bugtopia-$name-nolink.pdb
-          }
+          Write-Host "::group::Build BepInEx (no link)"
+          dotnet build buddy/buddy.csproj `
+            -c ReleaseShip `
+            -p:Loader=BepInEx `
+            -p:Telegram=false `
+            -p:HeartopiaDir="$deps" `
+            -p:ContinuousIntegrationBuild=true `
+            --nologo
+          if ($LASTEXITCODE -ne 0) { throw "Build failed for BepInEx (Telegram=false)" }
+          Write-Host "::endgroup::"
+          Copy-Item buddy/bin/BepInEx/ReleaseShip/bugtopia.dll dist/bugtopia-bepinex-nolink.dll
+          Copy-Item buddy/bin/BepInEx/ReleaseShip/bugtopia.pdb dist/bugtopia-bepinex-nolink.pdb
 
       # Guards the guarantee. FEATURE_TELEGRAM strips the code AND its string literals, but only
       # for code that is actually inside the #if — a future edit could reintroduce the URL outside
@@ -170,7 +159,7 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           $needles = @('t.me', 'bugtopiamod', 'Telegram', 'Bugtopia News', 'OpenURL')
-          foreach ($file in 'bugtopia-universal-nolink.dll', 'bugtopia-bepinex-nolink.dll') {
+          foreach ($file in 'bugtopia-bepinex-nolink.dll') {
             $bytes = [System.IO.File]::ReadAllBytes("dist/$file")
             $text8   = [System.Text.Encoding]::UTF8.GetString($bytes)
             $text16a = [System.Text.Encoding]::Unicode.GetString($bytes)
@@ -186,48 +175,50 @@ jobs:
             Write-Host "No Telegram traces found in $file."
           }
 
-      - name: Build all flavors (MelonLoader, BepInEx, Universal)
+      - name: Build BepInEx (ReleaseShip)
         shell: pwsh
         run: |
           $deps = "${{ github.workspace }}\ci\heartopia"
-          foreach ($loader in 'MelonLoader', 'BepInEx', 'Universal') {
-            Write-Host "::group::Build $loader"
-            dotnet build buddy/buddy.csproj `
-              -c ReleaseShip `
-              -p:Loader=$loader `
-              -p:HeartopiaDir="$deps" `
-              -p:ContinuousIntegrationBuild=true `
-              --nologo
-            if ($LASTEXITCODE -ne 0) { throw "Build failed for Loader=$loader" }
-            Write-Host "::endgroup::"
-          }
+          Write-Host "::group::Build BepInEx"
+          dotnet build buddy/buddy.csproj `
+            -c ReleaseShip `
+            -p:Loader=BepInEx `
+            -p:HeartopiaDir="$deps" `
+            -p:ContinuousIntegrationBuild=true `
+            --nologo
+          if ($LASTEXITCODE -ne 0) { throw "Build failed for Loader=BepInEx" }
+          Write-Host "::endgroup::"
 
       # Positive control for the check above: if the link ever silently stopped shipping in the
-      # normal builds, the "no traces" test would still pass and prove nothing.
-      - name: Verify the regular Universal build DOES contain the link
+      # normal build, the "no traces" test would still pass and prove nothing.
+      - name: Verify the regular BepInEx build DOES contain the link
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $bytes = [System.IO.File]::ReadAllBytes("buddy/bin/Universal/ReleaseShip/bugtopia.dll")
+          $bytes = [System.IO.File]::ReadAllBytes("buddy/bin/BepInEx/ReleaseShip/bugtopia.dll")
           # Both alignments — see the note on the step above. This check failed for exactly that
           # reason: the URL was present all along, at an odd offset.
           $text16a = [System.Text.Encoding]::Unicode.GetString($bytes)
           $text16b = [System.Text.Encoding]::Unicode.GetString($bytes, 1, $bytes.Length - 1)
           if (-not ($text16a.Contains('bugtopiamod') -or $text16b.Contains('bugtopiamod'))) {
-            throw "The regular Universal build is missing the Bugtopia News link — Telegram=true is the default, so this should never happen."
+            throw "The regular BepInEx build is missing the Bugtopia News link — Telegram=true is the default, so this should never happen."
           }
           Write-Host "Link present in the regular build, as expected."
 
       - name: Stage renamed release files
         shell: pwsh
         run: |
+          $ErrorActionPreference = "Stop"
           New-Item -ItemType Directory -Force dist | Out-Null
-          Copy-Item buddy/bin/MelonLoader/ReleaseShip/bugtopia.dll dist/bugtopia-melonloader.dll
-          Copy-Item buddy/bin/BepInEx/ReleaseShip/bugtopia.dll     dist/bugtopia-bepinex.dll
-          Copy-Item buddy/bin/Universal/ReleaseShip/bugtopia.dll   dist/bugtopia-universal.dll
-          Copy-Item buddy/bin/MelonLoader/ReleaseShip/bugtopia.pdb dist/bugtopia-melonloader.pdb
-          Copy-Item buddy/bin/BepInEx/ReleaseShip/bugtopia.pdb     dist/bugtopia-bepinex.pdb
-          Copy-Item buddy/bin/Universal/ReleaseShip/bugtopia.pdb   dist/bugtopia-universal.pdb
+          $legacyLoaderDir = 'Mel' + 'onLoader'
+          foreach ($stale in @(
+              "buddy/bin/$legacyLoaderDir/ReleaseShip/bugtopia.dll",
+              "buddy/bin/Universal/ReleaseShip/bugtopia.dll"
+            )) {
+            if (Test-Path $stale) { throw "Unexpected build output still present: $stale" }
+          }
+          Copy-Item buddy/bin/BepInEx/ReleaseShip/bugtopia.dll dist/bugtopia-bepinex.dll
+          Copy-Item buddy/bin/BepInEx/ReleaseShip/bugtopia.pdb dist/bugtopia-bepinex.pdb
 
       # Once, against the BepInEx dll just staged. The mod builds above pass
       # ContinuousIntegrationBuild, which skips the csproj's own plugin target, so a flavor build
@@ -299,15 +290,12 @@ jobs:
             $extra = if ($_.Name -eq "BugtopiaMcp.dll") { " The agent bridge; it listens only while Enabled." } else { "" }
             "- **$($_.Name)** — copy into %LocalLow%\Bugtopia\Plugins and turn Enabled on.$extra"
           }) -join "`n"
-          $notes = "Four builds:`n- **bugtopia-universal.dll** — one DLL for both loaders (Mods\ or BepInEx\plugins\).`n- **bugtopia-bepinex.dll** — BepInEx only (BepInEx\plugins\).`n- **bugtopia-melonloader.dll** — MelonLoader only (Mods\).`n- **bugtopia-universal-nolink.dll** — same as universal, built without the Bugtopia News link (no URL or channel reference anywhere in the binary).`n`nDisk plugins, built against bugtopia-bepinex.dll:`n$pluginNotes`n`nAnd the launcher, one exe with everything inside it:`n- **Bugtopia-Launcher-*-offline.exe** — carries this release's mod; downloads nothing, ever.`n- **Bugtopia-Launcher-*-online.exe** — carries no mod and fetches the newest release itself.`n- **Bugtopia-Launcher-*-offline-nolink.exe** — the offline launcher, carrying the BepInEx mod built without the Bugtopia News link.`n`n$generated"
+          $notes = "Mod DLL:`n- **bugtopia-bepinex.dll** — BepInEx (BepInEx\plugins\).`n`nDisk plugins, built against bugtopia-bepinex.dll:`n$pluginNotes`n`nAnd the launcher, one exe with everything inside it:`n- **Bugtopia-Launcher-*-offline.exe** — carries this release's mod; downloads nothing, ever.`n- **Bugtopia-Launcher-*-online.exe** — carries no mod and fetches the newest release itself.`n- **Bugtopia-Launcher-*-offline-nolink.exe** — the offline launcher, carrying the BepInEx mod built without the Bugtopia News link.`n`n$generated"
 
           # Globbed rather than named: the launcher files carry the version in their names, and the
           # plugin files are whatever plugins\ produced. Pdb files stay out of the release.
           $assets = @(
             "dist/bugtopia-bepinex.dll"
-            "dist/bugtopia-melonloader.dll"
-            "dist/bugtopia-universal.dll"
-            "dist/bugtopia-universal-nolink.dll"
           ) + (Get-ChildItem "dist" -Filter "Bugtopia-Launcher-*.exe" | ForEach-Object { $_.FullName }) `
             + $pluginDlls.FullName
 

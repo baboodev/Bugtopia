@@ -19,7 +19,7 @@ Specialized docs (still valid, linked from here):
 
 ## 1. Executive summary
 
-Heartopia is a **hybrid IL2CPP + embedded Mono** Unity game. The mod is a **single `bugtopia.dll`** loaded by **MelonLoader** or **BepInEx IL2CPP** (one loader per build). Almost all logic lives in one partial class `HeartopiaComplete` (~58k lines) split across feature files; farms are static controllers ticked from `OnUpdate`.
+Heartopia is a **hybrid IL2CPP + embedded Mono** Unity game. The mod is a **single `bugtopia.dll`** loaded by **BepInEx IL2CPP**. Almost all logic lives in one partial class `HeartopiaComplete` (~58k lines) split across feature files; farms are static controllers ticked from `OnUpdate`.
 
 The mod talks to the game through **four access channels**:
 
@@ -67,7 +67,7 @@ flowchart TB
 | Layer | Physical location | Role |
 |-------|-------------------|------|
 | **IL2CPP** | `<Game>/GameAssembly.dll`, `xdt_Data/il2cpp_data/Metadata/global-metadata.dat` | Bootstrap, engine, launcher; Harmony targets at runtime |
-| **Interop stubs** | `<Game>/BepInEx/interop/` or `<Game>/MelonLoader/Il2CppAssemblies/` | Managed wrappers (`Il2Cpp*`) for compile-time references and `AppDomain` reflection |
+| **Interop stubs** | `<Game>/BepInEx/interop/` | Managed wrappers (`Il2Cpp*`) for compile-time references and `AppDomain` reflection |
 | **Embedded Mono** | Game ships Mono module; logical images mirror `EcsClient`, `XDTLevelAndEntity`, etc. | Parallel managed universe accessed via `mono_class_from_name` / `mono_runtime_invoke` |
 
 **Important:** Interop assemblies are **not a full export** of the game. Many types exist only in native IL2CPP or only in Mono until resolved at runtime. Offline research uses two dump trees: **`ilspy-dumps/`** (Mono, full C# bodies) and **`gameassembly-dumps/`** (IL2CPP, signatures + RVAs). Interop describes the **IL2CPP-side** naming at runtime (`Il2Cpp` prefix on `FullName`).
@@ -328,9 +328,9 @@ ilspy-dumps/
 | Item | Value |
 |------|-------|
 | Project | `buddy/buddy.csproj` |
-| Output | `buddy/bin/<Loader>/<Configuration>/bugtopia.dll` (Loader = Universal default / BepInEx / MelonLoader) |
+| Output | `buddy/bin/BepInEx/<Configuration>/bugtopia.dll` (default `Loader=BepInEx`) |
 | TFM | `net6.0`, x64, `AllowUnsafeBlocks` |
-| Loaders | Default `Universal` = one DLL for both (runtime dispatch via `ModLoaderInfo.IsMelonLoader`, both entry points). `-p:Loader=BepInEx`/`MelonLoader` = single-loader DLL that needs only that loader installed (`#if LOADER_BEPINEX`/`LOADER_MELON` gate the glue) |
+| Loader | BepInEx only (`LOADER_BEPINEX`); `BepInExAndroid` for the android cross-build |
 | Script | `buddy/build-all.bat` |
 | Game path | `buddy/Directory.Build.props` → `HeartopiaDir` |
 
@@ -338,10 +338,8 @@ ilspy-dumps/
 
 ```mermaid
 flowchart TB
-    ML[MelonLoaderPlugin : MelonMod]
-    BEP[BepInExPlugin → HeartopiaBehaviour : MonoBehaviour]
-    ML --> HC[HeartopiaComplete]
-    BEP --> HC
+    BEP[BepInExPlugin → PlayerLoopProbe / HeartopiaBehaviour]
+    BEP --> HC[HeartopiaComplete]
     HC --> OU[OnUpdate / OnLateUpdate / OnGUI]
     HC --> MC[ModCoroutines]
     HC --> LOG[ModLogger]
@@ -350,14 +348,13 @@ flowchart TB
 
 | File | Role |
 |------|------|
-| `MelonLoaderPlugin.cs` | Forwards MelonLoader lifecycle to `HeartopiaComplete` |
-| `BepInExPlugin.cs` | Creates persistent `HeartopiaBehaviour`; sets `ModCoroutines.SetHost` |
+| `BepInExPlugin.cs` | BepInEx `Load()` — logging trim, PlayerLoop pump or `HeartopiaBehaviour` |
 | `HeartopiaComplete.cs` | Lifecycle / `OnUpdate` glue for the partial class; most logic split by domain into `HeartopiaComplete.*.cs` |
-| `ModLogger.cs` | Loader-agnostic logging |
-| `ModCoroutines.cs` | MelonCoroutines vs `MonoBehaviour.StartCoroutine` |
+| `ModLogger.cs` | BepInEx log + `Logs/bugtopia.log` |
+| `ModCoroutines.cs` | Managed scheduler (`ModCoroutines.Tick`) |
 | `HelperPaths.cs` | `%LocalLow%/Bugtopia/` via known folder GUID |
 
-`HeartopiaComplete` is **not** a MelonMod — plain class with explicit lifecycle methods.
+`HeartopiaComplete` is a plain class with explicit lifecycle methods — not a loader plugin base type.
 
 ### 4.2 Partial class composition
 
@@ -421,7 +418,7 @@ All merge into `public partial class HeartopiaComplete`:
 
 ### 4.3 Lifecycle sequence
 
-**`OnInitializeMelon`:**
+**`OnInitialize`:**
 
 1. Console visibility (BepInEx ship build).
 2. `Harmony("com.heartopia.teleport")`.
@@ -535,7 +532,7 @@ Legacy JSON files migrated once via `HelperPaths.TryMigrateLegacyUserData`.
 
 ### 5.2 What compile-time interop gives (`buddy.csproj`)
 
-Always referenced (both loaders):
+Always referenced (BepInEx interop):
 
 | Reference | Direct mod usage |
 |-----------|------------------|
@@ -616,7 +613,7 @@ Used when **`EcsClient.dll` interop is missing** or generic `List<ItemNetPair>` 
 | `Player` move / jump methods | BunnyHopFeature | `OnJumpButton`, `SetJumpInput` pulse |
 | `TableData.GetGameTask` | DailyQuestSubmitFeature | Task metadata |
 
-**Aura assembly filtering** (`HeartopiaComplete.AuraMonoEngine.cs`, `FindAuraMonoClassAcrossLoadedAssemblies`): prefer `Assembly-CSharp`, `Il2CppAssembly-CSharp`, `XDT`, `Game`; exclude Unity/System/Harmony/MelonLoader.
+**Aura assembly filtering** (`HeartopiaComplete.AuraMonoEngine.cs`, `FindAuraMonoClassAcrossLoadedAssemblies`): prefer `Assembly-CSharp`, `Il2CppAssembly-CSharp`, `XDT`, `Game`; exclude Unity/System/Harmony/BepInEx loader assemblies.
 
 ### 5.6 Feature → access channel quick reference
 
@@ -654,7 +651,6 @@ Used when **`EcsClient.dll` interop is missing** or generic `List<ItemNetPair>` 
 
 ```
 buddy/
-├── MelonLoaderPlugin.cs          # MelonLoader entry
 ├── BepInExPlugin.cs              # BepInEx entry + HeartopiaBehaviour
 ├── HeartopiaComplete.cs          # Lifecycle/OnUpdate glue (~6k lines)
 ├── HeartopiaComplete.*.cs        # ~38 domain partials: NetCook, AutoSell, Radar,
@@ -690,7 +686,7 @@ buddy/
 │   ├── TransformPositionPatch.cs
 │   ├── TransformRotationPatch.cs
 │   ├── CharacterRotationPatch.cs
-│   └── InputGetKey*.cs (6 files — registered in OnInitializeMelon)
+│   └── InputGetKey*.cs (6 files — registered in OnInitialize)
 │
 ├── Support
 │   ├── BubbleMonoNativeHook.cs
@@ -787,7 +783,7 @@ Bag tab UI
 2. Check loader log: Harmony `[OK]` / `[ERR]` on startup.
 3. If type null: verify in ILSpy against **same patch** interop + `ilspy-dumps` / `gameassembly-dumps`.
 4. Enter town — many assemblies load only in world.
-5. Regenerate interop after game update (`BepInEx/interop` or `MelonLoader/Il2CppAssemblies`).
+5. Regenerate interop after game update (`BepInEx/interop`).
 6. Rebuild: `cd buddy && build-all.bat`.
 7. For Aura failures: log `auraLastError`, verify `EnsureAuraMonoApiReady` after world load.
 
@@ -797,7 +793,7 @@ Bag tab UI
 
 | Location | Purpose |
 |----------|---------|
-| `<Game>/BepInEx/interop/` or `MelonLoader/Il2CppAssemblies/` | Live interop stubs |
+| `<Game>/BepInEx/interop/` | Live interop stubs |
 | `%LocalLow%/xd/Heartopia/DotnetAssemblies/` | XDENCODE blobs — research only, not interop |
 | `%LocalLow%/Bugtopia/DecryptedAssemblies/` | Primary Mono PE dumps for ILSpy / `ilspy-dumps/` (dev only) |
 | `%LocalLow%/Bugtopia/MonoDump/` | Legacy Mono PE dumps (same use as above if present) |

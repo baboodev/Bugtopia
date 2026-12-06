@@ -15,7 +15,7 @@ namespace HeartopiaMod
     // fragment (an object, `{...}`) that gets spliced into the response envelope, and raise
     // McpOpException to answer with a structured error code instead of a stack trace.
     //
-    // The dictionary is built once during OnInitializeMelon and never mutated afterwards; the
+    // The dictionary is built once during OnInitialize and never mutated afterwards; the
     // listener starts after that, so the socket threads only ever read a frozen map.
     // ============================================================================================
 

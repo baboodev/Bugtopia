@@ -30,8 +30,7 @@ namespace HeartopiaMod
     // next world-ready fills it again for the new language. Labels already on screen were bound
     // before the fill and are re-resolved once.
     //
-    // Everything is reached by reflection over the interop assemblies: the types are not in the
-    // compile-time references of either loader flavor, and MelonLoader prefixes their namespaces.
+    // Reached by reflection; the types are not compile-time references.
     // ============================================================================================
     public partial class HeartopiaComplete
     {

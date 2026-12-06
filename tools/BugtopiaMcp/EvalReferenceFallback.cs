@@ -68,15 +68,13 @@ namespace BugtopiaMcp
                 ModAssembly = Pick(overrides, notes, "mod", FirstFile(
                     repoRoot == null ? null : Path.Combine(repoRoot, "buddy", "bin"),
                     "bugtopia.dll",
-                    new[] { Path.Combine("BepInEx", "Release"), Path.Combine("Universal", "Release"),
-                           Path.Combine("MelonLoader", "Release") }),
+                    new[] { Path.Combine("BepInEx", "Release") }),
                     propsGame == null ? null : Path.Combine(propsGame, "BepInEx", "plugins", "bugtopia.dll")),
 
                 InteropDir = Pick(overrides, notes, "interop", FirstExisting(new[]
                 {
                     propsInterop == null ? null : Path.Combine(propsInterop, "interop"),
                     propsGame == null ? null : Path.Combine(propsGame, "BepInEx", "interop"),
-                    propsGame == null ? null : Path.Combine(propsGame, "MelonLoader", "Il2CppAssemblies"),
                 })),
 
                 // In this checkout BepInEx lives outside the game folder (BepInExDir/core); a game

@@ -5,12 +5,11 @@ using UnityEngine;
 
 // Fully managed coroutine scheduler — no il2cpp bridge, no Unity coroutine host.
 //
-// WHY IT WAS REPLACED: the old BepInEx backend ran every routine through `WrapToIl2Cpp()`, i.e.
-// `Il2CppManagedEnumerator`, and the MelonLoader backend through ML's `MonoEnumeratorWrapper`. Both
-// are managed types INJECTED into the il2cpp domain, so either one drags in
-// `ClassInjector.RegisterTypeInIl2Cpp` -> `InjectorHelpers.Setup()` -> five inline detours inside
-// GameAssembly.dll's `.text`. That injection is the entire remaining reason the mod touches the
-// module the anti-cheat integrity model hashes.
+// WHY IT EXISTS: il2cpp-injected enumerator wrappers (`Il2CppManagedEnumerator`, loader-specific
+// bridges) are managed types registered in the il2cpp domain via `ClassInjector.RegisterTypeInIl2Cpp`
+// -> `InjectorHelpers.Setup()` -> five inline detours inside GameAssembly.dll's `.text`. That
+// injection is the entire remaining reason the mod would touch the module the anti-cheat integrity
+// model hashes.
 //
 // It also deleted a whole class of crash: with the bridge, il2cpp held the only reference to the
 // wrapper while the coreclr GC could not see it, so a GC triggered mid-coroutine collected the
@@ -42,20 +41,6 @@ public static class ModCoroutines
     private static readonly List<Routine> _pending = new List<Routine>();
     private static bool _ticking;
     private static bool _warnedUnknownYield;
-
-    // Kept so the existing per-loader entry points compile and keep their call order; the scheduler
-    // itself is loader-agnostic, so these are now no-ops.
-    public static void InitMelonLoader()
-    {
-    }
-
-    public static void InitBepInEx()
-    {
-    }
-
-    public static void SetHost(MonoBehaviour host)
-    {
-    }
 
     public static object Start(IEnumerator routine)
     {

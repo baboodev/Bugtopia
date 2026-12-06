@@ -874,7 +874,7 @@ namespace HeartopiaMod
             Array.Clear(this.fpsWatchdogSectionDropMs, 0, this.fpsWatchdogSectionCount);
         }
 
-        // Called from OnDeinitializeMelon. The observer is a delegate onto THIS instance held by a
+        // Called from OnDeinitialize. The observer is a delegate onto THIS instance held by a
         // static field in Breadcrumbs — leaving it installed would keep the mod object alive and
         // keep charging every phase marker for a watchdog that is no longer running.
         internal void ShutdownFpsWatchdog()

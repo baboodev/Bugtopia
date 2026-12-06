@@ -8,13 +8,11 @@ Deep technical reference for **Bugtopia**. For maintainers updating after game p
 
 ```mermaid
 flowchart TB
-    subgraph loaders [Loader entry - one per build]
-        ML[MelonLoaderPlugin : MelonMod]
-        BEP[BepInExPlugin + HeartopiaBehaviour]
+    subgraph loaders [Loader entry]
+        BEP[BepInExPlugin + HeartopiaBehaviour / PlayerLoopProbe]
     end
 
-    ML --> HC[HeartopiaComplete]
-    BEP --> HC
+    BEP --> HC[HeartopiaComplete]
 
     HC --> UI[uGUI menu shell]
     HC --> GUI[OnGUI: world overlays only]
@@ -42,9 +40,9 @@ flowchart TB
 
 ### Design pattern
 
-- **Unified build (default):** One `bugtopia.dll` for both loaders — both `[MelonInfo]` and `[BepInPlugin]` entry points, runtime dispatch via `ModLoaderInfo.IsMelonLoader`. `-p:Loader=BepInEx`/`MelonLoader` builds a single-loader DLL (`#if LOADER_BEPINEX`/`LOADER_MELON` gate the glue) that needs only that loader installed.
-- **Loader-agnostic core:** `HeartopiaComplete` is a plain class; plugins forward lifecycle hooks.
-- **Shared abstractions:** `ModLogger` / `ModCoroutines` hide loader-specific APIs.
+- **BepInEx-only build:** Default `Loader=BepInEx` defines `LOADER_BEPINEX` and compiles `BepInExPlugin.cs` plus the BepInEx log adapter. `Loader=BepInExAndroid` is the android cross-build (same define).
+- **Loader-agnostic core:** `HeartopiaComplete` is a plain class; BepInEx forwards lifecycle hooks.
+- **Shared abstractions:** `ModLogger` / `ModCoroutines` (fully managed scheduler; no il2cpp enumerator bridge).
 - **Monolithic core:** ~59,000 lines in `HeartopiaComplete.cs`.
 - **Partial classes:** Farms and features split across files, merged at compile time.
 - **Static farm controllers:** Ticked from `HeartopiaComplete.OnUpdate`.
@@ -54,64 +52,56 @@ flowchart TB
 
 ## Entry Point and Lifecycle
 
-### MelonLoader (`MelonLoaderPlugin.cs`)
-
-```csharp
-#if MELONLOADER
-[assembly: MelonInfo(typeof(HeartopiaMelonPlugin), "Bugtopia", "1.0.0", "HeartopiaMod")]
-public class HeartopiaMelonPlugin : MelonMod
-{
-    private HeartopiaComplete _mod;
-    public override void OnInitializeMelon() { _mod = new HeartopiaComplete(); _mod.OnInitializeMelon(); }
-    public override void OnUpdate() => _mod?.OnUpdate();
-    // OnLateUpdate, OnGUI, OnDeinitializeMelon ...
-}
-#endif
-```
+> Bugtopia is BepInEx-only. MelonLoader wrote permanent inline hooks into `GameAssembly.dll`
+> `.text`. Its ClassInjector baseline was 6 — the same five BepInEx installs, plus
+> `GarbageCollector::RunFinalizer`. The trim landed from `OnEarlyInitializeMelon` and took that
+> to 4, with `Setup()` first running from the support module ~2.2 s after mods loaded. Under
+> BepInEx the same trim is a no-op while `UnityLogListening` stays at its default: BepInEx
+> injects before any plugin runs. `BepInExLoggingConfig` forces that setting off, and the trim
+> then lands, 5 → 3. Detaching MelonLoader's hooks, including RunFinalizer, crashed the process
+> (`MelonSceneHookCleanup`, off since 2026-07-29). Do not add a second loader to get those hooks
+> back. The canary (`InjectionGateCanary`) still watches for an injectee with a generic method;
+> that risk is now a future BepInEx or Il2CppInterop change.
 
 ### BepInEx (`BepInExPlugin.cs`)
 
+Preferred pump: `PlayerLoopProbeFeature` (no injected managed type). Fallback: `HeartopiaBehaviour`
+on the BepInEx manager via `AddComponent`.
+
 ```csharp
-#if BEPINEX
 [BepInPlugin(...)]
 public class HeartopiaBepInPlugin : BasePlugin
 {
     public override void Load()
     {
-        ModLogger.Init(Log);
-        AddComponent<HeartopiaBehaviour>();  // survives scene cleanup
+        BepInExLogAdapter.Install(Log);
+        BepInExLoggingConfig.Apply();
+        ClassInjectorHookTrim.Apply();
+        if (PlayerLoopProbe.Install()) return;
+        AddComponent<HeartopiaBehaviour>();
     }
 }
-
-public class HeartopiaBehaviour : MonoBehaviour
-{
-    private void Awake()
-    {
-        ModCoroutines.SetHost(this);
-        _mod = new HeartopiaComplete();
-        _mod.OnInitializeMelon();
-    }
-    // Update, LateUpdate, OnGUI, OnDestroy → _mod hooks
-}
-#endif
 ```
+
+`HeartopiaBehaviour.Awake` constructs `HeartopiaComplete` and calls `OnInitialize()`; Update /
+LateUpdate forward to the mod. `OnGUI` is a no-op on the mod side (retained-mode UGUI only).
 
 ### `HeartopiaComplete`
 
 ```csharp
-public partial class HeartopiaComplete  // NOT MelonMod
+public partial class HeartopiaComplete
 {
-    public void OnInitializeMelon() { ... }
+    public void OnInitialize() { ... }
     public void OnUpdate() { ... }
     public void OnLateUpdate() { ... }
-    public void OnGUI() { ... }
-    public void OnDeinitializeMelon() { ... }
+    public void OnGUI() { ... }  // empty; legacy IMGUI retired
+    public void OnDeinitialize() { ... }
 }
 ```
 
-### `OnInitializeMelon` sequence
+### `OnInitialize` sequence
 
-1. `ApplyMasterConsoleVisibility()` (MelonLoader console hide flag).
+1. `ApplyMasterConsoleVisibility()`.
 2. `Instance = this`.
 3. Load config: localization, radar icons, teleports, keybinds, theme, patrols, radar, bird farm.
 4. Log legacy auto-fish disabled message.
@@ -125,21 +115,14 @@ see [TYPE_RESOLUTION.md §Integration strategies](./TYPE_RESOLUTION.md#integrati
 
 ### Logging (`ModLogger.cs`)
 
-| Loader | Output |
-|--------|--------|
-| MelonLoader | `MelonLogger.Msg` / `Warning` |
-| BepInEx | BepInEx log + append `%LocalLow%/Bugtopia/Logs/bugtopia.log` |
-
-All mod code uses `ModLogger.Msg(...)` — never call loader APIs directly.
+BepInEx `ManualLogSource` plus append `%LocalLow%/Bugtopia/Logs/bugtopia.log` (with per-launch
+rotation into `Logs/archive/`). All mod code uses `ModLogger.Msg(...)` — never call BepInEx log APIs
+directly from features.
 
 ### Coroutines (`ModCoroutines.cs`)
 
-| Loader | Backend |
-|--------|---------|
-| MelonLoader | `MelonCoroutines.Start/Stop` |
-| BepInEx | `MonoBehaviour.StartCoroutine` on `HeartopiaBehaviour` via `WrapToIl2Cpp()` |
-
-BepInEx requires `ModCoroutines.SetHost(this)` in `HeartopiaBehaviour.Awake` before any `Start()` call.
+Fully managed scheduler stepped from `HeartopiaComplete.OnUpdate` (`ModCoroutines.Tick()`). Supports
+`yield return null`, `ModWait.Seconds` / `Realtime`, and nested `IEnumerator` — no il2cpp bridge.
 
 ### Frame loops
 
@@ -474,7 +457,7 @@ Reflection / Il2Cpp calls on `HeartopiaComplete` (representative):
 
 Uses the Aura-specific pipeline documented in [TYPE_RESOLUTION.md](./TYPE_RESOLUTION.md): `FindTypeByName` → `FindTypeBySignature` → optional **Mono** `mono_runtime_invoke`.
 
-Preferred assembly name fragments: `Assembly-CSharp`, `Il2CppAssembly-CSharp`, `XDT`, `Game`. Excluded: Unity, System, MelonLoader, Harmony, etc.
+Preferred assembly name fragments: `Assembly-CSharp`, `Il2CppAssembly-CSharp`, `XDT`, `Game`. Excluded: Unity, System, Harmony, loader assemblies, etc.
 
 Caches `MethodInfo` / `FieldInfo` for:
 
@@ -537,7 +520,6 @@ Both static modules share design with fishing:
 - `_pendingConfirmNetIds` tracks server ACKs.
 - Safety stop, stationary throttle, runtime recycle every 180 s.
 - Crash trace log path:
-  - MelonLoader: `{Game}/MelonLoader/Logs/birdfarm-crashtrace.log`
   - BepInEx: `{Game}/BepInEx/birdfarm-crashtrace.log`
 
 ---
@@ -798,7 +780,7 @@ Extended fishing debug / ECS work may live on the **`test`** git branch.
 |-------|--------|
 | Startup log | `AutoFish subsystem disabled` refers to legacy `AutoFishLogic`, not `AutoFishingFarm` |
 | Plugin version | Metadata `1.0.0` may differ from git release tag |
-| One loader only | Do not run MelonLoader + BepInEx on the same install |
+| BepInEx only | Only the BepInEx build ships; the launcher may still detect an obsolete loader tree on disk |
 
 ---
 
@@ -807,8 +789,8 @@ Extended fishing debug / ECS work may live on the **`test`** git branch.
 Recommended workflow:
 
 1. Launch game with your loader; check the log for hook / type-resolution failures (Mono `NativeDetour` installs, AuraMono resolves, EventCenter hooks) — the mod uses no Harmony patches.
-2. Regenerate interop (MelonLoader Il2CppAssemblies or BepInEx interop) after game updates.
-3. Rebuild: `build-all.bat` (or `dotnet build buddy.csproj -c Release`) — one unified DLL for both loaders.
+2. Regenerate BepInEx interop after game updates.
+3. Rebuild: `build-all.bat` (or `dotnet build buddy.csproj -c Release`) — BepInEx output under `bin/BepInEx/`.
 4. For aura/fish/insect/bird: enable `MasterLog*` flags; fix type names per [TYPE_RESOLUTION.md](./TYPE_RESOLUTION.md).
 5. For bag/UI automation: verify UI hierarchy paths still exist.
 6. Test in a private town, one feature at a time.

@@ -2,10 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 
-// Loader-neutral log front. The entry point that actually runs installs its sink;
-// loader assemblies are only touched inside the adapter classes below, so the CLR
-// never tries to resolve MelonLoader.dll under BepInEx or BepInEx.*.dll under
-// MelonLoader (types/methods referencing them are never loaded/JITted).
+// Log front. BepInExPlugin.Load installs BepInExLogAdapter as the sink.
 public static class ModLogger
 {
     private static Action<string> _msg;
@@ -165,22 +162,7 @@ public static class ModLogger
     }
 }
 
-// MelonLoader-backed sink. Only compiled under LOADER_MELON (MelonLoader / Universal), so a
-// BepInEx-only build never references MelonLoader.dll.
-#if LOADER_MELON
-internal static class MelonLogAdapter
-{
-    public static void Install() => ModLogger.SetSinks(Msg, Warning);
-
-    private static void Msg(string message) => MelonLoader.MelonLogger.Msg(message);
-
-    private static void Warning(string message) => MelonLoader.MelonLogger.Warning(message);
-}
-#endif
-
 // BepInEx-backed sink; also mirrors to Logs/bugtopia.log under the mod's LocalLow root.
-// Only compiled under LOADER_BEPINEX.
-#if LOADER_BEPINEX
 internal static class BepInExLogAdapter
 {
     private static BepInEx.Logging.ManualLogSource _log;
@@ -283,7 +265,6 @@ internal static class BepInExLogAdapter
         WriteFile("WARN", message);
     }
 }
-#endif
 
 // Circuit breaker for per-frame feature ticks. A tick that throws repeatedly goes into a
 // cooldown instead of hammering (and log-spamming) every frame; after several cooldown cycles

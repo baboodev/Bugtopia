@@ -433,7 +433,7 @@ namespace HeartopiaMod
             w.BeginObject();
             w.Str("mod", "Bugtopia");
             w.Str("version", ModBuildVersion.Display);
-            w.Str("loader", ModLoaderInfo.IsMelonLoader ? "MelonLoader" : "BepInEx");
+            w.Str("loader", "BepInEx");
             w.Num("protocol", RpcProtocolVersion);
             w.Num("pid", GetCurrentProcessIdSafe());
             w.Bool("allowWrites", AllowWrites);
@@ -640,7 +640,7 @@ namespace HeartopiaMod
                 w.Num("protocol", RpcProtocolVersion);
                 w.Num("pid", GetCurrentProcessIdSafe());
                 w.Str("version", ModBuildVersion.Display);
-                w.Str("loader", ModLoaderInfo.IsMelonLoader ? "MelonLoader" : "BepInEx");
+                w.Str("loader", "BepInEx");
                 w.Str("startedUtc", DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture));
                 w.EndObject();
 

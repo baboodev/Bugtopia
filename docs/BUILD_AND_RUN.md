@@ -1,6 +1,6 @@
 # Build and Run Guide
 
-How to build **Bugtopia**, deploy it for **MelonLoader** or **BepInEx**, and verify that it loads.
+How to build **Bugtopia**, deploy it for **BepInEx**, and verify that it loads.
 
 ---
 
@@ -8,24 +8,22 @@ How to build **Bugtopia**, deploy it for **MelonLoader** or **BepInEx**, and ver
 
 | Item | Value |
 |------|-------|
-| Mod loaders | [MelonLoader](https://melonloader.co/download.html) **or** [BepInEx IL2CPP](https://docs.bepinex.dev/) |
+| Mod loader | [BepInEx IL2CPP](https://docs.bepinex.dev/) |
 | Target framework | .NET **6.0** (x64) |
-| Output assembly | **`bugtopia.dll`** (same name for both loaders) |
-| Core logic | `HeartopiaComplete` (plain class, not tied to a loader) |
-| Loader entry points | `MelonLoaderPlugin.cs` / `BepInExPlugin.cs` |
+| Output assembly | **`bugtopia.dll`** |
+| Core logic | `HeartopiaComplete` (plain class, not tied to the loader API) |
+| Loader entry point | `BepInExPlugin.cs` |
 | Shared abstractions | `ModLogger.cs`, `ModCoroutines.cs` |
 | Project file | `buddy/buddy.csproj` |
 | Solution | `buddy/buddy.sln` (single project) |
 | Plugin version string | `1.0.0` |
 
-One codebase compiles twice with MSBuild property **`Loader`**:
+MSBuild property **`Loader`** defaults to **`BepInEx`** (`LOADER_BEPINEX`):
 
 | `Loader` value | Define | References from |
 |----------------|--------|-----------------|
-| `MelonLoader` (default) | `MELONLOADER` | `MelonLoader/net6/`, `MelonLoader/Il2CppAssemblies/` |
-| `BepInEx` | `BEPINEX` | `BepInEx/core/`, `BepInEx/interop/` |
-
-**Use only one loader in the game at a time.** Do not install MelonLoader and BepInEx together.
+| `BepInEx` (default) | `LOADER_BEPINEX` | `BepInEx/core/`, `BepInEx/interop/` |
+| `BepInExAndroid` | `LOADER_BEPINEX;BUGTOPIA_ANDROID` | android `BepInExRefDir` (cross-build only) |
 
 ---
 
@@ -37,15 +35,6 @@ One codebase compiles twice with MSBuild property **`Loader`**:
 4. Optional: Visual Studio 2022 with .NET desktop workload.
 
 ### Required folders after first game launch
-
-**MelonLoader build:**
-
-```
-<HeartopiaDir>/MelonLoader/net6/
-<HeartopiaDir>/MelonLoader/Il2CppAssemblies/
-```
-
-**BepInEx build:**
 
 ```
 <HeartopiaDir>/BepInEx/core/
@@ -85,27 +74,24 @@ This file is git-ignored. Do not commit machine-specific paths.
 
 ## Building
 
-### Unified build (default — one DLL for both loaders)
+### Default build
 
 ```bat
 cd buddy
 build-all.bat
 ```
 
-Output — a single DLL that works under both MelonLoader and BepInEx (needs both loaders installed to build):
+Output (auto-deploys to `BepInEx/plugins` when that folder exists):
 
 ```
-buddy/bin/Universal/Release/bugtopia.dll
+buddy/bin/BepInEx/Release/bugtopia.dll
 ```
 
 The same command compiles every `plugins/*/*.csproj`, and every `internal-plugins/*/*.csproj` when that folder exists, and copies each dll into `%LocalLow%/Bugtopia/Plugins`. It does not enable them. `-p:BuildPlugins=false` skips the plugin projects. A GitHub release attaches the tracked plugin dlls, built against `bugtopia-bepinex.dll`. See [PLUGINS.md](PLUGINS.md).
 
-### Single loader (needs only that loader installed)
-
 ```powershell
 cd buddy
-dotnet build buddy.csproj -c Release -p:Loader=BepInEx       # -> bin/BepInEx/Release/
-dotnet build buddy.csproj -c Release -p:Loader=MelonLoader   # -> bin/MelonLoader/Release/
+dotnet build buddy.csproj -c Release   # default Loader=BepInEx -> bin/BepInEx/Release/
 ```
 
 One-off custom game path: add `-p:HeartopiaDir="C:\Games\Heartopia"`. Debug builds go to `bin\<Loader>\Debug\`.
@@ -130,16 +116,15 @@ It needs **MSVC with the C++ workload** in addition to everything below. See
 
 ## Deployment
 
-| Loader | Copy to |
-|--------|---------|
-| MelonLoader | `<HeartopiaDir>/Mods/bugtopia.dll` |
-| BepInEx | `<HeartopiaDir>/BepInEx/plugins/bugtopia.dll` |
+| Copy to |
+|---------|
+| `<HeartopiaDir>/BepInEx/plugins/bugtopia.dll` |
 
 Optional: copy `bugtopia.pdb` next to the DLL for debugging.
 
 ### Build version
 
-Each build stamps `ModBuildVersion.Display` into the DLL (About tab, MelonLoader/BepInEx metadata):
+Each build stamps `ModBuildVersion.Display` into the DLL (About tab, BepInEx metadata):
 
 | Build context | Version shown |
 |---------------|---------------|
@@ -150,7 +135,7 @@ Each build stamps `ModBuildVersion.Display` into the DLL (About tab, MelonLoader
 
 Override numeric part only: `-p:ModDisplayVersion=1.8.0` (SHA still taken from `HEAD`). That override wins over the `main` tag.
 
-`BepInPlugin` / MelonLoader metadata use `ModBuildVersion.Numeric` (semver). About UI uses `ModBuildVersion.Display`.
+`BepInPlugin` metadata uses `ModBuildVersion.Numeric` (semver). About UI uses `ModBuildVersion.Display`.
 
 Generated at compile time: `buddy/obj/<Loader>/<Configuration>/ModVersion.g.cs` via `ci/resolve-build-version.ps1`.
 
@@ -158,7 +143,7 @@ No installer in-repo — manual copy only.
 
 ### Upgrading from Heartopia Helper (`helper.dll`)
 
-1. Remove the old `helper.dll` from `Mods/` or `BepInEx/plugins/` (do not run both).
+1. Remove the old `helper.dll` from `BepInEx/plugins/` (or legacy `Mods/`).
 2. Deploy `bugtopia.dll`.
 3. Settings in `%LocalLow%/HelperSettings/` are copied to `%LocalLow%/Bugtopia/` automatically on first run.
 4. BepInEx backup log is now `%LocalLow%/Bugtopia/Logs/bugtopia.log` (was `helper.log`).
@@ -205,10 +190,9 @@ single accidental event-subscription line, and the run could only be reconstruct
 1. Launch the game (with your loader active).
 2. Check logs:
 
-   | Loader | Primary log |
-   |--------|-------------|
-   | MelonLoader | `MelonLoader/Latest.log` |
-   | BepInEx | `BepInEx/LogOutput.log` |
+   | Primary log |
+   |-------------|
+   | `BepInEx/LogOutput.log` |
 
 3. Expect lines like:
 
@@ -246,10 +230,9 @@ Legacy `{GameFolder}/UserData/` is migrated once on startup if present.
 |------|------|
 | `HeartopiaComplete.cs` | Core mod logic + hotkey dispatch (~6.2k lines; the rest of the class is split across `HeartopiaComplete.*.cs` partials) |
 | `HeartopiaComplete.Ugui*.cs` | The entire mod menu: uGUI kit, shell chrome, per-tab content, toasts (35 files, ~32k lines) |
-| `MelonLoaderPlugin.cs` | MelonLoader entry (`#if MELONLOADER`) |
-| `BepInExPlugin.cs` | BepInEx entry + `HeartopiaBehaviour` (`#if BEPINEX`) |
-| `ModLogger.cs` | Unified logging (MelonLogger / BepInEx + file) |
-| `ModCoroutines.cs` | Unified coroutines (MelonCoroutines / Il2Cpp host) |
+| `BepInExPlugin.cs` | BepInEx entry + `HeartopiaBehaviour` / PlayerLoop pump |
+| `ModLogger.cs` | BepInEx log + `Logs/bugtopia.log` mirror |
+| `ModCoroutines.cs` | Managed coroutine scheduler (`ModCoroutines.Tick`) |
 | `AuraFarm.cs`, `AutoFishingFarm.cs`, `InsectNetFarm.cs`, `BirdNetFarm.cs` | Automation farms |
 | `PetFeedFeature.cs`, `PetPlayFeature.cs`, `PuzzleNetFeature.cs` | Feature partials |
 | `HeartopiaResourceVisualEsp.cs`, `HeartopiaDebugEsp.cs` | ESP overlays |
@@ -269,7 +252,6 @@ Orphan `.cs` files in `buddy/` (legacy fish, ECS dump, etc.) are **not** in the 
 |---------|-----|
 | Missing `Assembly-CSharp.dll` | Wrong `HeartopiaDir`; run game once with loader installed |
 | Missing `BepInEx/core/*.dll` | Install BepInEx IL2CPP and launch game once |
-| Missing `MelonLoader/net6/*.dll` | Install MelonLoader and launch game once |
 | `dotnet` not found | Install .NET SDK 6+ |
 | CS errors in orphan files | They are excluded from csproj — ignore or remove from disk |
 

@@ -2,9 +2,8 @@
   <PropertyGroup>
     <Configuration Condition="'$(Configuration)' == ''">Release</Configuration>
     <Platform Condition="'$(Platform)' == ''">AnyCPU</Platform>
-    <!-- Loader: Universal (default) = one DLL for both loaders (CI/release). BepInEx / MelonLoader =
-         single-loader DLL that only needs that loader installed to build. -->
-    <Loader Condition="'$(Loader)' == ''">Universal</Loader>
+    <!-- Loader: BepInEx (default). BepInExAndroid is the android cross-build. -->
+    <Loader Condition="'$(Loader)' == ''">BepInEx</Loader>
     <!-- Telegram: true (default) = the Bugtopia News link ships (sidebar footer + About button).
          false = a build with NO trace of it. This MUST stay a compile-time switch, not a runtime
          flag: #if strips the code AND its string literals from the assembly, whereas a bool would
@@ -19,13 +18,10 @@
     <UserPluginsDir Condition="'$(UserPluginsDir)' == ''">$(USERPROFILE)\AppData\LocalLow\Bugtopia\Plugins</UserPluginsDir>
     <HeartopiaDir Condition="'$(HeartopiaDir)' == ''">D:\SteamLibrary\steamapps\common\Heartopia</HeartopiaDir>
     <!-- BepInEx root. Defaults to the install-next-to-the-game layout (and CI, where the deps zip
-         extracts to BepInEx\core + MelonLoader\net6 side by side under HeartopiaDir), but Doorstop's
-         target_assembly can point anywhere, so this is a separate knob: reference assemblies AND the
-         plugins deploy folder both hang off it, not off the game dir. -->
+         extracts to BepInEx\core + interop under HeartopiaDir), but Doorstop's target_assembly can
+         point anywhere, so this is a separate knob: reference assemblies AND the plugins deploy
+         folder both hang off it, not off the game dir. -->
     <BepInExDir Condition="'$(BepInExDir)' == ''">$(HeartopiaDir)\BepInEx</BepInExDir>
-    <!-- Same for MelonLoader. CI keeps the default: the workflow extracts unified-ci-deps.zip to
-         ci\heartopia and passes that as HeartopiaDir, so both loaders sit under it side by side. -->
-    <MelonLoaderDir Condition="'$(MelonLoaderDir)' == ''">$(HeartopiaDir)\MelonLoader</MelonLoaderDir>
     <OutputType>Library</OutputType>
     <AssemblyName>bugtopia</AssemblyName>
     <RootNamespace>buddy</RootNamespace>
@@ -60,16 +56,7 @@
     <Optimize>true</Optimize>
   </PropertyGroup>
 
-  <!-- Loader selection. LOADER_MELON / LOADER_BEPINEX gate the loader-specific glue (entry points +
-       log/coroutine adapters). Universal defines BOTH → one DLL with runtime dispatch on
-       ModLoaderInfo.IsMelonLoader; a single-loader build defines only its own and never references
-       the other loader's assembly. -->
-  <PropertyGroup Condition="'$(Loader)' == 'Universal'">
-    <DefineConstants>$(DefineConstants);LOADER_MELON;LOADER_BEPINEX</DefineConstants>
-  </PropertyGroup>
-  <PropertyGroup Condition="'$(Loader)' == 'MelonLoader'">
-    <DefineConstants>$(DefineConstants);LOADER_MELON</DefineConstants>
-  </PropertyGroup>
+  <!-- Loader selection. LOADER_BEPINEX gates BepInEx-specific glue (entry point, log adapter). -->
   <PropertyGroup Condition="'$(Loader)' == 'BepInEx'">
     <DefineConstants>$(DefineConstants);LOADER_BEPINEX</DefineConstants>
   </PropertyGroup>
@@ -101,10 +88,9 @@
     </ItemGroup>
   </Target>
 
-  <!-- BepInEx + shared deps + IL2CPP interop, from the BepInEx install. Used by the BepInEx build
-       AND the Universal build (Universal adds only MelonLoader.dll below). No game assemblies:
+  <!-- BepInEx + shared deps + IL2CPP interop, from the BepInEx install. No game assemblies:
        all game access is string-based via AuraMono / il2cpp_* by name. -->
-  <ItemGroup Condition="'$(Loader)' == 'BepInEx' Or '$(Loader)' == 'Universal'">
+  <ItemGroup Condition="'$(Loader)' == 'BepInEx' Or '$(Loader)' == 'BepInExAndroid'">
     <Reference Include="0Harmony">
       <HintPath>$(BepInExDir)\core\0Harmony.dll</HintPath>
       <Private>false</Private>
@@ -198,106 +184,6 @@
     </Reference>
     <Reference Include="Unity.InputSystem">
       <HintPath>$(BepInExDir)\interop\Unity.InputSystem.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-  </ItemGroup>
-
-  <!-- Universal only: add MelonLoader.dll (shared deps + interop come from the BepInEx group above). -->
-  <ItemGroup Condition="'$(Loader)' == 'Universal'">
-    <Reference Include="MelonLoader">
-      <HintPath>$(MelonLoaderDir)\net6\MelonLoader.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-  </ItemGroup>
-
-  <!-- MelonLoader-only: everything from the MelonLoader install, so the build needs no BepInEx. -->
-  <ItemGroup Condition="'$(Loader)' == 'MelonLoader'">
-    <Reference Include="0Harmony">
-      <HintPath>$(MelonLoaderDir)\net6\0Harmony.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    <Reference Include="MonoMod.RuntimeDetour">
-      <HintPath>$(MelonLoaderDir)\net6\MonoMod.RuntimeDetour.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    <Reference Include="MonoMod.Utils">
-      <HintPath>$(MelonLoaderDir)\net6\MonoMod.Utils.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    <Reference Include="Il2CppInterop.Common">
-      <HintPath>$(MelonLoaderDir)\net6\Il2CppInterop.Common.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    <Reference Include="Il2CppInterop.Runtime">
-      <HintPath>$(MelonLoaderDir)\net6\Il2CppInterop.Runtime.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    <Reference Include="MelonLoader">
-      <HintPath>$(MelonLoaderDir)\net6\MelonLoader.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    <Reference Include="Il2Cppmscorlib">
-      <HintPath>$(MelonLoaderDir)\Il2CppAssemblies\Il2Cppmscorlib.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    <Reference Include="UnityEngine">
-      <HintPath>$(MelonLoaderDir)\Il2CppAssemblies\UnityEngine.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    <Reference Include="UnityEngine.AIModule">
-      <HintPath>$(MelonLoaderDir)\Il2CppAssemblies\UnityEngine.AIModule.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    <Reference Include="UnityEngine.AnimationModule">
-      <HintPath>$(MelonLoaderDir)\Il2CppAssemblies\UnityEngine.AnimationModule.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    <Reference Include="UnityEngine.AssetBundleModule">
-      <HintPath>$(MelonLoaderDir)\Il2CppAssemblies\UnityEngine.AssetBundleModule.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    <Reference Include="UnityEngine.CoreModule">
-      <HintPath>$(MelonLoaderDir)\Il2CppAssemblies\UnityEngine.CoreModule.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    <Reference Include="UnityEngine.ImageConversionModule">
-      <HintPath>$(MelonLoaderDir)\Il2CppAssemblies\UnityEngine.ImageConversionModule.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    <Reference Include="UnityEngine.IMGUIModule">
-      <HintPath>$(MelonLoaderDir)\Il2CppAssemblies\UnityEngine.IMGUIModule.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    <Reference Include="UnityEngine.InputLegacyModule">
-      <HintPath>$(MelonLoaderDir)\Il2CppAssemblies\UnityEngine.InputLegacyModule.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    <Reference Include="UnityEngine.PhysicsModule">
-      <HintPath>$(MelonLoaderDir)\Il2CppAssemblies\UnityEngine.PhysicsModule.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    <Reference Include="UnityEngine.SharedInternalsModule">
-      <HintPath>$(MelonLoaderDir)\Il2CppAssemblies\UnityEngine.SharedInternalsModule.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    <Reference Include="UnityEngine.TextRenderingModule">
-      <HintPath>$(MelonLoaderDir)\Il2CppAssemblies\UnityEngine.TextRenderingModule.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    <Reference Include="UnityEngine.UI">
-      <HintPath>$(MelonLoaderDir)\Il2CppAssemblies\UnityEngine.UI.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    <Reference Include="UnityEngine.UIModule">
-      <HintPath>$(MelonLoaderDir)\Il2CppAssemblies\UnityEngine.UIModule.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    <Reference Include="Unity.InputSystem">
-      <HintPath>$(MelonLoaderDir)\Il2CppAssemblies\Unity.InputSystem.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    <Reference Include="Unity.TextMeshPro">
-      <HintPath>$(MelonLoaderDir)\Il2CppAssemblies\Unity.TextMeshPro.dll</HintPath>
       <Private>false</Private>
     </Reference>
   </ItemGroup>
@@ -543,8 +429,6 @@
     <Compile Include="PetPoopFeature.cs" />
     <Compile Include="RepairKitRadarFeature.cs" />
     <Compile Include="NetCookSlotPrefsFeature.cs" />
-    <Compile Include="MelonLoaderPlugin.cs" />
-    <Compile Include="MelonSceneHookCleanup.cs" />
     <Compile Include="ClassInjectorHookTrimFeature.cs" />
     <Compile Include="PlayerLoopProbeFeature.cs" />
     <Compile Include="HeartopiaComplete.UguiOverlay.cs" />
@@ -552,7 +436,6 @@
     <Compile Include="ModCoroutines.cs" />
     <Compile Include="ModLogger.cs" />
     <Compile Include="FeatureLog.cs" />
-    <Compile Include="ModLoaderHost.cs" />
     <Compile Include="PetFeedFeature.cs" />
     <Compile Include="PetPlayFeature.cs" />
     <Compile Include="DrawColorCodec.cs" />
@@ -603,14 +486,11 @@
   <Import Project="Version.targets" />
 
   <!-- Auto-deploy the built mod into the game so a rebuild is picked up on the next launch.
-       Universal deploys to both loader folders; a single-loader build deploys only to its folder.
        A running game locks the DLL; the copy then fails with a clear warning (ContinueOnError). -->
   <Target Name="DeployModToGame" AfterTargets="Build" Condition="'$(ContinuousIntegrationBuild)' != 'true'">
     <ItemGroup>
-      <UnifiedDeployDir Include="$(HeartopiaDir)\Mods"
-        Condition="Exists('$(HeartopiaDir)\Mods') And ('$(Loader)' == 'Universal' Or '$(Loader)' == 'MelonLoader')" />
       <UnifiedDeployDir Include="$(BepInExDir)\plugins"
-        Condition="Exists('$(BepInExDir)\plugins') And ('$(Loader)' == 'Universal' Or '$(Loader)' == 'BepInEx')" />
+        Condition="Exists('$(BepInExDir)\plugins') And '$(Loader)' == 'BepInEx'" />
     </ItemGroup>
     <Copy SourceFiles="$(OutputPath)bugtopia.dll"
           DestinationFolder="%(UnifiedDeployDir.Identity)"
@@ -632,7 +512,7 @@
              Condition="'@(DeployedDll)' != ''" />
     <Warning Text="bugtopia.dll was NOT deployed (destination locked — is the game running?). The game folder still has the PREVIOUS build."
              Condition="'@(UnifiedDeployDir)' != '' and '@(DeployedDll)' == ''" />
-    <Warning Text="No loader folder found to deploy bugtopia.dll into (Loader=$(Loader)). Looked for $(HeartopiaDir)\Mods and $(BepInExDir)\plugins."
+    <Warning Text="No deploy folder found for bugtopia.dll (Loader=$(Loader)). Looked for $(BepInExDir)\plugins."
              Condition="'@(UnifiedDeployDir)' == ''" />
   </Target>
 

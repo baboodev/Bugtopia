@@ -188,7 +188,7 @@ namespace HeartopiaMod
                 return false;
             }
 
-            if (!ModLoaderInfo.IsMelonLoader && this.TryLookupPeriodCurrencySaleIl2CppContains(currencyTypeId, entityId))
+            if (this.TryLookupPeriodCurrencySaleIl2CppContains(currencyTypeId, entityId))
             {
                 lookupPath = "il2cpp[ContainsKey]";
                 return true;

@@ -13,7 +13,7 @@ Authenticode signature verification). Everything the mod does *behaviourally* st
 two radars that would otherwise matter (the automation-tool blocklist and the injected-input check),
 because it drives the game through **in-process game APIs**, not external tools or OS-level fake input.
 
-The existing hardening — **zero `.text` patches, Mono-side detours, BepInEx over MelonLoader,
+The existing hardening — **zero `.text` patches, Mono-side detours, BepInEx ClassInjector trim (5 → 3),
 game-API calls instead of synthetic input, no debugger** — is exactly the right response and is now
 validated against the fuller surface. **No code change is required for safety.** The optional
 input-vector cleanup has since been done (2026-08-08); the remaining leverage is a few
@@ -43,7 +43,7 @@ which an unsigned `bugtopia.dll` fails. The user-facing verdict for this is lite
 *"The game's plugin might be corrupted. Please try using repair game and restart!"*. **This cannot be
 fixed from the mod** — we can't sign as Microsoft, and hiding module presence from a signature check
 isn't realistic. The mitigations we already run (zero `.text` patches → clean integrity hash; fewest
-loader hooks → BepInEx 0 vs MelonLoader 5) shrink the *other two* detectors' surface but not this one.
+fewest loader hooks) shrink the *other two* detectors' surface but not this one.
 Net: **the picture is sharper, the risk is the same as it always was.**
 
 **2. Automation blocklist — the mod is NOT on it, but the user's other tools might be.**
@@ -75,8 +75,8 @@ flagged across reinstalls and loader swaps. No mod change touches this; only a f
   fallback too — its sole caller `ForceCloseMenuIfOpen` was itself dead, so the ESC-`PostMessage`
   chain was deleted outright instead of swapped for a game-API menu-close. The
   `GetCurrentInputMessageSource` vector is now fully cleared.
-- Keep **BepInEx** as the default loader (already the case): measured 0 mod-contributed `.text`
-  patches vs MelonLoader's 5.
+- Ship **BepInEx** only: with `UnityLogListening` off, the ClassInjector trim lands at **5 → 3**
+  (see the historical trim baseline in [TECHNICAL.md](./TECHNICAL.md) loader note).
 
 **User behaviour (bigger levers than any code change):**
 - **Don't run** AutoHotkey / Cheat Engine / TinyTask / macro-recorder / auto-clicker tools while the

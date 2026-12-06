@@ -1,4 +1,3 @@
-#if LOADER_BEPINEX
 using System;
 using BepInEx;
 using BepInEx.Unity.IL2CPP;
@@ -23,17 +22,14 @@ namespace HeartopiaMod
         //      InjectorHelpers.Setup() -> inline detours on IL2CPP VM internals. Once that happens the
         //      hooks cannot be taken back: they ARE the injection mechanism (injected classes get
         //      NEGATIVE type indices that only those hooks translate), and detaching them crashes
-        //      within seconds. See the post-mortems in `mono-side-per-frame-tick` /
-        //      `melonloader-vs-bepinex-detection-delta`.
+        //      within seconds. See the post-mortems in `mono-side-per-frame-tick`.
         //
         // The component was only ever needed for the tick; everything else was rehomed already:
         //   * OnGUI      -> retired; ESP/crosshair are retained-mode UGUI (HeartopiaComplete.UguiOverlay.cs)
         //   * coroutines -> fully managed scheduler (ModCoroutines.cs), no il2cpp enumerator bridge
         public override void Load()
         {
-            ModLoaderInfo.IsMelonLoader = false;
             BepInExLogAdapter.Install(Log);
-            ModCoroutines.InitBepInEx();
 
             // Pin BepInEx's own logging defaults off — `[Logging] UnityLogListening` and
             // `[Logging.Console] Enabled` (BepInExLoggingConfig.cs). BepInEx read both long before
@@ -95,9 +91,8 @@ namespace HeartopiaMod
         {
             try
             {
-                ModCoroutines.SetHost(this);
                 _mod = new HeartopiaComplete();
-                _mod.OnInitializeMelon();
+                _mod.OnInitialize();
                 ModLogger.Msg("HeartopiaBehaviour Awake — Update/LateUpdate active on the BepInEx manager.");
             }
             catch (Exception ex)
@@ -127,8 +122,7 @@ namespace HeartopiaMod
         private void OnDestroy()
         {
             ModLogger.Msg("HeartopiaBehaviour OnDestroy — shutting down mod.");
-            _mod?.OnDeinitializeMelon();
+            _mod?.OnDeinitialize();
         }
     }
 }
-#endif

@@ -12,7 +12,7 @@ For **ECS services** (`EcsService.TryGet<T>`), `ClientSystem.*` implementations,
 
 | Layer | What it is | Role in the mod |
 |-------|------------|-----------------|
-| **Compile-time interop** | `Assembly-CSharp.dll`, `Client.dll`, … under `<Game>/BepInEx/interop/` or `<Game>/MelonLoader/Il2CppAssemblies/` | Lets the mod **compile** against a subset of game APIs; referenced in `buddy.csproj`. |
+| **Compile-time interop** | `Assembly-CSharp.dll`, `Client.dll`, … under `<Game>/BepInEx/interop/` | Lets the mod **compile** against a subset of game APIs; referenced in `buddy.csproj`. |
 | **Runtime reflection** | `AppDomain.CurrentDomain.GetAssemblies()`, `Type.GetType`, `assembly.GetType`, `GetTypes()` | How the mod **actually** resolves types after the game loads. |
 
 Important: interop assemblies are **not a full export** of the game. Many types exist only in native IL2CPP until/unless the loader generated a stub. A type can compile in theory but still return `null` from `FindLoadedType` until the right assembly is loaded—or forever if interop never included it.
@@ -130,7 +130,7 @@ Pattern for new features:
 
 **Excluded prefixes** (`auraExcludedAssemblyNamePrefixes`):
 
-- `Unity`, `System`, `mscorlib`, `Harmony`, `MelonLoader`, `Il2CppSystem`, …
+- `Unity`, `System`, `mscorlib`, `Harmony`, `BepInEx`, `Il2CppSystem`, loader interop stubs, …
 
 Search order: preferred assemblies → non-excluded → all non-excluded.
 
@@ -529,7 +529,7 @@ Same pattern as `TryOpenShopPanelByStoreId` → `ShopPanel.OpenShopPanel` for no
 |----------|---------|-----|
 | Harmony on `FindLoadedType` panel type | `panel type not found` / patch skipped | Type not in interop / `AppDomain` |
 | Mono native hook on `OpenWeatherExchangePanel` thunk | Log says `[OK] Mono hook …` but **nothing on Doris → Fortune Store** | Game calls **IL2CPP** code; hook is on Mono export the game never hits |
-| Install hook in `OnInitializeMelon` | `AuraMono not ready` / class not found | Aura API and `XDTGameUI` image load after world entry |
+| Install hook in `OnInitialize` | `AuraMono not ready` / class not found | Aura API and `XDTGameUI` image load after world entry |
 | Heuristic `storeId` from `TableStoreInfos` scoring (`1033`, `rainshop`) | Wrong NPC (Atara), empty shop, rain items | Event/fortune tables ≠ Doris weather exchange |
 
 ### When mono native hooks **do** work

@@ -2,7 +2,7 @@
 
 Analysis based on decompiled client sources in `ilspy-dumps/`. This document covers **behavioral** cheat detection: what is collected, when, and how it is sent to the server/backend.
 
-**Not covered here:** MelonLoader, BepInEx, Harmony, mod folder scans, or loaded-assembly enumeration — none of these appear in the client dump.
+**Not covered here:** BepInEx, Harmony, mod folder scans, or loaded-assembly enumeration — none of these appear in the client dump.
 
 ---
 
@@ -368,7 +368,7 @@ Exact enforcement (rollback, kick, ban) is not visible in the client dump.
 | System | Role |
 |--------|------|
 | `ObsClientType.Cheats` / `ObsModel.Cheats` | Dedicated OBS model for telemetry (including input traces)—not mod-loader detection |
-| `LivePatcher.IntegrityCheckResult` | Integrity of **hotfix/patch files**, not BepInEx/MelonLoader assemblies |
+| `LivePatcher.IntegrityCheckResult` | Integrity of **hotfix/patch files**, not BepInEx plugin assemblies |
 | ECS `[VerifyEntity]` on commands | General authoritative-server pattern; baseline action validation |
 
 ---

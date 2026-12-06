@@ -9,7 +9,7 @@ namespace HeartopiaMod
     //
     //     %LocalLow%/Bugtopia/beta
     //
-    // Read ONCE at startup (OnInitializeMelon, right after the config load) and never again — the
+    // Read ONCE at startup (OnInitialize, right after the config load) and never again — the
     // flag is a static that anything may read at any time without a null check or a world gate.
     // Creating or deleting the marker therefore takes effect on the NEXT game start, which is the
     // whole point: a session cannot have a feature appear or vanish under it half-way through, and
@@ -31,7 +31,7 @@ namespace HeartopiaMod
         // extension), "beta.txt" and "beta.whatever" all count; "betamax.bin" does not.
         private const string BetaMarkerBaseName = "beta";
 
-        // Set once by RefreshBetaFlag from OnInitializeMelon. Static so feature code can read it
+        // Set once by RefreshBetaFlag from OnInitialize. Static so feature code can read it
         // from anywhere — including static helpers with no instance in hand.
         internal static bool BetaEnabled;
 

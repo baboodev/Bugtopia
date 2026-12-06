@@ -12,8 +12,8 @@ Heartopia uses a **hybrid** client. The mod touches up to three separate type sy
 
 | Layer | What it is | Used by the mod for |
 |-------|------------|---------------------|
-| **IL2CPP (native)** | `GameAssembly.dll` + `il2cpp_data/Metadata/global-metadata.dat` in the game folder | Most gameplay, networking stubs, BepInEx/MelonLoader hooks, `IL2CPP.GetIl2CppClass`, Harmony |
-| **BepInEx / MelonLoader interop** | Generated managed **wrappers** (`Il2Cpp*`, `Il2CppSystem`) under the loader folder | Compile-time references, `FindLoadedType`, `Il2CppSystem.Collections.Generic.List<>`, `SendCommand<T>` |
+| **IL2CPP (native)** | `GameAssembly.dll` + `il2cpp_data/Metadata/global-metadata.dat` in the game folder | Most gameplay, networking stubs, BepInEx/Il2CppInterop hooks, `IL2CPP.GetIl2CppClass`, Harmony |
+| **BepInEx interop** | Generated managed **wrappers** (`Il2Cpp*`, `Il2CppSystem`) under `BepInEx/interop/` | Compile-time references, `FindLoadedType`, `Il2CppSystem.Collections.Generic.List<>`, `SendCommand<T>` |
 | **Embedded Mono (Aura)** | Game’s Mono module (`mono-2.0-bdwgc.dll` etc.) with images like `EcsClient`, `XDTLevelAndEntity` | Aura Farm, some protocol invokes, `mono_class_from_name` when IL2CPP stubs are incomplete |
 
 The mod does **not** ship game assemblies. It resolves types at runtime via reflection, Il2CppInterop, and (in some features) Mono exports.
@@ -22,7 +22,7 @@ The mod does **not** ship game assemblies. It resolves types at runtime via refl
 flowchart TB
   subgraph install [Game install folder]
     GA[GameAssembly.dll + global-metadata.dat]
-    Bep[BepInEx/interop or MelonLoader/Il2CppAssemblies]
+    Bep[BepInEx/interop]
     GA --> Bep
   end
   subgraph local [LocalLow optional dump]
@@ -67,7 +67,6 @@ Replace `<Game>` with your Heartopia install (Steam, TapTap, etc.). Replace `<Us
 | `<Game>/GameAssembly.dll` | IL2CPP binary | Source for interop generation; native class layout |
 | `<Game>/xdt_Data/il2cpp_data/Metadata/global-metadata.dat` | IL2CPP metadata | Required for Il2CppInterop / Il2CppDumper (Steam build uses `xdt_Data`, not `Heartopia_Data`) |
 | `<Game>/BepInEx/interop/*.dll` | BepInEx-generated interop | Build references (`buddy.csproj`), `Assembly.LoadFrom` preload |
-| `<Game>/MelonLoader/Il2CppAssemblies/*.dll` | MelonLoader interop | Same for MelonLoader builds |
 | `<Game>/BepInEx/plugins/bugtopia.dll` | Mod deploy target | — |
 | `<User>/AppData/LocalLow/Bugtopia/` | Mod config (`Config.xml`) | Not game assemblies |
 | `<User>/AppData/LocalLow/xd/Heartopia/DotnetAssemblies/` | **Game dump** (optional, often XDENCODE) | Research only; see [DotnetAssemblies dumps](#dotnetassemblies-dumps-locallow) |
@@ -78,7 +77,6 @@ Replace `<Game>` with your Heartopia install (Steam, TapTap, etc.). Replace `<Us
 | Repo `tools/cpp2il_out/` (if present) | Il2CppDumper raw output (`DummyDll`, `dump.cs`, `script.json`) | Regenerate `gameassembly-dumps/`; Ghidra/IDA scripts |
 
 **BepInEx logs (example):** `<Game>/BepInEx/LogOutput.log`  
-**MelonLoader logs:** `<Game>/MelonLoader/Latest.log`
 
 ---
 
@@ -316,7 +314,7 @@ three regression checks (binding audit, UI paths, events). Full description and 
 Afterwards:
 1. Re-decode the design tables — `python tools/gameupdate/htablediff.py run` — because row schemas
    are parsed from the freshly promoted `ilspy-dumps/EcsClient/Table*.cs`.
-2. Regenerate **BepInEx/MelonLoader interop** from the game install ([below](#generating-bepinex--melonloader-interop-correct-method)).
+2. Regenerate **BepInEx interop** from the game install ([below](#generating-bepinex-interop-correct-method)).
 
 **Runtime dumper route (legacy fallback):** clear `%LocalLow%/Bugtopia/DecryptedAssemblies/`,
 launch the game, enter the world, wait **≥ 60 s**, then run the per-assembly `ilspycmd` loop above.
@@ -369,7 +367,7 @@ These are **real managed assemblies** from the game’s **embedded Mono** side (
 The **native IL2CPP layer** lives in `<Game>/GameAssembly.dll` together with
 `<Game>/xdt_Data/il2cpp_data/Metadata/global-metadata.dat`. This is a **different**
 type universe from embedded Mono (`EcsClient`, `XDTLevelAndEntity`, …) and from
-BepInEx/MelonLoader interop stubs.
+BepInEx interop stubs.
 
 ### What each offline dump gives you
 
@@ -485,22 +483,22 @@ Il2CppDumper + ilspycmd is the supported path in this repo.
 
 1. Re-run Il2CppDumper + ilspycmd (same commands).
 2. Diff `GameApp`, `Client`, and any assembly names referenced in mod logs.
-3. Regenerate BepInEx/MelonLoader interop separately ([below](#generating-bepinex--melonloader-interop-correct-method)).
+3. Regenerate BepInEx interop separately ([below](#generating-bepinex-interop-correct-method)).
 4. Re-dump Mono modules to `DecryptedAssemblies/` and regenerate `ilspy-dumps/` (per-assembly `ilspycmd`) if Aura or protocol types changed.
 
 ---
 
-## Generating BepInEx / MelonLoader interop (correct method)
+## Generating BepInEx interop (correct method)
 
 Interop is produced from the **game install**, not from `DotnetAssemblies`.
 
 ### Prerequisites
 
-1. Heartopia installed with **one** loader (MelonLoader **or** BepInEx IL2CPP).
+1. Heartopia installed with **BepInEx IL2CPP**.
 2. Launch the game at least once so the loader creates folders and runs (or triggers) interop generation.
 3. .NET SDK 6+ to build the mod ([BUILD_AND_RUN.md](./BUILD_AND_RUN.md)).
 
-### BepInEx
+### Steps
 
 1. Install [BepInEx Unity IL2CPP](https://docs.bepinex.dev/) for the game.
 2. Run the game once; check `<Game>/BepInEx/interop/`.
@@ -510,12 +508,6 @@ Interop is produced from the **game install**, not from `DotnetAssemblies`.
    - Run the game again or use the Il2CppInterop CLI pointed at `<Game>` (same inputs: `GameAssembly.dll` + metadata).
 4. Confirm **`EcsClient.dll`** (or equivalent) appears in `interop/` when the game ships that assembly in metadata.
 5. Set `HeartopiaDir` in `buddy/Directory.Build.props` to `<Game>` and rebuild.
-
-### MelonLoader
-
-1. Install [MelonLoader](https://melonloader.co/download.html).
-2. Run once; check `<Game>/MelonLoader/Il2CppAssemblies/` for `Il2CppEcsClient.dll` / `EcsClient.dll`.
-3. Rebuild: `build-all.bat` (one unified DLL for both loaders).
 
 ### Optional compile-time reference
 
@@ -576,11 +568,11 @@ container/row format, and the Steam-vs-TapTap caveat are documented in
 | Tool | Purpose | Required for playing with mod? |
 |------|---------|--------------------------------|
 | [.NET SDK 6+](https://dotnet.microsoft.com/download) | Build `bugtopia.dll` | Yes (build) |
-| [BepInEx IL2CPP](https://docs.bepinex.dev/) **or** [MelonLoader](https://melonloader.co/download.html) | Load mod + generate interop | Yes |
+| [BepInEx IL2CPP](https://docs.bepinex.dev/) | Load mod + generate interop | Yes |
 | [ILSpy](https://github.com/icsharpcode/ILSpy) / [ilspycmd](https://www.nuget.org/packages/ilspycmd) | Decompile interop, Mono dump, or IL2CPP dummy DLLs | Strongly recommended for development |
 | [Il2CppDumper](https://github.com/Perfare/Il2CppDumper) | `GameAssembly.dll` + metadata → DummyDll, `script.json` | Used to build `gameassembly-dumps/` |
 | [Cpp2IL](https://github.com/SamboyCoding/Cpp2IL) | IL2CPP analysis / optional IL recovery | Optional; long paths on Windows; see [GameAssembly decompilation](#gameassembly-decompilation-il2cpp) |
-| [Il2CppInterop](https://github.com/BepInEx/Il2CppInterop) | Comes with BepInEx/MelonLoader — generates `interop/` | Automatic with loader |
+| [Il2CppInterop](https://github.com/BepInEx/Il2CppInterop) | Comes with BepInEx — generates `interop/` | Automatic with loader |
 | Ghidra / IDA + `script.json` | Native disassembly at IL2CPP RVAs | Optional; for `GetSession`, launcher logic |
 | In-game / LocalLow dump to `DotnetAssemblies` | Lists loaded module names; **XDENCODE** blobs | Optional research only |
 | [`tools/XdUnpack`](../tools/XdUnpack) | Offline-decrypt `DotnetAssemblies` (XDENCODE) → plaintext PEs | Optional research |
@@ -635,8 +627,8 @@ Details: [BACKPACK_AND_ITEMS.md](./BACKPACK_AND_ITEMS.md), [FEATURES.md](./FEATU
 ## After a game patch
 
 1. Launch with loader; note Harmony / mod errors in log.
-2. Regenerate interop (`BepInEx/interop` or `MelonLoader/Il2CppAssemblies`).
-3. Rebuild: `buddy/build-all.bat` (or `dotnet build buddy.csproj -c Release`) — one unified DLL for both loaders.
+2. Regenerate interop (`BepInEx/interop`).
+3. Rebuild: `buddy/build-all.bat` (or `dotnet build buddy.csproj -c Release`) — BepInEx output under `bin/BepInEx/`.
 4. Re-check critical types in ILSpy (`ItemNetPair`, `TaskProtocolManager`, feature-specific commands).
 5. Update `FindLoadedType` name lists if namespaces changed — see [TYPE_RESOLUTION.md](./TYPE_RESOLUTION.md).
 

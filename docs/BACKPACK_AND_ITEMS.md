@@ -1,6 +1,6 @@
 # Backpack, Warehouse, and Item Selection
 
-How **Bugtopia** reads player inventory, filters stacks, sorts candidates, and sends server commands. Applies to **MelonLoader** and **BepInEx** (same `HeartopiaComplete` core).
+How **Bugtopia** reads player inventory, filters stacks, sorts candidates, and sends server commands (BepInEx build, same `HeartopiaComplete` core).
 
 For type lookup failures see [TYPE_RESOLUTION.md](./TYPE_RESOLUTION.md). For menu locations see [FEATURES.md](./FEATURES.md).
 

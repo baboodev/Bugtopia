@@ -28,17 +28,7 @@ namespace HeartopiaMod
     // not conflict — same keys, same values; this one is what covers an install the launcher never
     // prepared (a hand-made BepInEx folder, or one predating that payload).
     //
-    // MelonLoader has no equivalent and needs none — verified three ways: `s_LogCallbackHandler` /
-    // `LogCallback` appear in `BepInEx.Unity.IL2CPP.dll` and in NEITHER `MelonLoader.dll` nor its
-    // Il2Cpp support module; ML's log contains no Unity-originated lines at all; and the injected-
-    // class counter (InjectionGateCanary.cs) read 2 at the first world load under ML — i.e.
-    // `Il2CppToMonoDelegateReference` was not registered yet — versus 1 under BepInEx, where that
-    // one class can only be the delegate reference. Under ML `Setup()` is triggered unconditionally
-    // by the support module (`Main.Initialize` → `MonoEnumeratorWrapper.Register()`) instead, which
-    // is not optional. So there is nothing to switch off there, and this exits on the first check.
-    //
-    // Pure string reflection, zero compile-time BepInEx types: the same DLL runs under MelonLoader,
-    // where those assemblies are absent, and the MelonLoader-only flavor does not reference them.
+    // Pure string reflection, zero compile-time BepInEx types.
     internal static class BepInExLoggingConfig
     {
         // Section/key pairs pinned to false. Values live in BepInEx's own config object, so the file

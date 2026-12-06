@@ -10,12 +10,9 @@ namespace HeartopiaMod
     // ============================================================================================
     // TMP ISOLATION LAYER — the ONLY file in the project allowed to name TextMeshPro types.
     //
-    // Why: the two loader interops disagree on the TMP namespace. BepInEx's generator keeps plain
-    // TMPro; MelonLoader's Il2CppAssemblies generator emits Il2CppTMPro. GlobalUsings.cs picks the
-    // compile-time namespace per flavor, but the UNIVERSAL DLL (compiled against plain TMPro) must
-    // also RUN under MelonLoader, whose runtime Unity.TextMeshPro.dll has no TMPro.* types — the
-    // JIT then throws TypeLoadException while compiling any method that references them, BEFORE any
-    // try/catch inside that method can run. The kit's legacy-Text fallback never got a chance.
+    // Why: some interop generators prefix TMP types (Il2CppTMPro) while BepInEx keeps plain TMPro.
+    // Il2CppTMPro emission is independent of which loader ships the mod; the runtime probe gates TMP
+    // so a mismatch throws TypeLoadException only inside these NoInlining methods, not in callers.
     //
     // The contract that makes the fallback reachable again:
     //  - Every method here carries [MethodImpl(MethodImplOptions.NoInlining)] and a TMP-free
@@ -33,11 +30,7 @@ namespace HeartopiaMod
     public partial class HeartopiaComplete
     {
         // Compile-time TMP namespace this flavor binds to — MUST stay in sync with GlobalUsings.cs.
-#if LOADER_MELON && !LOADER_BEPINEX
-        private const string UguiTmpProbeTypeName = "Il2CppTMPro.TextMeshProUGUI";
-#else
         private const string UguiTmpProbeTypeName = "TMPro.TextMeshProUGUI";
-#endif
 
         private static int uguiTmpTypesPresent; // 0 = not probed yet, 1 = present, 2 = absent
 

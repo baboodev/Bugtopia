@@ -2,8 +2,7 @@ Directory.Build.Props
 # The launcher's is not the machine-local one this rule is for: it splits the two build flavours
 # into their own output folders and has to be in the repository.
 !launcher/Directory.Build.props
-ci/melonloader-ci-deps.zip
-ci/unified-ci-deps.zip
+ci/*-ci-deps.zip
 ci/heartopia/
 ci/android-auth/
 buddy/bin
@@ -40,6 +39,7 @@ docs/plans
 .cursor
 .claude
 .superpowers
+.agentdir
 ilspy-dumps*
 gameassembly-dumps*
 scratch
@@ -63,6 +63,7 @@ tools/*.json
 tools/*.ps1
 tools/requirements*.txt
 .research-record
+.scratch
 memory
 
 # Local MCP server config (machine-specific).

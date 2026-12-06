@@ -428,7 +428,7 @@ down: the cause is a path list, not the code.
 resolves an equivalent one from the checkout: the mod assembly the repo last built
 (`buddy/bin/<flavor>/Release/bugtopia.dll`), the interop folder this machine's own Heartopia install
 generated (`BepInExDir` / `HeartopiaDir` from `buddy/Directory.Build.props`, then
-`MelonLoader/Il2CppAssemblies`), the loader's `core`, and a shared-framework folder **of the same
+`BepInEx/interop`), the loader's `core`, and a shared-framework folder **of the same
 generation the game's plugin host runs on** — that last one is the piece that fixes `CS0518`, because
 `System.Private.CoreLib` is where the predefined types come from. `BUGTOPIA_EVAL_REFS="dir;dir;…"`
 overrides everything, so an unusual layout does not need a bridge rebuild.

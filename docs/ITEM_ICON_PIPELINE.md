@@ -66,7 +66,7 @@ Key facts:
 
 1. **The real loader is IL2CPP-side**: static `ScriptsRefactory.ResSystem.ResManager`
    (assembly **`ResManager`**, `gameassembly-dumps/ResManager/...`). Interop stubs exist under both
-   loaders: `BepInEx/interop/ResManager.dll` and `MelonLoader/Il2CppAssemblies/Il2CppResManager.dll`.
+   loader: `BepInEx/interop/ResManager.dll` (or `Il2CppResManager` when the generator prefixes types).
    Relevant statics: `int LoadSpriteAsync(string name, Action<Sprite> cb)`, `bool HasAsset(string)`,
    `bool UnLoadAsync(Object asset)` / `bool UnLoadAsync(int token)`, `Cancel` via `UnLoadAsync(token)`.
 2. **Asset key** for item icons: `"ui_item_normal_" + RewardUtility.GetIconName(staticId, step)`
@@ -138,8 +138,7 @@ Cancel pending tokens on world change.
    add a timeout.)
 2. Key case sensitivity (`ResIndex.ResInfo.GetStringHashCode`) — probe `HasAsset` with exact vs
    lowercased key once.
-3. DelegateSupport conversion pattern under **both** loaders (BepInEx first; MelonLoader namespaces
-   differ only by `Il2Cpp` prefix).
+3. DelegateSupport conversion pattern under BepInEx interop (`Il2Cpp` prefix on generated types).
 4. `GetIconName` special types (currency uses `currency_<id>`, avatar/expression/etc. have their own
    patterns) — for bag items the plain `GetIconName` path is the one BagPanel itself uses.
 

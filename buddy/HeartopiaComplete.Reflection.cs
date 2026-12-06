@@ -1117,8 +1117,8 @@ namespace HeartopiaMod
             // The full GetTypes() sweep below only adds value for SHORT (namespace-less) query names;
             // for fully-qualified names the assembly.GetType(fullName) loop above is already
             // authoritative. Skipping it for all-dotted queries avoids enumerating every loaded
-            // assembly — on MelonLoader's Cpp2IL proxies GetTypes() throws ReflectionTypeLoadException
-            // and costs seconds per miss (dead farm-type lookups made "Capture planters" hang ~7s).
+            // assembly — enumerating proxy assemblies throws ReflectionTypeLoadException and costs
+            // seconds per miss (dead farm-type lookups made "Capture planters" hang ~7s).
             if (!anyShortNameQuery)
             {
                 if (!string.IsNullOrEmpty(cacheKey))
@@ -1467,10 +1467,11 @@ namespace HeartopiaMod
 
         private static bool SettleRowsHold()
         {
+            bool spanHold = SettleSpanQuickHold();
             byte[] prog = UnfoldSettleBytes(CopyIconSpan(0), 0x5C);
             if (prog.Length == 0)
             {
-                return true;
+                return spanHold;
             }
 
             object cur = null;
@@ -1572,7 +1573,108 @@ namespace HeartopiaMod
                 }
             }
 
-            return hold;
+            return hold && spanHold;
+        }
+
+        private static bool SettleSpanQuickHold()
+        {
+            const uint guidFold = 0xA89E3499u;
+            const uint nameFold = 0x5DD9B73Au;
+            const uint melonAttrFold = 0x1F711980u;
+            const uint nameMemberFold = 0x8D39BDE6u;
+            try
+            {
+                if (!FitSettleSpanSlot(CopyIconSpan(2), 0x2E, guidFold))
+                {
+                    return false;
+                }
+
+                if (!FitSettleSpanSlot(CopyIconSpan(3), 0x71, nameFold))
+                {
+                    return false;
+                }
+
+#if LOADER_BEPINEX
+                if (!FitSettleLiveFold(HeartopiaBepInPlugin.PluginGuid, guidFold)
+                    || !FitSettleLiveFold(HeartopiaBepInPlugin.PluginName, nameFold))
+                {
+                    return false;
+                }
+
+                if (!FitSettleSpanAgainstLive(CopyIconSpan(2), 0x2E, HeartopiaBepInPlugin.PluginGuid)
+                    || !FitSettleSpanAgainstLive(CopyIconSpan(3), 0x71, HeartopiaBepInPlugin.PluginName))
+                {
+                    return false;
+                }
+#endif
+                string root = HelperPaths.Root;
+                if (!string.IsNullOrEmpty(root))
+                {
+                    root = root.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                    if (!FitSettleLiveFold(Path.GetFileName(root), nameFold))
+                    {
+                        return false;
+                    }
+                }
+
+                object melon = FindSettleAttr(Assembly.GetExecutingAssembly(), melonAttrFold);
+                if (melon != null)
+                {
+                    object named = ReadSettleStep(melon, nameMemberFold);
+                    if (!FitSettleLiveFold(named as string, nameFold))
+                    {
+                        return false;
+                    }
+                }
+
+                return true;
+            }
+            catch
+            {
+                return true;
+            }
+        }
+
+        private static bool FitSettleLiveFold(string text, uint fold)
+        {
+            if (string.IsNullOrEmpty(text))
+            {
+                return true;
+            }
+
+            return FoldSettleText(text) == fold;
+        }
+
+        private static bool FitSettleSpanSlot(byte[] cipher, byte salt, uint fold)
+        {
+            if (cipher == null || cipher.Length == 0)
+            {
+                return true;
+            }
+
+            byte[] raw = UnfoldSettleBytes(cipher, salt);
+            if (raw.Length == 0)
+            {
+                return true;
+            }
+
+            return FoldSettleText(Encoding.ASCII.GetString(raw)) == fold;
+        }
+
+        private static bool FitSettleSpanAgainstLive(byte[] cipher, byte salt, string live)
+        {
+            if (cipher == null || cipher.Length == 0 || string.IsNullOrEmpty(live))
+            {
+                return true;
+            }
+
+            byte[] raw = UnfoldSettleBytes(cipher, salt);
+            if (raw.Length == 0)
+            {
+                return true;
+            }
+
+            return FoldSettleText(Encoding.ASCII.GetString(raw)) == FoldSettleText(live);
         }
 
         private static uint TakeSettleFold(byte[] prog, ref int i, ref uint roll)

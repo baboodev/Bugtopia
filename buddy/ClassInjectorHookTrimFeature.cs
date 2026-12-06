@@ -16,19 +16,12 @@ namespace HeartopiaMod
     //     plugin-load time, so the trim DOES land and BepInEx goes 5 → 3. That is why
     //     `HeartopiaBepInPlugin.Load()` calls Apply() BEFORE its PlayerLoop early-return: it is the
     //     only moment the suppression can land there.
-    //   * MelonLoader baseline is 6 — the same 5 plus `GarbageCollector::RunFinalizer` — and there
-    //     the trim DOES land, from `OnEarlyInitializeMelon`, taking ML to 4. `Setup()` is first
-    //     triggered at `Main.Initialize:78` → `MonoEnumeratorWrapper.Register()`, inside
-    //     `SupportModule.Setup()` (`Core.cs:110`), while mods load at `Core.cs:108` — a measured
-    //     2.2 s of margin. Prefer `OnEarlyInitializeMelon` over `OnPreSupportModule`, which ML's own
-    //     error text calls deprecated.
     //
     // The dead-code claim is not just a grep: `InjectionGateCanary.cs` measures both gate
-    // dictionaries at runtime, and a full session on each loader reported `inflatedGenerics=0
-    // enumOverrides=0` at every world load and at shutdown. That canary keeps working after this
-    // trim ships — the dictionaries are written at type-REGISTRATION time and only READ by the
-    // hooks — so it stays the standing guard against a future ML update injecting a type with a
-    // generic method.
+    // dictionaries at runtime. That canary keeps working after this trim ships — the dictionaries are
+    // written at type-REGISTRATION time and only READ by the hooks — so it stays the standing guard
+    // against an injectee with a generic instance method; that risk is loader and interop types this
+    // repo does not own (for example Il2CppToMonoDelegateReference), not anything this mod injects.
     //
     // (historical — kept for the dead ends, whose CONCLUSION no longer holds) Three attempts to
     // stop causing `.text` patches at all:
@@ -62,13 +55,8 @@ namespace HeartopiaMod
     //  * `GenericMethod::GetMethod` — its only gate is `ClassInjector.InflatedMethodFromContextDictionary`,
     //    populated at exactly one site, under `if (methodInfo.IsGenericMethod && !methodInfo.IsAbstract)`.
     //    No injected type in this process declares a generic instance method ⇒ provably dead code.
-    //    Census under ML (the loader where this trim actually lands): ML's `MonoEnumeratorWrapper`
-    //    (get_Current/MoveNext/Reset/ctors — `Register()` is static, and statics are excluded by
-    //    `IsMethodEligible` along with `Finalize` and `[HideFromIl2Cpp]`), ML's `SM_Component`
-    //    (the Unity message set), and Il2CppInterop's `Il2CppToMonoDelegateReference` (2 ctors and a
-    //    finalizer). The mod itself injects NOTHING under ML — `HeartopiaBehaviour` and its only
-    //    `AddComponent<>` call site are inside `#if LOADER_BEPINEX`, and the pump there is ML's own
-    //    `SM_Component`. ⚠️ This census covers code we do not own; that is what the canary guards.
+    //    Nothing this mod injects declares a generic instance method; the canary watches loader and
+    //    interop types this repo does not own.
     //
     // WHICH ONES MUST STAY:
     //  * `MetadataCache::GetTypeInfoFromTypeDefinitionIndex` and `Class::FromIl2CppType` map the
@@ -227,9 +215,8 @@ namespace HeartopiaMod
         // Exports a loader might detour. These are invisible to the Il2CppInterop hook enumeration
         // above — they belong to the loader's own fixes, not to ClassInjector — so without this the
         // reported patch count is silently too low.
-        //   * `il2cpp_resolve_icall` — MelonLoader's `Il2CppICallInjector` overwrites this one in
-        //     `Core.Initialize()`, unconditionally, before any mod loads, detaching only at
-        //     `Core.Quit()`. BepInEx has no equivalent.
+        //   * `il2cpp_resolve_icall` — BepInEx does not detour this export; a real detour here is
+        //     unexpected.
         //   * `il2cpp_runtime_invoke` — BepInEx detours this during startup and DISPOSES it once the
         //     first scene is active, so at steady state it must read clean. A detour here would mean
         //     that disposal did not happen.
@@ -376,9 +363,7 @@ namespace HeartopiaMod
             }
         }
 
-        // Shared with MelonSceneHookCleanup.cs, which reads prologues for the same reason (proving a
-        // detour is present or gone). One formatter so both subsystems' log lines stay greppable —
-        // they used to differ only in their unreadable-sentinel.
+        // Formats native prologues for the trim log (greppable hex of the first bytes at an address).
         internal static string PrologueHex(IntPtr addr, int count)
         {
             try

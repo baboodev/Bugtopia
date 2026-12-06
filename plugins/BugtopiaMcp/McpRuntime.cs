@@ -154,7 +154,7 @@ namespace HeartopiaMod
             w.BeginObject("mod");
             w.Str("version", ModBuildVersion.Display);
             w.Str("numeric", ModBuildVersion.Numeric);
-            w.Str("loader", ModLoaderInfo.IsMelonLoader ? "MelonLoader" : "BepInEx");
+            w.Str("loader", "BepInEx");
             // Which pump is driving the mod decides what is even possible this session (the
             // injected-MonoBehaviour fallback means ClassInjector already ran) — worth one field.
             w.Str("pump", PlayerLoopProbe.DriveMod ? "playerloop" : "monobehaviour");
@@ -291,7 +291,7 @@ namespace HeartopiaMod
             }
 
             w.Str("userDataDir", HelperPaths.Root);
-            w.Str("loader", ModLoaderInfo.IsMelonLoader ? "MelonLoader" : "BepInEx");
+            w.Str("loader", "BepInEx");
             w.EndObject();
             return w.ToString();
         }

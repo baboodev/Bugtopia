@@ -13,15 +13,15 @@ namespace HeartopiaMod
     //
     // Both dictionaries stay empty unless an enum is registered, or an injected type declares a
     // generic instance method. A static census of every type injected in this process says neither
-    // ever happens — but that census is a claim about code we do not own (MelonLoader's
-    // `SM_Component` and `MonoEnumeratorWrapper`, Il2CppInterop's `Il2CppToMonoDelegateReference`),
-    // and a wrong claim would fail LATE and QUIETLY. So measure it instead of believing it.
+    // ever happens — but that census is a claim about code we do not own (Il2CppInterop's
+    // `Il2CppToMonoDelegateReference` and BepInEx's own injectees), and a wrong claim would fail
+    // LATE and QUIETLY. So measure it instead of believing it.
     //
     // ⭐ Why this stays useful forever, not just as a one-off check: the dictionaries are WRITTEN by
     // ClassInjector at type-REGISTRATION time and only READ by the hooks. Suppressing a hook
     // therefore does not blind this counter — it keeps reporting the true gate state even once the
-    // hook is gone. That makes it the standing guard against a future MelonLoader update injecting a
-    // type with a generic method, which is the one residual risk of trimming those hooks.
+    // hook is gone. That makes it the standing guard against a future BepInEx or Il2CppInterop type
+    // with a generic method, which is the one residual risk of trimming those hooks.
     //
     // Everything here is plain CoreCLR reflection over managed loader objects — no il2cpp, no Mono,
     // no game types. It runs from the world-ready gate (never a bare timer), and fails closed: any

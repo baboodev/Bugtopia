@@ -8,8 +8,8 @@ namespace HeartopiaMod
 {
     // Disk autoload, persisted plugin state, and the shared quarantine/resident files.
     //
-    // User dlls live in %LocalLow%/Bugtopia/Plugins, never next to bugtopia.dll: BepInEx and
-    // MelonLoader would load those as their own plugins. Bytes are still read into a stream so the
+    // User dlls live in %LocalLow%/Bugtopia/Plugins, never next to bugtopia.dll: BepInEx would
+    // load those as its own plugins. Bytes are still read into a stream so the
     // file is not locked and can be rebuilt while the previous version is loaded.
     internal static partial class PluginHost
     {
@@ -53,7 +53,7 @@ namespace HeartopiaMod
             try
             {
                 // Before any other install log line, so startup is in the ring. Enabled plugins load
-                // at the end of OnInitializeMelon, after this, and read the ring from there.
+                // at the end of OnInitialize, after this, and read the ring from there.
                 ModLogger.EnableRing();
                 EnsureFolder();
                 McpQuitSignal.Install();
@@ -95,7 +95,7 @@ namespace HeartopiaMod
             }
         }
 
-        // Once per process, from the end of OnInitializeMelon — before a world exists. Loads only
+        // Once per process, from the end of OnInitialize — before a world exists. Loads only
         // dlls the user has turned on. A new dll stays unloaded until Enabled is checked.
         // Later worlds do not reload; Reload does. A plugin's Load and Tick must not resolve game
         // code until IHostApi.IsWorldReady.

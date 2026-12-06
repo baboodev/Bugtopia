@@ -565,7 +565,7 @@ namespace HeartopiaMod
                 this.homelandFarmAuraReflectionReady = true;
                 this.homelandFarmReflectionUnavailable = false;
                 this.homelandFarmReflectionUnavailableStatus = string.Empty;
-                this.HomelandFarmLog("Aura reflection ready (MelonLoader/native path).");
+                this.HomelandFarmLog("Aura reflection ready.");
                 return true;
             }
 
@@ -582,9 +582,9 @@ namespace HeartopiaMod
             // never in the IL2CPP interop/proxy assemblies, so managed reflection over them always
             // resolved nothing (warmup consistently reported managed=False, aura=True) — AuraMono
             // does all farm access. Force-loading ~99 proxy assemblies via Assembly.LoadFrom was
-            // dead weight, and on MelonLoader the Cpp2IL-generated proxies make Assembly.GetTypes()
-            // throw ReflectionTypeLoadException, so every FindLoadedType miss paid a multi-second
-            // full-domain enumeration ("Capture planters" hung ~7s; instant on BepInEx). Marking
+            // dead weight; force-loading proxy assemblies made Assembly.GetTypes() throw
+            // ReflectionTypeLoadException, so every FindLoadedType miss paid a multi-second
+            // full-domain enumeration ("Capture planters" hung ~7s). Marking
             // the flag done keeps callers from retrying; nothing downstream depends on the load.
             // 2026-08-10: the flag itself is gone too — Daily Claims' resolve-probe log line was its
             // last reader, and that line went with the managed purge. The method stays as an

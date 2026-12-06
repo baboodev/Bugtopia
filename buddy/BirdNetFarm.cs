@@ -517,7 +517,7 @@ namespace HeartopiaMod
                 return crashTracePath;
             }
 
-            // Was CWD\BepInEx (or CWD\MelonLoader\Logs). CWD is the game folder, so once BepInEx
+            // Was CWD\BepInEx. CWD is the game folder, so once BepInEx
             // moved out of it this stopped writing next to the loader log and instead FABRICATED a
             // decoy "BepInEx" folder inside the Steam install — CreateDirectory does not care that
             // nothing else lives there. Park it in the shared Logs folder instead; that also drops

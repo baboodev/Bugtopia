@@ -18,8 +18,7 @@ namespace HeartopiaMod
         // ESP/crosshair now draw from a pooled retained-mode canvas instead of re-emitting every quad
         // each frame.
         //
-        // The entry points in HeartopiaComplete/BepInExPlugin/MelonLoaderPlugin still forward OnGUI so
-        // the loader contract stays intact; they now hand it to a method that does nothing.
+        // OnGUI is forwarded from BepInExPlugin only, into this empty method.
         // ========================================================================================
         public void OnGUI()
         {
