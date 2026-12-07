@@ -4009,15 +4009,36 @@ namespace HeartopiaMod
 
         private void OnSelfRoomRemovedStopAutomations(GameEventSnapshot snapshot)
         {
-            if (this.autoFarmActive)
+            bool stopForaging = this.stopForagingOnPrivateTownEnd && this.autoFarmActive;
+            bool stopLocations = GatherLocationsFeature.StopOnPrivateTownEnd;
+            if (stopForaging)
             {
                 this.ToggleAutoFarm();
             }
 
-            GatherLocationsFeature.ForceStop(this);
-            this.AddMenuNotification(
-                "Private town time ended — foraging and locations stopped",
-                new Color(1f, 0.75f, 0.45f));
+            if (stopLocations)
+            {
+                GatherLocationsFeature.ForceStop(this);
+            }
+
+            if (stopForaging && stopLocations)
+            {
+                this.AddMenuNotification(
+                    "Private town time ended — foraging and locations stopped",
+                    new Color(1f, 0.75f, 0.45f));
+            }
+            else if (stopForaging)
+            {
+                this.AddMenuNotification(
+                    "Private town time ended — foraging stopped",
+                    new Color(1f, 0.75f, 0.45f));
+            }
+            else if (stopLocations)
+            {
+                this.AddMenuNotification(
+                    "Private town time ended — locations stopped",
+                    new Color(1f, 0.75f, 0.45f));
+            }
         }
 
         private bool AreHeavyFarmAutomationsActive()

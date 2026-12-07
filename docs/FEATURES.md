@@ -1142,6 +1142,8 @@ Classic **radar-driven teleport farm**:
 
 Status strings: `IDLE`, `TELEPORTING...`, `GATHERING...`, etc.
 
+The Foraging page has its own "Stop when private town ends" switch, default on and forgotten on restart (not in config); turning it off leaves foraging running when the private town ends.
+
 #### Stealth Foraging
 
 Optional companion toggle in **Foraging → SETTINGS** (persisted, default off, `StealthForagingFeature.cs`).
@@ -1382,6 +1384,7 @@ longer exposes start/stop, category lists, or custom-spot save controls — only
   category is editable the same way. Reorder controls are **hidden while the route is running**.
 - **Start at nearest spot** (toggle, default on): Start opens at the nearest flattened spot to the
   player; off starts at index 0 (first spot of the first enabled category).
+- The Gather Locations page has its own "Stop when private town ends" switch, default on and forgotten on restart (not in config); turning it off leaves Gather Locations running when the private town ends.
 - **Start Locations** does not flip Fish / Insect / Bird on — those farms must already be enabled.
   At each stop the already-running farms work the area; when every **currently scanning** farm
   (Combined Farm skips suspended slices) has gone through an empty scan for **Empty wait** seconds

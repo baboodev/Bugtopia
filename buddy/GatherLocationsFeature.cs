@@ -109,6 +109,7 @@ namespace HeartopiaMod
 
         private static bool active;
         private static bool autoStopEnabled;
+        private static bool stopOnPrivateTownEnd = true;
         private static int autoStopHours;
         private static int autoStopMinutes;
         private static int autoStopSeconds;
@@ -138,6 +139,7 @@ namespace HeartopiaMod
 
         public static bool Active => active;
         public static bool AutoStopEnabled => autoStopEnabled;
+        public static bool StopOnPrivateTownEnd => stopOnPrivateTownEnd;
         public static int AutoStopHours => autoStopHours;
         public static int AutoStopMinutes => autoStopMinutes;
         public static int AutoStopSeconds => autoStopSeconds;
@@ -192,6 +194,11 @@ namespace HeartopiaMod
         {
             autoStopEnabled = value;
             ArmAutoStopDeadline();
+        }
+
+        public static void SetStopOnPrivateTownEnd(bool value)
+        {
+            stopOnPrivateTownEnd = value;
         }
 
         public static void SetAutoStopHours(int value)

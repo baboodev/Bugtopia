@@ -131,6 +131,7 @@ namespace HeartopiaMod
             public GameObject StealthBlockStatusLabel;
             public string StealthBlockStatusShown;
             public Toggle NotifyFriendsToggle;
+            public Toggle TownEndStopToggle;
             public Toggle AutoStopToggle;
             public GameObject TimerCaption;       // timer row (auto-stop-only)
             public GameObject TimerColon1;
@@ -626,6 +627,10 @@ namespace HeartopiaMod
                 this.L("Stop When Friend Joins"), this.stealthBlockNotifyFriends,
                 new System.Action<bool>(this.OnUguiForagingNotifyFriendsToggled));
 
+            handle.TownEndStopToggle = this.CreateUguiCheckbox(settings.transform, "TownEndStopToggle",
+                this.L("Stop when private town ends"), this.stopForagingOnPrivateTownEnd,
+                new System.Action<bool>(this.OnUguiForagingTownEndStopToggled));
+
             // Auto Stop Timer toggle + timer row (positions owned by the relayout — the toggle
             // rides below the Stealth row, which itself rides at 110 or 178 depending on the aura
             // block).
@@ -903,6 +908,12 @@ namespace HeartopiaMod
             }
 
             rowY += 34f;
+            if (handle.TownEndStopToggle != null)
+            {
+                PlaceUguiTopLeft(handle.TownEndStopToggle.gameObject, 14f, rowY, 250f, 24f);
+            }
+
+            rowY += 34f;
             if (handle.AutoStopToggle != null)
             {
                 PlaceUguiTopLeft(handle.AutoStopToggle.gameObject, 14f, rowY, 250f, 24f);
@@ -1023,6 +1034,7 @@ namespace HeartopiaMod
                 this.SyncUguiToggleFromField(handle.NotifyFriendsToggle, this.stealthBlockNotifyFriends);
                 this.SyncUguiSelfLabelText(handle.StealthBlockStatusLabel, ref handle.StealthBlockStatusShown,
                     this.GetStealthBlockStatus());
+                this.SyncUguiToggleFromField(handle.TownEndStopToggle, this.stopForagingOnPrivateTownEnd);
                 this.SyncUguiToggleFromField(handle.AutoStopToggle, this.autoFarmAutoStopEnabled);
                 if (handle.AreaLoadSlider != null && Mathf.Abs(handle.AreaLoadSlider.value - this.areaLoadDelay) > 0.0005f)
                 {
@@ -1433,6 +1445,11 @@ namespace HeartopiaMod
             }
             this.stealthBlockNotifyFriends = value;
             try { this.SaveKeybinds(false); } catch { }
+        }
+
+        private void OnUguiForagingTownEndStopToggled(bool value)
+        {
+            this.stopForagingOnPrivateTownEnd = value;
         }
 
         // Farm.cs:311 — flag only: the IMGUI drawer writes the switch return straight back with

@@ -5138,6 +5138,7 @@ namespace HeartopiaMod
         private float autoFarmTimer = 0f;
 
         private bool autoFarmAutoStopEnabled = false;
+        private bool stopForagingOnPrivateTownEnd = true;
         private int autoFarmAutoStopHours = 0;
         private int autoFarmAutoStopMinutes = 0;
         private int autoFarmAutoStopSeconds = 0;

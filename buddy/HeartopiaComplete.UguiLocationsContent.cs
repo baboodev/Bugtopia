@@ -57,6 +57,7 @@ namespace HeartopiaMod
             public string WalkerEndAcceptShown;
             public Slider WalkerEndAcceptSlider;
             public Toggle StartNearestToggle;
+            public Toggle TownEndStopToggle;
             public Toggle AutoStopToggle;
             public bool AutoStopRowShown;
             public GameObject TimerCaption;
@@ -341,6 +342,10 @@ namespace HeartopiaMod
                 new System.Action<bool>(this.OnUguiLocationsAutoStopToggled));
             PlaceUguiTopLeft(handle.AutoStopToggle.gameObject, 16f, 380f, 320f, 26f);
 
+            handle.TownEndStopToggle = this.CreateUguiCheckbox(scrollContent, "TownEndStopToggle",
+                this.L("Stop when private town ends"), GatherLocationsFeature.StopOnPrivateTownEnd,
+                new System.Action<bool>(this.OnUguiLocationsTownEndStopToggled));
+
             handle.TimerCaption = this.CreateUguiBodyLabel(scrollContent, "TimerCaption", this.L("Timer"), 13f);
             handle.HoursSeen = GatherLocationsFeature.AutoStopHours.ToString();
             handle.HoursField = this.CreateUguiInputField(scrollContent, "HoursField",
@@ -572,6 +577,12 @@ namespace HeartopiaMod
                 yCur += 32f;
             }
 
+            if (handle.TownEndStopToggle != null)
+            {
+                PlaceUguiTopLeft(handle.TownEndStopToggle.gameObject, 16f, yCur, 320f, 26f);
+            }
+            yCur += 32f;
+
             PlaceUguiTopLeft(handle.CategoryHeader, 16f, yCur, 320f, 22f);
             yCur += 28f;
 
@@ -686,6 +697,7 @@ namespace HeartopiaMod
                     this.BuildUguiLocationsEmptyText());
 
                 this.SyncUguiToggleFromField(handle.StartNearestToggle, GatherLocationsFeature.StartNearest);
+                this.SyncUguiToggleFromField(handle.TownEndStopToggle, GatherLocationsFeature.StopOnPrivateTownEnd);
                 this.SyncUguiToggleFromField(handle.AutoStopToggle, GatherLocationsFeature.AutoStopEnabled);
                 if (GatherLocationsFeature.AutoStopEnabled != handle.AutoStopRowShown)
                 {
@@ -784,6 +796,11 @@ namespace HeartopiaMod
         private void OnUguiLocationsAutoStopToggled(bool value)
         {
             GatherLocationsFeature.SetAutoStopEnabled(value);
+        }
+
+        private void OnUguiLocationsTownEndStopToggled(bool value)
+        {
+            GatherLocationsFeature.SetStopOnPrivateTownEnd(value);
         }
 
         private void ApplyUguiLocationsAutoStopEdit(InputField field, ref string seen, string text,
