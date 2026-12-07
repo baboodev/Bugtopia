@@ -455,6 +455,8 @@ namespace HeartopiaMod
             // load covers a session. It reflects and allocates a little on each sample, which is
             // fine HERE and only here — do not move this call onto a per-frame path.
             this.RegisterWorldReadyCallback(InjectionGateCanary.WorldReadyCallbackName, InjectionGateCanary.SampleOnWorldReady);
+            // Records the private-town expiry hook once. Later epochs return true without appending.
+            this.RegisterWorldReadyCallback("SelfRoomRemovedStop", this.TryRegisterSelfRoomRemovedStopOnWorldReady);
             // The hook-state report is emitted by the canary itself, alongside every reading it
             // logs — no separate callback, so the two can never drift apart in the log.
         }

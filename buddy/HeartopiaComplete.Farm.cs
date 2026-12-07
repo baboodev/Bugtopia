@@ -3932,15 +3932,11 @@ namespace HeartopiaMod
                     this.farmState = HeartopiaComplete.AutoFarmState.ScanningForNodes;
                 }
 
+                this.RefreshAutoFarmAutoStopDeadline();
                 int autoStopSeconds = this.GetAutoFarmAutoStopSeconds();
                 if (this.autoFarmAutoStopEnabled && autoStopSeconds > 0)
                 {
-                    this.autoFarmAutoStopAt = Time.unscaledTime + autoStopSeconds;
                     this.AddMenuNotification("Auto Farm auto-stop set: " + this.FormatDurationHms(autoStopSeconds), new Color(0.55f, 0.88f, 1f));
-                }
-                else
-                {
-                    this.autoFarmAutoStopAt = -1f;
                 }
 
                 ModLogger.Msg("[AUTO FARM] Enabled");
@@ -3967,11 +3963,61 @@ namespace HeartopiaMod
             }
         }
 
+        // Idle leaves the latch alone. OnUpdate only reads it while the farm is active, and Start samples it.
+        private void RefreshAutoFarmAutoStopDeadline()
+        {
+            if (!this.autoFarmActive)
+            {
+                return;
+            }
+
+            int autoStopSeconds = this.GetAutoFarmAutoStopSeconds();
+            if (this.autoFarmAutoStopEnabled && autoStopSeconds > 0)
+            {
+                this.autoFarmAutoStopAt = Time.unscaledTime + autoStopSeconds;
+            }
+            else
+            {
+                this.autoFarmAutoStopAt = -1f;
+            }
+        }
+
         private int GetAutoFarmAutoStopSeconds()
         {
             return Math.Max(0, this.autoFarmAutoStopHours) * 3600
                 + Math.Max(0, this.autoFarmAutoStopMinutes) * 60
                 + Math.Max(0, this.autoFarmAutoStopSeconds);
+        }
+
+        private bool selfRoomRemovedStopHookRegistered;
+
+        // RegisterGameEventHook appends a handler on every call. One record per session; later
+        // world epochs only return true. The event payload is empty and the room is already gone.
+        private bool TryRegisterSelfRoomRemovedStopOnWorldReady()
+        {
+            if (!this.selfRoomRemovedStopHookRegistered)
+            {
+                this.selfRoomRemovedStopHookRegistered = true;
+                this.RegisterGameEventHook(
+                    "ScriptsRefactory.DataAndProtocol.Events.SelfRoomRemovedEvent",
+                    0,
+                    this.OnSelfRoomRemovedStopAutomations);
+            }
+
+            return true;
+        }
+
+        private void OnSelfRoomRemovedStopAutomations(GameEventSnapshot snapshot)
+        {
+            if (this.autoFarmActive)
+            {
+                this.ToggleAutoFarm();
+            }
+
+            GatherLocationsFeature.ForceStop(this);
+            this.AddMenuNotification(
+                "Private town time ended — foraging and locations stopped",
+                new Color(1f, 0.75f, 0.45f));
         }
 
         private bool AreHeavyFarmAutomationsActive()

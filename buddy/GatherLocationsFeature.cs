@@ -108,6 +108,11 @@ namespace HeartopiaMod
         private static readonly OneShotTravelCb oneShotCb = new OneShotTravelCb();
 
         private static bool active;
+        private static bool autoStopEnabled;
+        private static int autoStopHours;
+        private static int autoStopMinutes;
+        private static int autoStopSeconds;
+        private static float autoStopAt = -1f;
         private static int routeIndex;
         private static float emptyWaitSeconds = DefaultEmptyWaitSeconds;
         private static float settleGraceSeconds = DefaultSettleGraceSeconds;
@@ -132,6 +137,15 @@ namespace HeartopiaMod
         private static readonly bool[] emptyAtLastScan = new bool[FarmCount];
 
         public static bool Active => active;
+        public static bool AutoStopEnabled => autoStopEnabled;
+        public static int AutoStopHours => autoStopHours;
+        public static int AutoStopMinutes => autoStopMinutes;
+        public static int AutoStopSeconds => autoStopSeconds;
+        public static float AutoStopAt => autoStopAt;
+        public static int AutoStopTotalSeconds =>
+            Math.Max(0, autoStopHours) * 3600
+            + Math.Max(0, autoStopMinutes) * 60
+            + Math.Max(0, autoStopSeconds);
         public static bool Walking => RouteTravelHelper.Walking;
         public static string LastStatus =>
             (oneShotActive || (active && RouteTravelHelper.Travelling))
@@ -172,6 +186,42 @@ namespace HeartopiaMod
         public static void SetStartNearest(bool value)
         {
             startNearest = value;
+        }
+
+        public static void SetAutoStopEnabled(bool value)
+        {
+            autoStopEnabled = value;
+            ArmAutoStopDeadline();
+        }
+
+        public static void SetAutoStopHours(int value)
+        {
+            autoStopHours = Mathf.Clamp(value, 0, 23);
+            ArmAutoStopDeadline();
+        }
+
+        public static void SetAutoStopMinutes(int value)
+        {
+            autoStopMinutes = Mathf.Clamp(value, 0, 59);
+            ArmAutoStopDeadline();
+        }
+
+        public static void SetAutoStopSeconds(int value)
+        {
+            autoStopSeconds = Mathf.Clamp(value, 0, 59);
+            ArmAutoStopDeadline();
+        }
+
+        // Idle leaves the latch. An active edit re-samples now + duration; turning the timer off clears it.
+        private static void ArmAutoStopDeadline()
+        {
+            if (!active)
+            {
+                return;
+            }
+
+            int seconds = AutoStopTotalSeconds;
+            autoStopAt = autoStopEnabled && seconds > 0 ? Time.unscaledTime + seconds : -1f;
         }
 
         public static void SetLegacyMigrated(bool value)
@@ -819,6 +869,7 @@ namespace HeartopiaMod
             }
 
             active = true;
+            ArmAutoStopDeadline();
             worldNotReadySince = -1f;
             emptySinceAt = -1f;
             retargetAfterWorld = false;
@@ -833,6 +884,7 @@ namespace HeartopiaMod
 
         public static void Stop(HeartopiaComplete host)
         {
+            autoStopAt = -1f;
             CancelOneShot(host, "route stopped");
             if (!active)
             {
@@ -852,6 +904,7 @@ namespace HeartopiaMod
         // Used by disable-all / stop-all paths.
         public static void ForceStop(HeartopiaComplete host)
         {
+            autoStopAt = -1f;
             CancelOneShot(host, "force stop");
             Stop(host);
         }
@@ -919,6 +972,13 @@ namespace HeartopiaMod
         {
             if (host == null)
             {
+                return;
+            }
+
+            if (active && autoStopEnabled && autoStopAt > 0f && Time.unscaledTime >= autoStopAt)
+            {
+                Stop(host);
+                Notify(host, "Gather Locations auto-stopped (timer)", new Color(1f, 0.75f, 0.45f));
                 return;
             }
 

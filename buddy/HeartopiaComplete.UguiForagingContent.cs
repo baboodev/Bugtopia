@@ -1440,6 +1440,7 @@ namespace HeartopiaMod
         private void OnUguiForagingAutoStopToggled(bool value)
         {
             this.autoFarmAutoStopEnabled = value;
+            this.RefreshAutoFarmAutoStopDeadline();
         }
 
         // Live parse-clamp-writeback core for one HH/MM/SS field — the IMGUI per-frame block
@@ -1482,6 +1483,7 @@ namespace HeartopiaMod
             }
             this.ApplyUguiForagingAutoStopEdit(handle.HoursField, ref handle.HoursSeen, text, 23,
                 ref this.autoFarmAutoStopHours, ref this.autoFarmAutoStopHoursInput);
+            this.RefreshAutoFarmAutoStopDeadline();
         }
 
         private void OnUguiForagingAutoStopMinutesEdited(string text)
@@ -1493,6 +1495,7 @@ namespace HeartopiaMod
             }
             this.ApplyUguiForagingAutoStopEdit(handle.MinutesField, ref handle.MinutesSeen, text, 59,
                 ref this.autoFarmAutoStopMinutes, ref this.autoFarmAutoStopMinutesInput);
+            this.RefreshAutoFarmAutoStopDeadline();
         }
 
         private void OnUguiForagingAutoStopSecondsEdited(string text)
@@ -1504,6 +1507,7 @@ namespace HeartopiaMod
             }
             this.ApplyUguiForagingAutoStopEdit(handle.SecondsField, ref handle.SecondsSeen, text, 59,
                 ref this.autoFarmAutoStopSeconds, ref this.autoFarmAutoStopSecondsInput);
+            this.RefreshAutoFarmAutoStopDeadline();
         }
     }
 }

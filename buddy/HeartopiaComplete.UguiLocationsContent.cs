@@ -11,7 +11,8 @@ namespace HeartopiaMod
     //
     // One flat scroll stack:
     //   Start/Stop button, three live status lines, empty-wait, arrive-settle, arrive-distance
-    //   and accept-walk-end sliders, category list (checkbox + "name (spots)" + Select / ^ / v),
+    //   and accept-walk-end sliders, an auto-stop timer (session only), category list
+    //   (checkbox + "name (spots)" + Select / ^ / v),
     //   New / Export / Import row, and — for
     //   the selected category — rename/delete, Save Current Location and the spot list (^ / v / X).
     //
@@ -56,6 +57,19 @@ namespace HeartopiaMod
             public string WalkerEndAcceptShown;
             public Slider WalkerEndAcceptSlider;
             public Toggle StartNearestToggle;
+            public Toggle AutoStopToggle;
+            public bool AutoStopRowShown;
+            public GameObject TimerCaption;
+            public InputField HoursField;
+            public string HoursSeen;
+            public GameObject TimerColon1;
+            public InputField MinutesField;
+            public string MinutesSeen;
+            public GameObject TimerColon2;
+            public InputField SecondsField;
+            public string SecondsSeen;
+            public GameObject TimerStatusLabel;
+            public string TimerStatusShown;
 
             public GameObject CategoryHeader;
             public readonly List<GameObject> CategoryRows = new List<GameObject>();
@@ -141,6 +155,20 @@ namespace HeartopiaMod
         private string BuildUguiLocationsWalkerEndAcceptText()
         {
             return this.LF("Accept walk end: {0:F1}m", GatherLocationsFeature.WalkerEndAcceptMeters);
+        }
+
+        private string BuildUguiLocationsTimerText()
+        {
+            int autoStopSeconds = GatherLocationsFeature.AutoStopTotalSeconds;
+            string timerText = autoStopSeconds <= 0
+                ? "Set at least 1 second"
+                : "Stops after: " + this.FormatDurationHms(autoStopSeconds);
+            if (GatherLocationsFeature.Active && GatherLocationsFeature.AutoStopAt > 0f)
+            {
+                int remaining = Mathf.Max(0, Mathf.CeilToInt(GatherLocationsFeature.AutoStopAt - Time.unscaledTime));
+                timerText = "Remaining: " + this.FormatDurationHms(remaining);
+            }
+            return timerText;
         }
 
         private static HeartopiaComplete.LocationCategoryEntry FindUguiLocationsCategory(string id)
@@ -307,6 +335,28 @@ namespace HeartopiaMod
                 this.L("Start at nearest spot"), GatherLocationsFeature.StartNearest,
                 new System.Action<bool>(this.OnUguiLocationsStartNearestToggled));
             PlaceUguiTopLeft(handle.StartNearestToggle.gameObject, 16f, 348f, 320f, 26f);
+
+            handle.AutoStopToggle = this.CreateUguiCheckbox(scrollContent, "AutoStopToggle",
+                this.L("Auto Stop Timer"), GatherLocationsFeature.AutoStopEnabled,
+                new System.Action<bool>(this.OnUguiLocationsAutoStopToggled));
+            PlaceUguiTopLeft(handle.AutoStopToggle.gameObject, 16f, 380f, 320f, 26f);
+
+            handle.TimerCaption = this.CreateUguiBodyLabel(scrollContent, "TimerCaption", this.L("Timer"), 13f);
+            handle.HoursSeen = GatherLocationsFeature.AutoStopHours.ToString();
+            handle.HoursField = this.CreateUguiInputField(scrollContent, "HoursField",
+                handle.HoursSeen, 2, new System.Action<string>(this.OnUguiLocationsAutoStopHoursEdited));
+            handle.TimerColon1 = this.CreateUguiBodyLabel(scrollContent, "TimerColon1", ":", 13f);
+            handle.MinutesSeen = GatherLocationsFeature.AutoStopMinutes.ToString();
+            handle.MinutesField = this.CreateUguiInputField(scrollContent, "MinutesField",
+                handle.MinutesSeen, 2, new System.Action<string>(this.OnUguiLocationsAutoStopMinutesEdited));
+            handle.TimerColon2 = this.CreateUguiBodyLabel(scrollContent, "TimerColon2", ":", 13f);
+            handle.SecondsSeen = GatherLocationsFeature.AutoStopSeconds.ToString();
+            handle.SecondsField = this.CreateUguiInputField(scrollContent, "SecondsField",
+                handle.SecondsSeen, 2, new System.Action<string>(this.OnUguiLocationsAutoStopSecondsEdited));
+            handle.TimerStatusShown = this.BuildUguiLocationsTimerText();
+            handle.TimerStatusLabel = this.CreateUguiLabel(scrollContent, "TimerStatus",
+                handle.TimerStatusShown, 11f,
+                new Color(this.uiTextR, this.uiTextG, this.uiTextB, 0.95f), false);
 
             handle.CategoryHeader = this.CreateUguiHeaderLabel(scrollContent, "CategoryHeader",
                 this.L("Categories"), 14f);
@@ -477,7 +527,51 @@ namespace HeartopiaMod
         {
             HeartopiaComplete.LocationCategoryEntry selected = FindUguiLocationsCategory(handle.SelectedCategoryId);
 
-            float yCur = 380f;
+            bool autoStop = GatherLocationsFeature.AutoStopEnabled;
+            handle.AutoStopRowShown = autoStop;
+            SetUguiGoActive(handle.TimerCaption, autoStop);
+            SetUguiGoActive(handle.HoursField != null ? handle.HoursField.gameObject : null, autoStop);
+            SetUguiGoActive(handle.TimerColon1, autoStop);
+            SetUguiGoActive(handle.MinutesField != null ? handle.MinutesField.gameObject : null, autoStop);
+            SetUguiGoActive(handle.TimerColon2, autoStop);
+            SetUguiGoActive(handle.SecondsField != null ? handle.SecondsField.gameObject : null, autoStop);
+            SetUguiGoActive(handle.TimerStatusLabel, autoStop);
+
+            // Checkbox sits at y=380. The HH:MM:SS row is only present while the toggle is on.
+            float yCur = 412f;
+            if (autoStop)
+            {
+                if (handle.TimerCaption != null)
+                {
+                    PlaceUguiTopLeft(handle.TimerCaption, 16f, yCur, 110f, 20f);
+                }
+                if (handle.HoursField != null)
+                {
+                    PlaceUguiTopLeft(handle.HoursField.gameObject, 128f, yCur, 46f, 22f);
+                }
+                if (handle.TimerColon1 != null)
+                {
+                    PlaceUguiTopLeft(handle.TimerColon1, 178f, yCur, 10f, 20f);
+                }
+                if (handle.MinutesField != null)
+                {
+                    PlaceUguiTopLeft(handle.MinutesField.gameObject, 192f, yCur, 46f, 22f);
+                }
+                if (handle.TimerColon2 != null)
+                {
+                    PlaceUguiTopLeft(handle.TimerColon2, 242f, yCur, 10f, 20f);
+                }
+                if (handle.SecondsField != null)
+                {
+                    PlaceUguiTopLeft(handle.SecondsField.gameObject, 256f, yCur, 46f, 22f);
+                }
+                if (handle.TimerStatusLabel != null)
+                {
+                    PlaceUguiTopLeft(handle.TimerStatusLabel, 308f, yCur + 1f, 180f, 20f);
+                }
+                yCur += 32f;
+            }
+
             PlaceUguiTopLeft(handle.CategoryHeader, 16f, yCur, 320f, 22f);
             yCur += 28f;
 
@@ -592,6 +686,16 @@ namespace HeartopiaMod
                     this.BuildUguiLocationsEmptyText());
 
                 this.SyncUguiToggleFromField(handle.StartNearestToggle, GatherLocationsFeature.StartNearest);
+                this.SyncUguiToggleFromField(handle.AutoStopToggle, GatherLocationsFeature.AutoStopEnabled);
+                if (GatherLocationsFeature.AutoStopEnabled != handle.AutoStopRowShown)
+                {
+                    this.RelayoutUguiShellLocations(handle);
+                }
+                if (GatherLocationsFeature.AutoStopEnabled)
+                {
+                    this.SyncUguiSelfLabelText(handle.TimerStatusLabel, ref handle.TimerStatusShown,
+                        this.BuildUguiLocationsTimerText());
+                }
 
                 // Category enabled checkboxes: re-apply isOn + graphic SetActive every frame while
                 // visible — CreateUguiCheckbox's Fade checkmark goes opaque on menu/tab re-enable
@@ -675,6 +779,66 @@ namespace HeartopiaMod
                     this.AddMenuNotification(this.L("Gather Locations started"), new Color(0.45f, 1f, 0.55f));
                 }
             }
+        }
+
+        private void OnUguiLocationsAutoStopToggled(bool value)
+        {
+            GatherLocationsFeature.SetAutoStopEnabled(value);
+        }
+
+        private void ApplyUguiLocationsAutoStopEdit(InputField field, ref string seen, string text,
+            int max, System.Action<int> setValue)
+        {
+            string raw = text ?? string.Empty;
+            int parsed;
+            if (int.TryParse(raw, out parsed))
+            {
+                int clamped = Mathf.Clamp(parsed, 0, max);
+                setValue(clamped);
+                string normalized = clamped.ToString();
+                seen = normalized;
+                if (field != null && !string.Equals(normalized, raw, StringComparison.Ordinal))
+                {
+                    try { field.SetTextWithoutNotify(normalized); } catch { }
+                }
+            }
+            else
+            {
+                seen = raw;
+            }
+        }
+
+        private void OnUguiLocationsAutoStopHoursEdited(string text)
+        {
+            UguiShellLocationsHandle handle = this.uguiShellLocations;
+            if (handle == null)
+            {
+                return;
+            }
+            this.ApplyUguiLocationsAutoStopEdit(handle.HoursField, ref handle.HoursSeen, text, 23,
+                GatherLocationsFeature.SetAutoStopHours);
+        }
+
+        private void OnUguiLocationsAutoStopMinutesEdited(string text)
+        {
+            UguiShellLocationsHandle handle = this.uguiShellLocations;
+            if (handle == null)
+            {
+                return;
+            }
+            this.ApplyUguiLocationsAutoStopEdit(handle.MinutesField, ref handle.MinutesSeen, text, 59,
+                GatherLocationsFeature.SetAutoStopMinutes);
+        }
+
+        private void OnUguiLocationsAutoStopSecondsEdited(string text)
+        {
+            UguiShellLocationsHandle handle = this.uguiShellLocations;
+            if (handle == null)
+            {
+                return;
+            }
+            this.ApplyUguiLocationsAutoStopEdit(handle.SecondsField, ref handle.SecondsSeen, text, 59,
+                GatherLocationsFeature.SetAutoStopSeconds);
         }
 
         private void OnUguiLocationsEmptyWaitChanged(float value)
