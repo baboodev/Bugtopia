@@ -465,10 +465,11 @@ namespace HeartopiaMod
             }
 
             uint listPin = AuraMonoPinNew(list);
+            List<uint> entryPins = new List<uint>();
             try
             {
                 List<IntPtr> entries = new List<IntPtr>();
-                if (!this.TryEnumerateAuraMonoCollectionItems(list, entries))
+                if (!this.TryEnumerateAuraMonoCollectionItems(list, entries, entryPins))
                 {
                     return null;
                 }
@@ -499,6 +500,7 @@ namespace HeartopiaMod
             }
             finally
             {
+                FreeAuraMonoPins(entryPins);
                 if (listPin != 0U) { AuraMonoPinFree(listPin); }
             }
 
@@ -628,10 +630,11 @@ namespace HeartopiaMod
             }
 
             uint pin = AuraMonoPinNew(list);
+            List<uint> rowPins = new List<uint>();
             try
             {
                 List<IntPtr> rows = new List<IntPtr>();
-                if (!this.TryEnumerateAuraMonoCollectionItems(list, rows))
+                if (!this.TryEnumerateAuraMonoCollectionItems(list, rows, rowPins))
                 {
                     return; // an undyed object legitimately enumerates empty
                 }
@@ -654,6 +657,7 @@ namespace HeartopiaMod
             }
             finally
             {
+                FreeAuraMonoPins(rowPins);
                 if (pin != 0U) { AuraMonoPinFree(pin); }
             }
         }

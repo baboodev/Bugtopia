@@ -51,43 +51,90 @@ namespace HeartopiaMod
             {
                 if (this.EnsureAuraMonoApiReady() && this.AttachAuraMonoThread())
                 {
-                    IntPtr interactObj = this.GetAuraMonoInteractSystemInstance();
-                    if (interactObj != IntPtr.Zero && this.auraMonoInteractGetPlayerMethodPtr != IntPtr.Zero && auraMonoRuntimeInvoke != null)
+                    // Pin the handhold walk before field reads; fail closed if a pin cannot be taken.
+                    if (!AuraMonoPinningAvailable)
                     {
-                        IntPtr exc = IntPtr.Zero;
-                        IntPtr monoPlayerObj = auraMonoRuntimeInvoke(this.auraMonoInteractGetPlayerMethodPtr, interactObj, IntPtr.Zero, ref exc);
-                        if (exc == IntPtr.Zero && monoPlayerObj != IntPtr.Zero)
+                        status = "AuraMono pinning unavailable";
+                        return false;
+                    }
+
+                    uint interactPin = 0;
+                    uint playerPin = 0;
+                    uint equipPin = 0;
+                    uint handholdPin = 0;
+                    try
+                    {
+                        IntPtr interactObj = this.GetAuraMonoInteractSystemInstance();
+                        if (interactObj != IntPtr.Zero && this.auraMonoInteractGetPlayerMethodPtr != IntPtr.Zero && auraMonoRuntimeInvoke != null)
                         {
-                            if (this.TryInvokeAuraMonoZeroArg(monoPlayerObj, out IntPtr equipObj, "get_equipComponent", "GetEquipComponent") && equipObj != IntPtr.Zero)
+                            interactPin = AuraMonoPinNew(interactObj);
+                            if (interactPin == 0)
                             {
-                                if (this.TryInvokeAuraMonoZeroArg(equipObj, out IntPtr handholdObj, "get_handhold", "GetHandhold") && handholdObj != IntPtr.Zero)
+                                status = "AuraMono interact pin failed";
+                                return false;
+                            }
+
+                            IntPtr exc = IntPtr.Zero;
+                            IntPtr monoPlayerObj = auraMonoRuntimeInvoke(this.auraMonoInteractGetPlayerMethodPtr, interactObj, IntPtr.Zero, ref exc);
+                            if (exc == IntPtr.Zero && monoPlayerObj != IntPtr.Zero)
+                            {
+                                playerPin = AuraMonoPinNew(monoPlayerObj);
+                                if (playerPin == 0)
                                 {
-                                    IntPtr handholdClass = auraMonoObjectGetClass != null ? auraMonoObjectGetClass(handholdObj) : IntPtr.Zero;
-                                    string handholdClassName = this.GetAuraMonoClassDisplayName(handholdClass);
-                                    bool looksLikeFishingRod = !string.IsNullOrEmpty(handholdClassName)
-                                        && (handholdClassName.IndexOf("FishingRod", StringComparison.OrdinalIgnoreCase) >= 0
-                                            || (handholdClassName.IndexOf("Fishing", StringComparison.OrdinalIgnoreCase) >= 0
-                                                && handholdClassName.IndexOf("Rod", StringComparison.OrdinalIgnoreCase) >= 0)
-                                            || handholdClassName.IndexOf("HandHoldFishingRod", StringComparison.OrdinalIgnoreCase) >= 0);
+                                    status = "AuraMono player pin failed";
+                                    return false;
+                                }
 
-                                    if (this.TryReadAuraMonoObjectField(handholdObj, out IntPtr monoFloatObj, "_float", "floatComponent", "_floatComponent", "_targetFXProxy", "_invalidTargetFXProxy")
-                                        && monoFloatObj != IntPtr.Zero)
+                                if (this.TryInvokeAuraMonoZeroArg(monoPlayerObj, out IntPtr equipObj, "get_equipComponent", "GetEquipComponent") && equipObj != IntPtr.Zero)
+                                {
+                                    equipPin = AuraMonoPinNew(equipObj);
+                                    if (equipPin == 0)
                                     {
-                                        rodEquipped = true;
-                                        status = "Fishing Rod Equipped";
-                                        this.AutoFishLog("Rod resolver: mono handhold resolved via float field.");
-                                        return true;
+                                        status = "AuraMono equip pin failed";
+                                        return false;
                                     }
 
-                                    if (looksLikeFishingRod)
+                                    if (this.TryInvokeAuraMonoZeroArg(equipObj, out IntPtr handholdObj, "get_handhold", "GetHandhold") && handholdObj != IntPtr.Zero)
                                     {
-                                        rodEquipped = true;
-                                        status = "Fishing Rod Equipped";
-                                        this.AutoFishLog("Rod resolver: mono handhold resolved by type name " + handholdClassName);
+                                        handholdPin = AuraMonoPinNew(handholdObj);
+                                        if (handholdPin == 0)
+                                        {
+                                            status = "AuraMono handhold pin failed";
+                                            return false;
+                                        }
+
+                                        IntPtr handholdClass = auraMonoObjectGetClass != null ? auraMonoObjectGetClass(handholdObj) : IntPtr.Zero;
+                                        string handholdClassName = this.GetAuraMonoClassDisplayName(handholdClass);
+                                        bool looksLikeFishingRod = !string.IsNullOrEmpty(handholdClassName)
+                                            && (handholdClassName.IndexOf("FishingRod", StringComparison.OrdinalIgnoreCase) >= 0
+                                                || (handholdClassName.IndexOf("Fishing", StringComparison.OrdinalIgnoreCase) >= 0
+                                                    && handholdClassName.IndexOf("Rod", StringComparison.OrdinalIgnoreCase) >= 0)
+                                                || handholdClassName.IndexOf("HandHoldFishingRod", StringComparison.OrdinalIgnoreCase) >= 0);
+
+                                        if (this.TryReadAuraMonoObjectField(handholdObj, out IntPtr monoFloatObj, "_float", "floatComponent", "_floatComponent", "_targetFXProxy", "_invalidTargetFXProxy")
+                                            && monoFloatObj != IntPtr.Zero)
+                                        {
+                                            rodEquipped = true;
+                                            status = "Fishing Rod Equipped";
+                                            this.AutoFishLog("Rod resolver: mono handhold resolved via float field.");
+                                            return true;
+                                        }
+
+                                        if (looksLikeFishingRod)
+                                        {
+                                            rodEquipped = true;
+                                            status = "Fishing Rod Equipped";
+                                            this.AutoFishLog("Rod resolver: mono handhold resolved by type name " + handholdClassName);
+                                            return true;
+                                        }
+
+                                        monoTentativeStatus = "Holding Other Tool";
+                                    }
+                                    else
+                                    {
+                                        status = "No Tool Equipped";
                                         return true;
                                     }
-
-                                    monoTentativeStatus = "Holding Other Tool";
                                 }
                                 else
                                 {
@@ -95,12 +142,14 @@ namespace HeartopiaMod
                                     return true;
                                 }
                             }
-                            else
-                            {
-                                status = "No Tool Equipped";
-                                return true;
-                            }
                         }
+                    }
+                    finally
+                    {
+                        AuraMonoPinFree(handholdPin);
+                        AuraMonoPinFree(equipPin);
+                        AuraMonoPinFree(playerPin);
+                        AuraMonoPinFree(interactPin);
                     }
                 }
 
@@ -1748,66 +1797,115 @@ namespace HeartopiaMod
                     return false;
                 }
 
-                IntPtr interactObj = this.GetAuraMonoInteractSystemInstance();
-                if (interactObj == IntPtr.Zero || this.auraMonoInteractGetPlayerMethodPtr == IntPtr.Zero)
+                // Pin the handhold walk before field writes; fail closed if a pin cannot be taken.
+                if (!AuraMonoPinningAvailable)
                 {
-                    status = "Fishing rod throw bypass interact unavailable";
+                    status = "AuraMono pinning unavailable";
                     return false;
                 }
 
-                IntPtr exc = IntPtr.Zero;
-                IntPtr playerObj = auraMonoRuntimeInvoke(this.auraMonoInteractGetPlayerMethodPtr, interactObj, IntPtr.Zero, ref exc);
-                if (exc != IntPtr.Zero || playerObj == IntPtr.Zero)
+                uint interactPin = 0;
+                uint playerPin = 0;
+                uint equipPin = 0;
+                uint handholdPin = 0;
+                try
                 {
-                    status = "Fishing rod throw bypass player unavailable";
-                    return false;
-                }
+                    IntPtr interactObj = this.GetAuraMonoInteractSystemInstance();
+                    if (interactObj == IntPtr.Zero || this.auraMonoInteractGetPlayerMethodPtr == IntPtr.Zero)
+                    {
+                        status = "Fishing rod throw bypass interact unavailable";
+                        return false;
+                    }
 
-                if (!this.TryInvokeAuraMonoZeroArg(playerObj, out IntPtr equipObj, "get_equipComponent", "GetEquipComponent") || equipObj == IntPtr.Zero)
+                    interactPin = AuraMonoPinNew(interactObj);
+                    if (interactPin == 0)
+                    {
+                        status = "AuraMono interact pin failed";
+                        return false;
+                    }
+
+                    IntPtr exc = IntPtr.Zero;
+                    IntPtr playerObj = auraMonoRuntimeInvoke(this.auraMonoInteractGetPlayerMethodPtr, interactObj, IntPtr.Zero, ref exc);
+                    if (exc != IntPtr.Zero || playerObj == IntPtr.Zero)
+                    {
+                        status = "Fishing rod throw bypass player unavailable";
+                        return false;
+                    }
+
+                    playerPin = AuraMonoPinNew(playerObj);
+                    if (playerPin == 0)
+                    {
+                        status = "AuraMono player pin failed";
+                        return false;
+                    }
+
+                    if (!this.TryInvokeAuraMonoZeroArg(playerObj, out IntPtr equipObj, "get_equipComponent", "GetEquipComponent") || equipObj == IntPtr.Zero)
+                    {
+                        status = "Fishing rod throw bypass equip unavailable";
+                        return false;
+                    }
+
+                    equipPin = AuraMonoPinNew(equipObj);
+                    if (equipPin == 0)
+                    {
+                        status = "AuraMono equip pin failed";
+                        return false;
+                    }
+
+                    if (!this.TryInvokeAuraMonoZeroArg(equipObj, out IntPtr handholdObj, "get_handhold", "GetHandhold") || handholdObj == IntPtr.Zero)
+                    {
+                        status = "Fishing rod throw bypass handhold unavailable";
+                        return false;
+                    }
+
+                    handholdPin = AuraMonoPinNew(handholdObj);
+                    if (handholdPin == 0)
+                    {
+                        status = "AuraMono handhold pin failed";
+                        return false;
+                    }
+
+                    IntPtr handholdClass = auraMonoObjectGetClass(handholdObj);
+                    string handholdClassName = this.GetAuraMonoClassDisplayName(handholdClass);
+                    if (string.IsNullOrEmpty(handholdClassName)
+                        || handholdClassName.IndexOf("FishingRod", StringComparison.OrdinalIgnoreCase) < 0)
+                    {
+                        status = "Fishing rod throw bypass handhold is not fishing rod";
+                        return false;
+                    }
+
+                    IntPtr throwTargetField = this.FindAuraMonoFieldOnHierarchy(handholdClass, "_throwTarPos");
+                    if (throwTargetField == IntPtr.Zero)
+                    {
+                        throwTargetField = this.FindAuraMonoFieldOnHierarchy(handholdClass, "throwTarPos");
+                    }
+
+                    if (throwTargetField == IntPtr.Zero)
+                    {
+                        status = "Fishing rod throw target field unavailable";
+                        return false;
+                    }
+
+                    Vector3 targetValue = targetPos;
+                    auraMonoFieldSetValue(handholdObj, throwTargetField, (IntPtr)(&targetValue));
+
+                    IntPtr canThrowField = this.FindAuraMonoFieldOnHierarchy(handholdClass, "CanThrow");
+                    if (canThrowField != IntPtr.Zero)
+                    {
+                        bool canThrow = true;
+                        auraMonoFieldSetValue(handholdObj, canThrowField, (IntPtr)(&canThrow));
+                    }
+
+                    status = "direct=" + targetPos + " rod=" + handholdClassName;
+                    return true;
+                }
+                finally
                 {
-                    status = "Fishing rod throw bypass equip unavailable";
-                    return false;
+                    AuraMonoPinFree(handholdPin);
+                    AuraMonoPinFree(equipPin);
+                    AuraMonoPinFree(playerPin);
+                    AuraMonoPinFree(interactPin);
                 }
-
-                if (!this.TryInvokeAuraMonoZeroArg(equipObj, out IntPtr handholdObj, "get_handhold", "GetHandhold") || handholdObj == IntPtr.Zero)
-                {
-                    status = "Fishing rod throw bypass handhold unavailable";
-                    return false;
-                }
-
-                IntPtr handholdClass = auraMonoObjectGetClass(handholdObj);
-                string handholdClassName = this.GetAuraMonoClassDisplayName(handholdClass);
-                if (string.IsNullOrEmpty(handholdClassName)
-                    || handholdClassName.IndexOf("FishingRod", StringComparison.OrdinalIgnoreCase) < 0)
-                {
-                    status = "Fishing rod throw bypass handhold is not fishing rod";
-                    return false;
-                }
-
-                IntPtr throwTargetField = this.FindAuraMonoFieldOnHierarchy(handholdClass, "_throwTarPos");
-                if (throwTargetField == IntPtr.Zero)
-                {
-                    throwTargetField = this.FindAuraMonoFieldOnHierarchy(handholdClass, "throwTarPos");
-                }
-
-                if (throwTargetField == IntPtr.Zero)
-                {
-                    status = "Fishing rod throw target field unavailable";
-                    return false;
-                }
-
-                Vector3 targetValue = targetPos;
-                auraMonoFieldSetValue(handholdObj, throwTargetField, (IntPtr)(&targetValue));
-
-                IntPtr canThrowField = this.FindAuraMonoFieldOnHierarchy(handholdClass, "CanThrow");
-                if (canThrowField != IntPtr.Zero)
-                {
-                    bool canThrow = true;
-                    auraMonoFieldSetValue(handholdObj, canThrowField, (IntPtr)(&canThrow));
-                }
-
-                status = "direct=" + targetPos + " rod=" + handholdClassName;
-                return true;
             }
             catch (Exception ex)
             {
@@ -2364,66 +2462,115 @@ namespace HeartopiaMod
                 return false;
             }
 
-            IntPtr interactObj = this.GetAuraMonoInteractSystemInstance();
-            if (interactObj == IntPtr.Zero || this.auraMonoInteractGetPlayerMethodPtr == IntPtr.Zero)
+            // Pin the handhold walk before GetFloatPosition; fail closed if a pin cannot be taken.
+            if (!AuraMonoPinningAvailable)
             {
-                status = "interact/system unavailable";
+                status = "AuraMono pinning unavailable";
                 return false;
             }
 
-            IntPtr exc = IntPtr.Zero;
-            IntPtr playerObj = auraMonoRuntimeInvoke(this.auraMonoInteractGetPlayerMethodPtr, interactObj, IntPtr.Zero, ref exc);
-            if (exc != IntPtr.Zero || playerObj == IntPtr.Zero)
+            uint interactPin = 0;
+            uint playerPin = 0;
+            uint equipPin = 0;
+            uint handholdPin = 0;
+            try
             {
-                status = "player unavailable";
-                return false;
-            }
+                IntPtr interactObj = this.GetAuraMonoInteractSystemInstance();
+                if (interactObj == IntPtr.Zero || this.auraMonoInteractGetPlayerMethodPtr == IntPtr.Zero)
+                {
+                    status = "interact/system unavailable";
+                    return false;
+                }
 
-            if (!this.TryInvokeAuraMonoZeroArg(playerObj, out IntPtr equipObj, "get_equipComponent", "GetEquipComponent") || equipObj == IntPtr.Zero)
+                interactPin = AuraMonoPinNew(interactObj);
+                if (interactPin == 0)
+                {
+                    status = "AuraMono interact pin failed";
+                    return false;
+                }
+
+                IntPtr exc = IntPtr.Zero;
+                IntPtr playerObj = auraMonoRuntimeInvoke(this.auraMonoInteractGetPlayerMethodPtr, interactObj, IntPtr.Zero, ref exc);
+                if (exc != IntPtr.Zero || playerObj == IntPtr.Zero)
+                {
+                    status = "player unavailable";
+                    return false;
+                }
+
+                playerPin = AuraMonoPinNew(playerObj);
+                if (playerPin == 0)
+                {
+                    status = "AuraMono player pin failed";
+                    return false;
+                }
+
+                if (!this.TryInvokeAuraMonoZeroArg(playerObj, out IntPtr equipObj, "get_equipComponent", "GetEquipComponent") || equipObj == IntPtr.Zero)
+                {
+                    status = "equipComponent unavailable";
+                    return false;
+                }
+
+                equipPin = AuraMonoPinNew(equipObj);
+                if (equipPin == 0)
+                {
+                    status = "AuraMono equip pin failed";
+                    return false;
+                }
+
+                if (!this.TryInvokeAuraMonoZeroArg(equipObj, out IntPtr handholdObj, "get_handhold", "GetHandhold") || handholdObj == IntPtr.Zero)
+                {
+                    status = "handhold unavailable";
+                    return false;
+                }
+
+                handholdPin = AuraMonoPinNew(handholdObj);
+                if (handholdPin == 0)
+                {
+                    status = "AuraMono handhold pin failed";
+                    return false;
+                }
+
+                IntPtr handholdClass = auraMonoObjectGetClass(handholdObj);
+                string handholdClassName = this.GetAuraMonoClassDisplayName(handholdClass);
+                if (string.IsNullOrEmpty(handholdClassName) || handholdClassName.IndexOf("FishingRod", StringComparison.OrdinalIgnoreCase) < 0)
+                {
+                    status = "handhold is not fishing rod (" + handholdClassName + ")";
+                    return false;
+                }
+
+                IntPtr getFloatPosMethod = this.FindAuraMonoMethodOnHierarchy(handholdClass, "GetFloatPosition", 0);
+                if (getFloatPosMethod == IntPtr.Zero)
+                {
+                    status = "GetFloatPosition method missing on " + handholdClassName;
+                    return false;
+                }
+
+                exc = IntPtr.Zero;
+                IntPtr boxed = auraMonoRuntimeInvoke(getFloatPosMethod, handholdObj, IntPtr.Zero, ref exc);
+                if (exc != IntPtr.Zero || boxed == IntPtr.Zero)
+                {
+                    status = "GetFloatPosition invoke failed";
+                    return false;
+                }
+
+                IntPtr raw = auraMonoObjectUnbox(boxed);
+                if (raw == IntPtr.Zero)
+                {
+                    status = "GetFloatPosition unbox failed";
+                    return false;
+                }
+
+                buoyPos = *(Vector3*)raw;
+                status = "ok " + buoyPos;
+                return true;
+            }
+            finally
             {
-                status = "equipComponent unavailable";
-                return false;
+                AuraMonoPinFree(handholdPin);
+                AuraMonoPinFree(equipPin);
+                AuraMonoPinFree(playerPin);
+                AuraMonoPinFree(interactPin);
             }
-
-            if (!this.TryInvokeAuraMonoZeroArg(equipObj, out IntPtr handholdObj, "get_handhold", "GetHandhold") || handholdObj == IntPtr.Zero)
-            {
-                status = "handhold unavailable";
-                return false;
-            }
-
-            IntPtr handholdClass = auraMonoObjectGetClass(handholdObj);
-            string handholdClassName = this.GetAuraMonoClassDisplayName(handholdClass);
-            if (string.IsNullOrEmpty(handholdClassName) || handholdClassName.IndexOf("FishingRod", StringComparison.OrdinalIgnoreCase) < 0)
-            {
-                status = "handhold is not fishing rod (" + handholdClassName + ")";
-                return false;
-            }
-
-            IntPtr getFloatPosMethod = this.FindAuraMonoMethodOnHierarchy(handholdClass, "GetFloatPosition", 0);
-            if (getFloatPosMethod == IntPtr.Zero)
-            {
-                status = "GetFloatPosition method missing on " + handholdClassName;
-                return false;
-            }
-
-            exc = IntPtr.Zero;
-            IntPtr boxed = auraMonoRuntimeInvoke(getFloatPosMethod, handholdObj, IntPtr.Zero, ref exc);
-            if (exc != IntPtr.Zero || boxed == IntPtr.Zero)
-            {
-                status = "GetFloatPosition invoke failed";
-                return false;
-            }
-
-            IntPtr raw = auraMonoObjectUnbox(boxed);
-            if (raw == IntPtr.Zero)
-            {
-                status = "GetFloatPosition unbox failed";
-                return false;
-            }
-
-            buoyPos = *(Vector3*)raw;
-            status = "ok " + buoyPos;
-            return true;
         }
 
         // Mono-only path: inflate WebRequestUtility.SendCommand<UpdateRodBuoyPositionNetworkCommand>.

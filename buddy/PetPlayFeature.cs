@@ -3673,7 +3673,7 @@ namespace HeartopiaMod
 
             this.petPlayNextCatQuestionScanAt = Time.unscaledTime + nextScanDelay;
 
-            if (!this.TryGetActiveCatPlayQuestion(out uint activeCatNetId, out int qteValue, out string spriteName, out IntPtr activeQuestionCell, out string questionStatus)
+            if (!this.TryGetActiveCatPlayQuestion(out uint activeCatNetId, out int qteValue, out string spriteName, out _, out string questionStatus)
                 || activeCatNetId == 0U)
             {
                 this.petPlayLastCatNetId = 0U;
@@ -3683,13 +3683,9 @@ namespace HeartopiaMod
                 return;
             }
 
-            if (activeQuestionCell != IntPtr.Zero && activeQuestionCell == this.petPlayLastCatQuestionCell)
-            {
-                return;
-            }
-
             if (activeCatNetId == this.petPlayLastCatNetId
                 && qteValue == this.petPlayLastCatQte
+                && string.Equals(spriteName, this.petPlayLastCatSprite, StringComparison.Ordinal)
                 && Time.unscaledTime - this.petPlayLastCatAnswerAt < 0.85f)
             {
                 return;
@@ -3698,7 +3694,7 @@ namespace HeartopiaMod
             this.petPlayLastCatNetId = activeCatNetId;
             this.petPlayLastCatQte = qteValue;
             this.petPlayLastCatSprite = spriteName;
-            this.petPlayLastCatQuestionCell = activeQuestionCell;
+            this.petPlayLastCatQuestionCell = IntPtr.Zero;
             this.petPlayLastCatAnswerAt = Time.unscaledTime;
 
             bool protocolOk = this.TryInvokeCatTeaseQte(activeCatNetId, qteValue);
@@ -3735,7 +3731,10 @@ namespace HeartopiaMod
                 }
 
                 List<IntPtr> entries = new List<IntPtr>(4);
-                if (!this.TryEnumerateAuraMonoCollectionItems(questionCellsObj, entries) || entries.Count == 0)
+                List<uint> entryPins = new List<uint>();
+                try
+                {
+                if (!this.TryEnumerateAuraMonoCollectionItems(questionCellsObj, entries, entryPins) || entries.Count == 0)
                 {
                     status = "TrackingCatPlay has no active question cells.";
                     return false;
@@ -3759,13 +3758,20 @@ namespace HeartopiaMod
                         continue;
                     }
 
+                    uint cellPin = AuraMonoPinNew(entryCellObj);
+                    if (cellPin == 0U)
+                    {
+                        continue;
+                    }
+
+                    entryPins.Add(cellPin);
                     if (this.TryReadCatQuestionEntrySprite(entryObj, out string entrySprite)
                         && this.TryMapCatQteSprite(entrySprite, out int entryQte))
                     {
                         catNetId = entryNetId;
                         qteValue = entryQte;
                         spriteName = entrySprite;
-                        questionCellObj = entryCellObj;
+                        questionCellObj = IntPtr.Zero;
                         status = "active question sprite=" + entrySprite + ".";
                         return true;
                     }
@@ -3773,6 +3779,11 @@ namespace HeartopiaMod
 
                 status = "active question entries had no readable sprite/qte.";
                 return false;
+                }
+                finally
+                {
+                    FreeAuraMonoPins(entryPins);
+                }
             }
             catch (Exception ex)
             {
@@ -4463,20 +4474,28 @@ namespace HeartopiaMod
                     return false;
                 }
 
-                if (!this.TryResolveDogComponentAuraMono(entityObj, out IntPtr dogComponentObj, out string componentStatus))
+                List<uint> componentPins = new List<uint>();
+                try
                 {
-                    status = componentStatus;
+                    if (!this.TryResolveDogComponentAuraMono(entityObj, componentPins, out IntPtr dogComponentObj, out string componentStatus))
+                    {
+                        status = componentStatus;
+                        return false;
+                    }
+
+                    if (this.TryReadDogMotionIdFromDogComponentAuraMono(dogComponentObj, out motionId, out string motionStatus))
+                    {
+                        status = motionStatus;
+                        return motionId > 0;
+                    }
+
+                    status = motionStatus;
                     return false;
                 }
-
-                if (this.TryReadDogMotionIdFromDogComponentAuraMono(dogComponentObj, out motionId, out string motionStatus))
+                finally
                 {
-                    status = motionStatus;
-                    return motionId > 0;
+                    FreeAuraMonoPins(componentPins);
                 }
-
-                status = motionStatus;
-                return false;
             }
             catch (Exception ex)
             {
@@ -4485,11 +4504,11 @@ namespace HeartopiaMod
             }
         }
 
-        private bool TryResolveDogComponentAuraMono(IntPtr entityObj, out IntPtr componentObj, out string status)
+        private bool TryResolveDogComponentAuraMono(IntPtr entityObj, List<uint> pins, out IntPtr componentObj, out string status)
         {
             componentObj = IntPtr.Zero;
             status = "AuraMono DogComponent missing.";
-            if (entityObj == IntPtr.Zero || auraMonoObjectGetClass == null || auraMonoRuntimeInvoke == null)
+            if (pins == null || entityObj == IntPtr.Zero || auraMonoObjectGetClass == null || auraMonoRuntimeInvoke == null)
             {
                 return false;
             }
@@ -4501,7 +4520,7 @@ namespace HeartopiaMod
             }
 
             List<IntPtr> components = new List<IntPtr>();
-            if (!this.TryEnumerateAuraMonoCollectionItems(componentsObj, components) || components.Count <= 0)
+            if (!this.TryEnumerateAuraMonoCollectionItems(componentsObj, components, pins) || components.Count <= 0)
             {
                 status = "AuraMono dog entity has no components.";
                 return false;
@@ -4525,6 +4544,14 @@ namespace HeartopiaMod
                     || string.Equals(className, "DogComponent", StringComparison.OrdinalIgnoreCase)
                     || className.IndexOf("DogComponent", StringComparison.OrdinalIgnoreCase) >= 0)
                 {
+                    uint pin = i < pins.Count ? pins[i] : 0U;
+                    if (pin == 0U)
+                    {
+                        componentObj = IntPtr.Zero;
+                        status = "AuraMono DogComponent pin failed.";
+                        return false;
+                    }
+
                     componentObj = candidate;
                     status = "AuraMono DogComponent ready.";
                     return true;
@@ -4908,10 +4935,10 @@ namespace HeartopiaMod
                 && playerObj != IntPtr.Zero;
         }
 
-        private bool TryFindAuraMonoPlayerState(string classNameEndsWith, out IntPtr stateObj)
+        private bool TryFindAuraMonoPlayerState(string classNameEndsWith, List<uint> pins, out IntPtr stateObj)
         {
             stateObj = IntPtr.Zero;
-            if (string.IsNullOrEmpty(classNameEndsWith) || !this.TryGetAuraMonoCharacterObject(out IntPtr characterObj) || characterObj == IntPtr.Zero)
+            if (pins == null || string.IsNullOrEmpty(classNameEndsWith) || !this.TryGetAuraMonoCharacterObject(out IntPtr characterObj) || characterObj == IntPtr.Zero)
             {
                 return false;
             }
@@ -4927,7 +4954,7 @@ namespace HeartopiaMod
             }
 
             List<IntPtr> states = new List<IntPtr>(96);
-            if (!this.TryEnumerateAuraMonoCollectionItems(statesObj, states))
+            if (!this.TryEnumerateAuraMonoCollectionItems(statesObj, states, pins))
             {
                 return false;
             }
@@ -4944,6 +4971,13 @@ namespace HeartopiaMod
                 if (displayName.EndsWith(classNameEndsWith, StringComparison.Ordinal)
                     || displayName.EndsWith("." + classNameEndsWith, StringComparison.Ordinal))
                 {
+                    uint pin = i < pins.Count ? pins[i] : 0U;
+                    if (pin == 0U)
+                    {
+                        stateObj = IntPtr.Zero;
+                        return false;
+                    }
+
                     stateObj = candidate;
                     return true;
                 }

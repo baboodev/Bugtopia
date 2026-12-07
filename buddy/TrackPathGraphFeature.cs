@@ -100,7 +100,10 @@ namespace HeartopiaMod
         // Route A — ConfigManager -> MainGameLvlConf -> TrackPathConditionConfig -> GetTrackPathConfig().
         private void ProbeTrackPathGraphViaConfig()
         {
-            if (!this.TryGetAuraMonoManagerFromServiceDic("ConfigManager", out IntPtr configManager) || configManager == IntPtr.Zero)
+            System.Collections.Generic.List<uint> pins = new System.Collections.Generic.List<uint>();
+            try
+            {
+            if (!this.TryGetAuraMonoManagerFromServiceDic("ConfigManager", pins, out IntPtr configManager) || configManager == IntPtr.Zero)
             {
                 ModLogger.Msg("[TrackGraph] A: ConfigManager not found in Managers._serviceDic.");
                 return;
@@ -112,11 +115,28 @@ namespace HeartopiaMod
                 return;
             }
 
+            uint levelPin = AuraMonoPinNew(levelConfig);
+            if (levelPin == 0U)
+            {
+                ModLogger.Msg("[TrackGraph] A: MainGameLvlConf pin failed.");
+                return;
+            }
+
+            pins.Add(levelPin);
             if (!this.TryGetMonoObjectMember(levelConfig, "TrackPathConditionConfig", out IntPtr conditionConfig) || conditionConfig == IntPtr.Zero)
             {
                 ModLogger.Msg("[TrackGraph] A: MainGameLvlConf reached, but TrackPathConditionConfig is null/unreadable.");
                 return;
             }
+
+            uint conditionPin = AuraMonoPinNew(conditionConfig);
+            if (conditionPin == 0U)
+            {
+                ModLogger.Msg("[TrackGraph] A: TrackPathConditionConfig pin failed.");
+                return;
+            }
+
+            pins.Add(conditionPin);
 
             // Tuning values worth having in the log — the walker reuses the game's own thresholds
             // rather than inventing new ones.
@@ -131,11 +151,28 @@ namespace HeartopiaMod
                 return;
             }
 
+            uint trackPin = AuraMonoPinNew(trackPathConfig);
+            if (trackPin == 0U)
+            {
+                ModLogger.Msg("[TrackGraph] A: GetTrackPathConfig pin failed.");
+                return;
+            }
+
+            pins.Add(trackPin);
             if (!this.TryGetMonoObjectMember(trackPathConfig, "Points", out IntPtr pointList) || pointList == IntPtr.Zero)
             {
                 ModLogger.Msg("[TrackGraph] A: TrackPathConfig reached, but Points is null/unreadable.");
                 return;
             }
+
+            uint pointListPin = AuraMonoPinNew(pointList);
+            if (pointListPin == 0U)
+            {
+                ModLogger.Msg("[TrackGraph] A: Points pin failed.");
+                return;
+            }
+
+            pins.Add(pointListPin);
 
             if (!this.TryGetMonoIntMember(pointList, "Count", out int pointCount))
             {
@@ -170,6 +207,14 @@ namespace HeartopiaMod
                     return;
                 }
 
+                uint pointPin = AuraMonoPinNew(pointObj);
+                if (pointPin == 0U)
+                {
+                    ModLogger.Msg("[TrackGraph] A: Points[" + i + "] pin failed.");
+                    return;
+                }
+
+                pins.Add(pointPin);
                 if (!this.TryGetMonoVector3Member(pointObj, "position", out Vector3 pointPos))
                 {
                     ModLogger.Msg("[TrackGraph] A: Points[" + i + "].position unreadable.");
@@ -179,7 +224,12 @@ namespace HeartopiaMod
                 int neighbourCount = 0;
                 if (this.TryGetMonoObjectMember(pointObj, "neighbour", out IntPtr neighbourList) && neighbourList != IntPtr.Zero)
                 {
-                    this.TryGetMonoIntMember(neighbourList, "Count", out neighbourCount);
+                    uint neighbourPin = AuraMonoPinNew(neighbourList);
+                    if (neighbourPin != 0U)
+                    {
+                        pins.Add(neighbourPin);
+                        this.TryGetMonoIntMember(neighbourList, "Count", out neighbourCount);
+                    }
                 }
 
                 neighbourTotal += neighbourCount;
@@ -209,6 +259,11 @@ namespace HeartopiaMod
 
             ModLogger.Msg("[TrackGraph] A: read path verified — " + sampled + " points sampled, "
                 + neighbourTotal + " neighbour links total. A private AStar can be built from this.");
+            }
+            finally
+            {
+                FreeAuraMonoPins(pins);
+            }
         }
 
         // Route B — Managers.GetModule(typeof(TrackingPathModule)) -> _aStar -> nodes.
@@ -357,7 +412,7 @@ namespace HeartopiaMod
                     return false;
                 }
 
-                if (!this.TryGetAuraMonoManagerFromServiceDic("ConfigManager", out IntPtr configManager) || configManager == IntPtr.Zero
+                if (!this.TryGetAuraMonoManagerFromServiceDic("ConfigManager", pins, out IntPtr configManager) || configManager == IntPtr.Zero
                     || !this.TryGetMonoObjectMember(configManager, "MainGameLvlConf", out IntPtr levelConfig) || levelConfig == IntPtr.Zero
                     || !this.TryGetMonoObjectMember(levelConfig, "TrackPathConditionConfig", out IntPtr conditionConfig) || conditionConfig == IntPtr.Zero
                     || !this.TryInvokeAuraMonoZeroArg(conditionConfig, out IntPtr trackPathConfig, "GetTrackPathConfig") || trackPathConfig == IntPtr.Zero

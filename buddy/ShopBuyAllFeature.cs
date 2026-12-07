@@ -457,28 +457,36 @@ namespace HeartopiaMod
             }
 
             List<IntPtr> elements = new List<IntPtr>();
-            if (!this.TryEnumerateAuraMonoCollectionItems(listObj, elements) || elements.Count == 0)
+            List<uint> elementPins = new List<uint>();
+            try
             {
+                if (!this.TryEnumerateAuraMonoCollectionItems(listObj, elements, elementPins) || elements.Count == 0)
+                {
+                    return false;
+                }
+
+                for (int i = 0; i < elements.Count; i++)
+                {
+                    if (!this.TryReadAuraShopItemData(elements[i], out ShopBuyAllCandidate candidate))
+                    {
+                        continue;
+                    }
+
+                    if (candidate.ItemStaticId != itemStaticId || !candidate.IsUnlock)
+                    {
+                        continue;
+                    }
+
+                    found = candidate;
+                    return true;
+                }
+
                 return false;
             }
-
-            for (int i = 0; i < elements.Count; i++)
+            finally
             {
-                if (!this.TryReadAuraShopItemData(elements[i], out ShopBuyAllCandidate candidate))
-                {
-                    continue;
-                }
-
-                if (candidate.ItemStaticId != itemStaticId || !candidate.IsUnlock)
-                {
-                    continue;
-                }
-
-                found = candidate;
-                return true;
+                FreeAuraMonoPins(elementPins);
             }
-
-            return false;
         }
 
         private bool TryIsShopBuyAllAvatarRewardOwned(in ShopBuyAllCandidate candidate)

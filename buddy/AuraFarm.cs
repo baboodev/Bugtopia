@@ -3957,34 +3957,78 @@ namespace HeartopiaMod
                 return false;
             }
 
-            IntPtr interactObj = this.GetAuraMonoInteractSystemInstance();
-            if (interactObj == IntPtr.Zero)
+            // Pin the handhold walk before the class read; fail closed if a pin cannot be taken.
+            if (!AuraMonoPinningAvailable)
             {
                 return false;
             }
 
-            IntPtr exc = IntPtr.Zero;
-            IntPtr playerObj = auraMonoRuntimeInvoke(this.auraMonoInteractGetPlayerMethodPtr, interactObj, IntPtr.Zero, ref exc);
-            if (exc != IntPtr.Zero || playerObj == IntPtr.Zero)
+            uint interactPin = 0;
+            uint playerPin = 0;
+            uint equipPin = 0;
+            uint handholdPin = 0;
+            try
             {
-                return false;
-            }
+                IntPtr interactObj = this.GetAuraMonoInteractSystemInstance();
+                if (interactObj == IntPtr.Zero)
+                {
+                    return false;
+                }
 
-            IntPtr equipObj;
-            if (!this.TryInvokeAuraMonoZeroArg(playerObj, out equipObj, "get_equipComponent", "GetEquipComponent") || equipObj == IntPtr.Zero)
-            {
+                interactPin = AuraMonoPinNew(interactObj);
+                if (interactPin == 0)
+                {
+                    return false;
+                }
+
+                IntPtr exc = IntPtr.Zero;
+                IntPtr playerObj = auraMonoRuntimeInvoke(this.auraMonoInteractGetPlayerMethodPtr, interactObj, IntPtr.Zero, ref exc);
+                if (exc != IntPtr.Zero || playerObj == IntPtr.Zero)
+                {
+                    return false;
+                }
+
+                playerPin = AuraMonoPinNew(playerObj);
+                if (playerPin == 0)
+                {
+                    return false;
+                }
+
+                IntPtr equipObj;
+                if (!this.TryInvokeAuraMonoZeroArg(playerObj, out equipObj, "get_equipComponent", "GetEquipComponent") || equipObj == IntPtr.Zero)
+                {
+                    return true;
+                }
+
+                equipPin = AuraMonoPinNew(equipObj);
+                if (equipPin == 0)
+                {
+                    return false;
+                }
+
+                IntPtr handholdObj;
+                if (!this.TryInvokeAuraMonoZeroArg(equipObj, out handholdObj, "get_handhold", "GetHandhold") || handholdObj == IntPtr.Zero)
+                {
+                    return true;
+                }
+
+                handholdPin = AuraMonoPinNew(handholdObj);
+                if (handholdPin == 0)
+                {
+                    return false;
+                }
+
+                hasHandhold = true;
+                handholdClassName = this.GetAuraMonoClassDisplayName(auraMonoObjectGetClass(handholdObj));
                 return true;
             }
-
-            IntPtr handholdObj;
-            if (!this.TryInvokeAuraMonoZeroArg(equipObj, out handholdObj, "get_handhold", "GetHandhold") || handholdObj == IntPtr.Zero)
+            finally
             {
-                return true;
+                AuraMonoPinFree(handholdPin);
+                AuraMonoPinFree(equipPin);
+                AuraMonoPinFree(playerPin);
+                AuraMonoPinFree(interactPin);
             }
-
-            hasHandhold = true;
-            handholdClassName = this.GetAuraMonoClassDisplayName(auraMonoObjectGetClass(handholdObj));
-            return true;
         }
 
         private bool TryEnsureAuraMeteorAxeEquipped()

@@ -1559,6 +1559,17 @@ namespace HeartopiaMod
         private sealed class HomelandFarmAuraComponentData
         {
             public IntPtr Handle;
+            public uint Pin;
+        }
+
+        private void ReleaseHomelandFarmAuraData(object data)
+        {
+            if (data is HomelandFarmAuraComponentData auraData)
+            {
+                AuraMonoPinFree(auraData.Pin);
+                auraData.Pin = 0U;
+                auraData.Handle = IntPtr.Zero;
+            }
         }
 
         // AuraMono only. EnsureHomelandFarmReflectionReady returns true only once
@@ -1592,12 +1603,16 @@ namespace HeartopiaMod
                     return false;
                 }
 
-                if (this.TryHomelandFarmResolveAuraComponentData(netId, dataTypeName, out IntPtr handle) && handle != IntPtr.Zero)
+                if (this.TryHomelandFarmResolveAuraComponentData(netId, dataTypeName, out IntPtr handle, out uint pin)
+                    && handle != IntPtr.Zero
+                    && pin != 0U)
                 {
-                    data = new HomelandFarmAuraComponentData { Handle = handle };
+                    data = new HomelandFarmAuraComponentData { Handle = handle, Pin = pin };
                     status = "Aura component ready.";
                     return true;
                 }
+
+                AuraMonoPinFree(pin);
 
                 status = "Aura component missing for netId " + netId + ".";
                 return false;
@@ -1718,9 +1733,10 @@ namespace HeartopiaMod
             return false;
         }
 
-        private bool TryHomelandFarmResolveAuraComponentData(uint netId, string dataTypeName, out IntPtr dataHandle)
+        private bool TryHomelandFarmResolveAuraComponentData(uint netId, string dataTypeName, out IntPtr dataHandle, out uint dataPin)
         {
             dataHandle = IntPtr.Zero;
+            dataPin = 0U;
             if (netId == 0U || string.IsNullOrEmpty(dataTypeName))
             {
                 return false;
@@ -1756,7 +1772,10 @@ namespace HeartopiaMod
             }
 
             List<IntPtr> components = new List<IntPtr>();
-            if (!this.TryEnumerateAuraMonoCollectionItems(componentsObj, components))
+            List<uint> componentPins = new List<uint>();
+            try
+            {
+            if (!this.TryEnumerateAuraMonoCollectionItems(componentsObj, components, componentPins))
             {
                 this.homelandFarmAuraComponentMissCache.Add(cacheKey);
                 return false;
@@ -1766,6 +1785,7 @@ namespace HeartopiaMod
             for (int i = 0; i < components.Count; i++)
             {
                 IntPtr componentObj = components[i];
+                uint componentPin = i < componentPins.Count ? componentPins[i] : 0U;
                 if (componentObj == IntPtr.Zero)
                 {
                     continue;
@@ -1793,21 +1813,45 @@ namespace HeartopiaMod
                 {
                     if (this.TryGetMonoObjectMember(componentObj, dataMembers[m], out IntPtr nested) && nested != IntPtr.Zero)
                     {
+                        uint nestedPin = AuraMonoPinNew(nested);
+                        if (nestedPin == 0U)
+                        {
+                            dataHandle = IntPtr.Zero;
+                            dataPin = 0U;
+                            return false;
+                        }
+
                         dataHandle = nested;
+                        dataPin = nestedPin;
                         return true;
                     }
                 }
 
+                if (componentPin == 0U)
+                {
+                    dataHandle = IntPtr.Zero;
+                    dataPin = 0U;
+                    return false;
+                }
+
                 dataHandle = componentObj;
+                dataPin = componentPin;
+                componentPins[i] = 0U;
                 return true;
             }
 
             this.homelandFarmAuraComponentMissCache.Add(cacheKey);
             return false;
+            }
+            finally
+            {
+                FreeAuraMonoPins(componentPins);
+            }
         }
 
         private bool TryHomelandFarmAuraExtractFarmDataHandles(
             IntPtr entityObj,
+            List<uint> pins,
             out IntPtr cropItemDataHandle,
             out IntPtr cropBoxItemDataHandle,
             out IntPtr plantItemDataHandle)
@@ -1815,7 +1859,8 @@ namespace HeartopiaMod
             cropItemDataHandle = IntPtr.Zero;
             cropBoxItemDataHandle = IntPtr.Zero;
             plantItemDataHandle = IntPtr.Zero;
-            if (entityObj == IntPtr.Zero
+            if (pins == null
+                || entityObj == IntPtr.Zero
                 || !this.EnsureAuraMonoApiReady()
                 || !this.AttachAuraMonoThread()
                 || auraMonoObjectGetClass == null)
@@ -1834,7 +1879,10 @@ namespace HeartopiaMod
             }
 
             List<IntPtr> components = new List<IntPtr>();
-            if (!this.TryEnumerateAuraMonoCollectionItems(componentsObj, components))
+            List<uint> componentPins = new List<uint>();
+            try
+            {
+            if (!this.TryEnumerateAuraMonoCollectionItems(componentsObj, components, componentPins))
             {
                 return false;
             }
@@ -1858,10 +1906,52 @@ namespace HeartopiaMod
                     continue;
                 }
 
-                IntPtr dataHandle = this.TryHomelandFarmResolveAuraComponentDataHandle(componentObj);
+                IntPtr dataHandle = IntPtr.Zero;
+                uint dataPin = 0U;
+                bool transferred = false;
+                string[] dataMembers = { "ComponentData", "_componentData", "componentData", "data", "_data", "Data" };
+                for (int m = 0; m < dataMembers.Length; m++)
+                {
+                    if (this.TryGetMonoObjectMember(componentObj, dataMembers[m], out IntPtr nested) && nested != IntPtr.Zero)
+                    {
+                        dataHandle = nested;
+                        dataPin = AuraMonoPinNew(nested);
+                        break;
+                    }
+                }
+
                 if (dataHandle == IntPtr.Zero)
                 {
+                    dataHandle = componentObj;
+                    dataPin = i < componentPins.Count ? componentPins[i] : 0U;
+                    transferred = dataPin != 0U;
+                }
+
+                if (dataHandle == IntPtr.Zero || dataPin == 0U)
+                {
                     continue;
+                }
+
+                void RetainStoredDataPin(IntPtr storedCropHandle, IntPtr storedBoxHandle, IntPtr storedPlantHandle)
+                {
+                    bool stored = storedCropHandle == dataHandle
+                        || storedBoxHandle == dataHandle
+                        || storedPlantHandle == dataHandle;
+                    if (!stored)
+                    {
+                        if (!transferred)
+                        {
+                            AuraMonoPinFree(dataPin);
+                        }
+
+                        return;
+                    }
+
+                    pins.Add(dataPin);
+                    if (transferred && i < componentPins.Count)
+                    {
+                        componentPins[i] = 0U;
+                    }
                 }
 
                 if (hasComponentClasses)
@@ -1891,6 +1981,7 @@ namespace HeartopiaMod
                 string className = this.GetAuraMonoClassDisplayName(componentClass);
                 if (string.IsNullOrEmpty(className))
                 {
+                    RetainStoredDataPin(cropItemDataHandle, cropBoxItemDataHandle, plantItemDataHandle);
                     continue;
                 }
 
@@ -1918,11 +2009,18 @@ namespace HeartopiaMod
                 {
                     cropItemDataHandle = dataHandle;
                 }
+
+                RetainStoredDataPin(cropItemDataHandle, cropBoxItemDataHandle, plantItemDataHandle);
             }
 
             return cropItemDataHandle != IntPtr.Zero
                 || cropBoxItemDataHandle != IntPtr.Zero
                 || plantItemDataHandle != IntPtr.Zero;
+            }
+            finally
+            {
+                FreeAuraMonoPins(componentPins);
+            }
         }
 
         private static object HomelandFarmAuraData(IntPtr handle)
@@ -2631,8 +2729,14 @@ namespace HeartopiaMod
                     continue;
                 }
 
+                object directCropData = null;
+                object directPlantData = null;
+                object cropBoxData = null;
+                object linkedCropData = null;
+                try
+                {
                 // Fast path: most aura candidates for weed/harvest are already CropItemData entities.
-                if (this.TryHomelandFarmGetComponentData("CropItemData", netId, out object directCropData, out _)
+                if (this.TryHomelandFarmGetComponentData("CropItemData", netId, out directCropData, out _)
                     && directCropData != null)
                 {
                     if (!seenCrops.Add(netId))
@@ -2681,7 +2785,7 @@ namespace HeartopiaMod
                 // treat the plant entity as the crop. Scoped via includePlantData so weed/harvest
                 // (which read CropItemData-specific fields) are unaffected.
                 if (includePlantData
-                    && this.TryHomelandFarmGetComponentData("PlantItemData", netId, out object directPlantData, out _)
+                    && this.TryHomelandFarmGetComponentData("PlantItemData", netId, out directPlantData, out _)
                     && directPlantData != null)
                 {
                     if (!seenCrops.Add(netId))
@@ -2719,7 +2823,7 @@ namespace HeartopiaMod
                 }
 
                 // Fallback path: resolve linked crop entity from crop-box entities.
-                if (!this.TryHomelandFarmGetComponentData("CropBoxItemData", netId, out object cropBoxData, out _)
+                if (!this.TryHomelandFarmGetComponentData("CropBoxItemData", netId, out cropBoxData, out _)
                     || cropBoxData == null)
                 {
                     continue;
@@ -2738,9 +2842,11 @@ namespace HeartopiaMod
                         continue;
                     }
 
-                    if (!this.TryHomelandFarmGetComponentData("CropItemData", cropNetId, out object cropData, out _)
-                        || cropData == null
-                        || !cropPredicate(cropData))
+                    this.ReleaseHomelandFarmAuraData(linkedCropData);
+                    linkedCropData = null;
+                    if (!this.TryHomelandFarmGetComponentData("CropItemData", cropNetId, out linkedCropData, out _)
+                        || linkedCropData == null
+                        || !cropPredicate(linkedCropData))
                     {
                         continue;
                     }
@@ -2779,6 +2885,14 @@ namespace HeartopiaMod
                     }
 
                     result.Add(cropNetId);
+                }
+                }
+                finally
+                {
+                    this.ReleaseHomelandFarmAuraData(directCropData);
+                    this.ReleaseHomelandFarmAuraData(directPlantData);
+                    this.ReleaseHomelandFarmAuraData(cropBoxData);
+                    this.ReleaseHomelandFarmAuraData(linkedCropData);
                 }
             }
 
@@ -2930,7 +3044,10 @@ namespace HeartopiaMod
                     slicer.Yielded();
                 }
 
-                if (!this.TryHomelandFarmGetComponentData("PlantItemData", netId, out object plantData, out _)
+                object plantData = null;
+                try
+                {
+                if (!this.TryHomelandFarmGetComponentData("PlantItemData", netId, out plantData, out _)
                     || plantData == null
                     || !acceptPlant(plantData, netId))
                 {
@@ -2952,6 +3069,11 @@ namespace HeartopiaMod
                 }
 
                 result.Add(netId);
+                }
+                finally
+                {
+                    this.ReleaseHomelandFarmAuraData(plantData);
+                }
             }
 
             this.HomelandFarmLog(logLabel + " (radius " + radius.ToString("F0") + "): " + result.Count);
@@ -3239,22 +3361,32 @@ namespace HeartopiaMod
             }
 
             int before = output.Count;
-            if (this.TryHomelandFarmGetComponentData("CropItemData", netId, out _, out _))
+            object cropProbe = null;
+            object cropBoxData = null;
+            try
             {
-                output.Add(netId);
-            }
-
-            if (this.TryHomelandFarmGetComponentData("CropBoxItemData", netId, out object cropBoxData, out _)
-                && cropBoxData != null)
-            {
-                string[] cropLinkMembers = { "cropNetId", "CropNetId", "childCropNetId", "linkedCropNetId", "LinkedCropNetId" };
-                for (int i = 0; i < cropLinkMembers.Length; i++)
+                if (this.TryHomelandFarmGetComponentData("CropItemData", netId, out cropProbe, out _))
                 {
-                    if (this.TryHomelandFarmReadComponentUInt(cropBoxData, out uint linkedCropNetId, cropLinkMembers[i]) && linkedCropNetId != 0U)
+                    output.Add(netId);
+                }
+
+                if (this.TryHomelandFarmGetComponentData("CropBoxItemData", netId, out cropBoxData, out _)
+                    && cropBoxData != null)
+                {
+                    string[] cropLinkMembers = { "cropNetId", "CropNetId", "childCropNetId", "linkedCropNetId", "LinkedCropNetId" };
+                    for (int i = 0; i < cropLinkMembers.Length; i++)
                     {
-                        output.Add(linkedCropNetId);
+                        if (this.TryHomelandFarmReadComponentUInt(cropBoxData, out uint linkedCropNetId, cropLinkMembers[i]) && linkedCropNetId != 0U)
+                        {
+                            output.Add(linkedCropNetId);
+                        }
                     }
                 }
+            }
+            finally
+            {
+                this.ReleaseHomelandFarmAuraData(cropProbe);
+                this.ReleaseHomelandFarmAuraData(cropBoxData);
             }
 
             return output.Count > before;
@@ -3444,34 +3576,78 @@ namespace HeartopiaMod
                 return false;
             }
 
-            IntPtr interactObj = this.GetAuraMonoInteractSystemInstance();
-            if (interactObj == IntPtr.Zero || this.auraMonoInteractGetPlayerMethodPtr == IntPtr.Zero)
+            // Pin the handhold walk before the class read; fail closed if a pin cannot be taken.
+            if (!AuraMonoPinningAvailable)
             {
                 return false;
             }
 
-            IntPtr exc = IntPtr.Zero;
-            IntPtr playerObj = auraMonoRuntimeInvoke(this.auraMonoInteractGetPlayerMethodPtr, interactObj, IntPtr.Zero, ref exc);
-            if (exc != IntPtr.Zero || playerObj == IntPtr.Zero)
+            uint interactPin = 0;
+            uint playerPin = 0;
+            uint equipPin = 0;
+            uint handholdPin = 0;
+            try
             {
-                return false;
-            }
+                IntPtr interactObj = this.GetAuraMonoInteractSystemInstance();
+                if (interactObj == IntPtr.Zero || this.auraMonoInteractGetPlayerMethodPtr == IntPtr.Zero)
+                {
+                    return false;
+                }
 
-            if (!this.TryInvokeAuraMonoZeroArg(playerObj, out IntPtr equipObj, "get_equipComponent", "GetEquipComponent")
-                || equipObj == IntPtr.Zero)
+                interactPin = AuraMonoPinNew(interactObj);
+                if (interactPin == 0)
+                {
+                    return false;
+                }
+
+                IntPtr exc = IntPtr.Zero;
+                IntPtr playerObj = auraMonoRuntimeInvoke(this.auraMonoInteractGetPlayerMethodPtr, interactObj, IntPtr.Zero, ref exc);
+                if (exc != IntPtr.Zero || playerObj == IntPtr.Zero)
+                {
+                    return false;
+                }
+
+                playerPin = AuraMonoPinNew(playerObj);
+                if (playerPin == 0)
+                {
+                    return false;
+                }
+
+                if (!this.TryInvokeAuraMonoZeroArg(playerObj, out IntPtr equipObj, "get_equipComponent", "GetEquipComponent")
+                    || equipObj == IntPtr.Zero)
+                {
+                    return false;
+                }
+
+                equipPin = AuraMonoPinNew(equipObj);
+                if (equipPin == 0)
+                {
+                    return false;
+                }
+
+                if (!this.TryInvokeAuraMonoZeroArg(equipObj, out IntPtr handholdObj, "get_handhold", "GetHandhold")
+                    || handholdObj == IntPtr.Zero)
+                {
+                    return false;
+                }
+
+                handholdPin = AuraMonoPinNew(handholdObj);
+                if (handholdPin == 0)
+                {
+                    return false;
+                }
+
+                string handholdClassName = this.GetAuraMonoClassDisplayName(auraMonoObjectGetClass(handholdObj));
+                return !string.IsNullOrEmpty(handholdClassName)
+                    && handholdClassName.IndexOf("Sprinkler", StringComparison.OrdinalIgnoreCase) >= 0;
+            }
+            finally
             {
-                return false;
+                AuraMonoPinFree(handholdPin);
+                AuraMonoPinFree(equipPin);
+                AuraMonoPinFree(playerPin);
+                AuraMonoPinFree(interactPin);
             }
-
-            if (!this.TryInvokeAuraMonoZeroArg(equipObj, out IntPtr handholdObj, "get_handhold", "GetHandhold")
-                || handholdObj == IntPtr.Zero)
-            {
-                return false;
-            }
-
-            string handholdClassName = this.GetAuraMonoClassDisplayName(auraMonoObjectGetClass(handholdObj));
-            return !string.IsNullOrEmpty(handholdClassName)
-                && handholdClassName.IndexOf("Sprinkler", StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
         private bool TryHomelandFarmWaterBatch(
@@ -3665,30 +3841,38 @@ namespace HeartopiaMod
         private bool TryHomelandFarmReadCropFertilizeSnapshot(uint cropNetId, out HomelandFarmCropFertilizeSnapshot snapshot)
         {
             snapshot = default(HomelandFarmCropFertilizeSnapshot);
-            if (cropNetId == 0U
-                || !this.EnsureHomelandFarmReflectionReady()
-                || !this.TryHomelandFarmGetComponentData("CropItemData", cropNetId, out object cropData, out _)
-                || cropData == null)
+            object cropData = null;
+            try
             {
-                return false;
-            }
+                if (cropNetId == 0U
+                    || !this.EnsureHomelandFarmReflectionReady()
+                    || !this.TryHomelandFarmGetComponentData("CropItemData", cropNetId, out cropData, out _)
+                    || cropData == null)
+                {
+                    return false;
+                }
 
-            if (!this.TryHomelandFarmReadComponentInt(cropData, out snapshot.ManureId, "manureId", "ManureId"))
+                if (!this.TryHomelandFarmReadComponentInt(cropData, out snapshot.ManureId, "manureId", "ManureId"))
+                {
+                    snapshot.ManureId = 0;
+                }
+
+                if (!this.TryHomelandFarmReadComponentInt(cropData, out snapshot.BreedingPowderId, "breedingPowderId", "BreedingPowderId"))
+                {
+                    snapshot.BreedingPowderId = 0;
+                }
+
+                if (!this.TryHomelandFarmReadComponentInt(cropData, out snapshot.GrowthValue, "growthValue", "GrowthValue"))
+                {
+                    snapshot.GrowthValue = 0;
+                }
+
+                return true;
+            }
+            finally
             {
-                snapshot.ManureId = 0;
+                this.ReleaseHomelandFarmAuraData(cropData);
             }
-
-            if (!this.TryHomelandFarmReadComponentInt(cropData, out snapshot.BreedingPowderId, "breedingPowderId", "BreedingPowderId"))
-            {
-                snapshot.BreedingPowderId = 0;
-            }
-
-            if (!this.TryHomelandFarmReadComponentInt(cropData, out snapshot.GrowthValue, "growthValue", "GrowthValue"))
-            {
-                snapshot.GrowthValue = 0;
-            }
-
-            return true;
         }
 
         private Dictionary<uint, HomelandFarmCropFertilizeSnapshot> TryHomelandFarmSnapshotCropFertilizeStates(List<uint> cropNetIds)
@@ -4143,11 +4327,22 @@ namespace HeartopiaMod
                         continue;
                     }
 
-                    if (!this.TryHomelandFarmGetComponentData(
+                    object cropBoxProbe = null;
+                    bool isCropBox;
+                    try
+                    {
+                        isCropBox = this.TryHomelandFarmGetComponentData(
                             "CropBoxItemData",
                             candidateNetId,
-                            out _,
-                            out _))
+                            out cropBoxProbe,
+                            out _);
+                    }
+                    finally
+                    {
+                        this.ReleaseHomelandFarmAuraData(cropBoxProbe);
+                    }
+
+                    if (!isCropBox)
                     {
                         continue;
                     }
@@ -4198,11 +4393,22 @@ namespace HeartopiaMod
                     continue;
                 }
 
-                if (!this.TryHomelandFarmGetComponentData(
+                object cropBoxProbe = null;
+                bool isCropBox;
+                try
+                {
+                    isCropBox = this.TryHomelandFarmGetComponentData(
                         "CropBoxItemData",
                         candidateNetId,
-                        out _,
-                        out _))
+                        out cropBoxProbe,
+                        out _);
+                }
+                finally
+                {
+                    this.ReleaseHomelandFarmAuraData(cropBoxProbe);
+                }
+
+                if (!isCropBox)
                 {
                     continue;
                 }
@@ -4503,12 +4709,22 @@ namespace HeartopiaMod
                 return false;
             }
 
-            if (manureEntityObj != IntPtr.Zero
-                && this.TryHomelandFarmResolveAuraCropComponent(cropNetId, out IntPtr cropComponentObj, out _)
-                && cropComponentObj != IntPtr.Zero)
+            if (manureEntityObj != IntPtr.Zero)
             {
-                this.TryHomelandFarmTrySetAuraCropManureEntity(cropComponentObj, manureEntityObj);
-                this.TryHomelandFarmTryBindAuraEffectEntityToCropTransform(cropNetId, cropComponentObj, manureEntityObj, out _);
+                List<uint> cropPins = new List<uint>();
+                try
+                {
+                    if (this.TryHomelandFarmResolveAuraCropComponent(cropNetId, cropPins, out IntPtr cropComponentObj, out _)
+                        && cropComponentObj != IntPtr.Zero)
+                    {
+                        this.TryHomelandFarmTrySetAuraCropManureEntity(cropComponentObj, manureEntityObj);
+                        this.TryHomelandFarmTryBindAuraEffectEntityToCropTransform(cropNetId, cropComponentObj, manureEntityObj, out _);
+                    }
+                }
+                finally
+                {
+                    FreeAuraMonoPins(cropPins);
+                }
             }
 
             status = "CreateLevelEntity ok decorationId=" + decorationId + ".";
@@ -4820,10 +5036,10 @@ namespace HeartopiaMod
             return false;
         }
 
-        private bool TryHomelandFarmTryGetAuraMonoRendererComponent(IntPtr entityObj, out IntPtr rendererComponentObj)
+        private bool TryHomelandFarmTryGetAuraMonoRendererComponent(IntPtr entityObj, List<uint> pins, out IntPtr rendererComponentObj)
         {
             rendererComponentObj = IntPtr.Zero;
-            if (entityObj == IntPtr.Zero || auraMonoObjectGetClass == null || auraMonoRuntimeInvoke == null)
+            if (pins == null || entityObj == IntPtr.Zero || auraMonoObjectGetClass == null || auraMonoRuntimeInvoke == null)
             {
                 return false;
             }
@@ -4841,29 +5057,46 @@ namespace HeartopiaMod
             }
 
             List<IntPtr> components = new List<IntPtr>();
-            if (!this.TryEnumerateAuraMonoCollectionItems(componentsObj, components))
+            List<uint> componentPins = new List<uint>();
+            try
             {
+                if (!this.TryEnumerateAuraMonoCollectionItems(componentsObj, components, componentPins))
+                {
+                    return false;
+                }
+
+                for (int i = 0; i < components.Count && i < 32; i++)
+                {
+                    IntPtr candidate = components[i];
+                    if (candidate == IntPtr.Zero)
+                    {
+                        continue;
+                    }
+
+                    IntPtr candidateClass = auraMonoObjectGetClass(candidate);
+                    if (candidateClass != IntPtr.Zero
+                        && this.IsAuraMonoClassAssignableTo(candidateClass, rendererClass))
+                    {
+                        uint pin = i < componentPins.Count ? componentPins[i] : 0U;
+                        if (pin == 0U)
+                        {
+                            rendererComponentObj = IntPtr.Zero;
+                            return false;
+                        }
+
+                        componentPins[i] = 0U;
+                        pins.Add(pin);
+                        rendererComponentObj = candidate;
+                        return true;
+                    }
+                }
+
                 return false;
             }
-
-            for (int i = 0; i < components.Count && i < 32; i++)
+            finally
             {
-                IntPtr candidate = components[i];
-                if (candidate == IntPtr.Zero)
-                {
-                    continue;
-                }
-
-                IntPtr candidateClass = auraMonoObjectGetClass(candidate);
-                if (candidateClass != IntPtr.Zero
-                    && this.IsAuraMonoClassAssignableTo(candidateClass, rendererClass))
-                {
-                    rendererComponentObj = candidate;
-                    return true;
-                }
+                FreeAuraMonoPins(componentPins);
             }
-
-            return false;
         }
 
         private unsafe bool TryHomelandFarmTryRelocateAuraEffectEntityToCrop(
@@ -4987,8 +5220,11 @@ namespace HeartopiaMod
             out string status)
         {
             status = "UpdateRootHierarchy unavailable.";
+            List<uint> rendererPins = new List<uint>();
+            try
+            {
             if (entityObj == IntPtr.Zero
-                || !this.TryHomelandFarmTryGetAuraMonoRendererComponent(entityObj, out IntPtr rendererObj)
+                || !this.TryHomelandFarmTryGetAuraMonoRendererComponent(entityObj, rendererPins, out IntPtr rendererObj)
                 || rendererObj == IntPtr.Zero
                 || auraMonoRuntimeInvoke == null)
             {
@@ -5018,6 +5254,11 @@ namespace HeartopiaMod
 
             status = "UpdateRootHierarchy ok.";
             return true;
+            }
+            finally
+            {
+                FreeAuraMonoPins(rendererPins);
+            }
         }
 
         private unsafe bool TryHomelandFarmTryLinkManureRendererToCrop(
@@ -5033,8 +5274,11 @@ namespace HeartopiaMod
                 return false;
             }
 
-            if (!this.TryHomelandFarmTryGetAuraMonoRendererComponent(manureEntityObj, out IntPtr manureRendererObj)
-                || !this.TryHomelandFarmTryGetAuraMonoRendererComponent(cropEntityObj, out IntPtr cropRendererObj))
+            List<uint> rendererPins = new List<uint>();
+            try
+            {
+            if (!this.TryHomelandFarmTryGetAuraMonoRendererComponent(manureEntityObj, rendererPins, out IntPtr manureRendererObj)
+                || !this.TryHomelandFarmTryGetAuraMonoRendererComponent(cropEntityObj, rendererPins, out IntPtr cropRendererObj))
             {
                 status = "RendererComponent missing for Link.";
                 return false;
@@ -5061,6 +5305,11 @@ namespace HeartopiaMod
 
             status = "Link ok.";
             return true;
+            }
+            finally
+            {
+                FreeAuraMonoPins(rendererPins);
+            }
         }
 
         private unsafe bool TryHomelandFarmTryInvokeAuraRendererPlayAnim(IntPtr entityObj, IntPtr transformObj, out string status)
@@ -5072,7 +5321,10 @@ namespace HeartopiaMod
                 return false;
             }
 
-            if (!this.TryHomelandFarmTryGetAuraMonoRendererComponent(entityObj, out IntPtr rendererObj)
+            List<uint> rendererPins = new List<uint>();
+            try
+            {
+            if (!this.TryHomelandFarmTryGetAuraMonoRendererComponent(entityObj, rendererPins, out IntPtr rendererObj)
                 || rendererObj == IntPtr.Zero)
             {
                 status = "RendererComponent missing on effect entity.";
@@ -5098,6 +5350,11 @@ namespace HeartopiaMod
 
             status = "PlayAnim ok.";
             return true;
+            }
+            finally
+            {
+                FreeAuraMonoPins(rendererPins);
+            }
         }
 
         private bool TryHomelandFarmTrySyncAuraCropManureDecorationTransform(uint cropNetId, out string status)
@@ -5109,7 +5366,10 @@ namespace HeartopiaMod
                 return false;
             }
 
-            if (!this.TryHomelandFarmResolveAuraCropComponent(cropNetId, out IntPtr cropComponentObj, out string resolveStatus)
+            List<uint> cropPins = new List<uint>();
+            try
+            {
+            if (!this.TryHomelandFarmResolveAuraCropComponent(cropNetId, cropPins, out IntPtr cropComponentObj, out string resolveStatus)
                 || cropComponentObj == IntPtr.Zero)
             {
                 status = resolveStatus;
@@ -5134,6 +5394,11 @@ namespace HeartopiaMod
                 cropComponentObj,
                 manureEntityObj,
                 out status);
+            }
+            finally
+            {
+                FreeAuraMonoPins(cropPins);
+            }
         }
 
         private bool TryHomelandFarmPlayFertilizerVisualEffects(
@@ -5230,11 +5495,11 @@ namespace HeartopiaMod
             return false;
         }
 
-        private bool TryHomelandFarmResolveAuraCropComponent(uint netId, out IntPtr cropComponentObj, out string status)
+        private bool TryHomelandFarmResolveAuraCropComponent(uint netId, List<uint> pins, out IntPtr cropComponentObj, out string status)
         {
             cropComponentObj = IntPtr.Zero;
             status = "CropComponent unavailable.";
-            if (netId == 0U || !this.EnsureAuraMonoApiReady() || !this.AttachAuraMonoThread() || auraMonoObjectGetClass == null)
+            if (pins == null || netId == 0U || !this.EnsureAuraMonoApiReady() || !this.AttachAuraMonoThread() || auraMonoObjectGetClass == null)
             {
                 return false;
             }
@@ -5252,7 +5517,10 @@ namespace HeartopiaMod
             }
 
             List<IntPtr> components = new List<IntPtr>();
-            if (!this.TryEnumerateAuraMonoCollectionItems(componentsObj, components) || components.Count <= 0)
+            List<uint> componentPins = new List<uint>();
+            try
+            {
+            if (!this.TryEnumerateAuraMonoCollectionItems(componentsObj, components, componentPins) || components.Count <= 0)
             {
                 status = "No components on netId=" + netId + ".";
                 return false;
@@ -5279,6 +5547,16 @@ namespace HeartopiaMod
 
                 if (cropComponentClass != IntPtr.Zero && this.IsAuraMonoClassAssignableTo(candidateClass, cropComponentClass))
                 {
+                    uint pin = i < componentPins.Count ? componentPins[i] : 0U;
+                    if (pin == 0U)
+                    {
+                        cropComponentObj = IntPtr.Zero;
+                        status = "CropComponent pin failed.";
+                        return false;
+                    }
+
+                    componentPins[i] = 0U;
+                    pins.Add(pin);
                     cropComponentObj = candidate;
                     status = "CropComponent ready.";
                     return true;
@@ -5289,6 +5567,16 @@ namespace HeartopiaMod
                     && className.IndexOf("CropComponent", StringComparison.OrdinalIgnoreCase) >= 0
                     && className.IndexOf("CropBoxComponent", StringComparison.OrdinalIgnoreCase) < 0)
                 {
+                    uint pin = i < componentPins.Count ? componentPins[i] : 0U;
+                    if (pin == 0U)
+                    {
+                        cropComponentObj = IntPtr.Zero;
+                        status = "CropComponent pin failed.";
+                        return false;
+                    }
+
+                    componentPins[i] = 0U;
+                    pins.Add(pin);
                     cropComponentObj = candidate;
                     status = "CropComponent ready.";
                     return true;
@@ -5297,6 +5585,11 @@ namespace HeartopiaMod
 
             status = "CropComponent missing on netId=" + netId + ".";
             return false;
+            }
+            finally
+            {
+                FreeAuraMonoPins(componentPins);
+            }
         }
 
         private unsafe bool TryHomelandFarmResetAuraCropLastManureId(IntPtr cropComponentObj)
@@ -5368,7 +5661,10 @@ namespace HeartopiaMod
                 out actionEffect,
                 out string visualSource);
 
-            if (!this.TryHomelandFarmResolveAuraCropComponent(cropNetId, out IntPtr cropComponentObj, out string resolveStatus)
+            List<uint> cropPins = new List<uint>();
+            try
+            {
+            if (!this.TryHomelandFarmResolveAuraCropComponent(cropNetId, cropPins, out IntPtr cropComponentObj, out string resolveStatus)
                 || cropComponentObj == IntPtr.Zero)
             {
                 status = resolveStatus;
@@ -5424,6 +5720,11 @@ namespace HeartopiaMod
                 + " feedbackEffect=" + feedbackEffect
                 + " actionEffect=" + actionEffect + ".";
             return false;
+            }
+            finally
+            {
+                FreeAuraMonoPins(cropPins);
+            }
         }
 
 
@@ -8745,7 +9046,10 @@ namespace HeartopiaMod
             }
 
             List<IntPtr> entries = new List<IntPtr>();
-            if (!this.TryEnumerateAuraMonoCollectionItems(dictionaryObj, entries) || entries.Count <= 0)
+            List<uint> entryPins = new List<uint>();
+            try
+            {
+            if (!this.TryEnumerateAuraMonoCollectionItems(dictionaryObj, entries, entryPins) || entries.Count <= 0)
             {
                 source = "Aura LevelObjectManager dictionary empty.";
                 return false;
@@ -8774,6 +9078,17 @@ namespace HeartopiaMod
                     continue;
                 }
 
+                if (levelObjectObj != entry)
+                {
+                    uint levelPin = AuraMonoPinNew(levelObjectObj);
+                    if (levelPin == 0U)
+                    {
+                        continue;
+                    }
+
+                    entryPins.Add(levelPin);
+                }
+
                 this.TryHomelandFarmRememberLevelObjectPosition(entityNetId, levelObjectObj);
                 this.TryHomelandFarmRememberLevelObjectOwnerFromLevelObject(levelObjectObj, entityNetId);
 
@@ -8785,6 +9100,11 @@ namespace HeartopiaMod
 
             source = "Aura LevelObjectManager(" + added + "/" + entries.Count + ")";
             return added > 0;
+            }
+            finally
+            {
+                FreeAuraMonoPins(entryPins);
+            }
         }
 
         private unsafe bool TryHomelandFarmInvokeAuraUintProtocol(IntPtr methodPtr, uint netId, string label, out string status)
@@ -9019,20 +9339,32 @@ namespace HeartopiaMod
             }
 
             bool accepted;
+            object cropBoxProbe = null;
+            object plantProbe = null;
+            object cropProbe = null;
+            try
+            {
             if (this.HomelandFarmPrefersAuraComponentData())
             {
                 accepted = this.TryHomelandFarmAuraEntityClassifyFarm(netId, out isCropBox, out bool isPlant, out bool isCrop)
                     && (isCropBox || isPlant || isCrop);
             }
-            else if (this.TryHomelandFarmGetComponentData("CropBoxItemData", netId, out _, out _))
+            else if (this.TryHomelandFarmGetComponentData("CropBoxItemData", netId, out cropBoxProbe, out _))
             {
                 isCropBox = true;
                 accepted = true;
             }
             else
             {
-                accepted = this.TryHomelandFarmGetComponentData("PlantItemData", netId, out _, out _)
-                    || this.TryHomelandFarmGetComponentData("CropItemData", netId, out _, out _);
+                accepted = this.TryHomelandFarmGetComponentData("PlantItemData", netId, out plantProbe, out _)
+                    || this.TryHomelandFarmGetComponentData("CropItemData", netId, out cropProbe, out _);
+            }
+            }
+            finally
+            {
+                this.ReleaseHomelandFarmAuraData(cropBoxProbe);
+                this.ReleaseHomelandFarmAuraData(plantProbe);
+                this.ReleaseHomelandFarmAuraData(cropProbe);
             }
 
             if (accepted)
@@ -9450,7 +9782,10 @@ namespace HeartopiaMod
             }
 
             List<IntPtr> components = new List<IntPtr>();
-            if (!this.TryEnumerateAuraMonoCollectionItems(componentsObj, components))
+            List<uint> componentPins = new List<uint>();
+            try
+            {
+            if (!this.TryEnumerateAuraMonoCollectionItems(componentsObj, components, componentPins))
             {
                 return false;
             }
@@ -9530,6 +9865,11 @@ namespace HeartopiaMod
             }
 
             return isCropBox || isPlant || isCrop;
+            }
+            finally
+            {
+                FreeAuraMonoPins(componentPins);
+            }
         }
 
         private IntPtr TryHomelandFarmResolveAuraComponentDataHandle(IntPtr componentHandle)
@@ -9785,6 +10125,18 @@ namespace HeartopiaMod
             if (data is HomelandFarmAuraComponentData auraData && auraData.Handle != IntPtr.Zero)
             {
                 IntPtr dataHandle = this.TryHomelandFarmResolveAuraComponentDataHandle(auraData.Handle);
+                uint dataHandlePin = 0U;
+                if (dataHandle != IntPtr.Zero && dataHandle != auraData.Handle)
+                {
+                    dataHandlePin = AuraMonoPinNew(dataHandle);
+                    if (dataHandlePin == 0U)
+                    {
+                        return false;
+                    }
+                }
+
+                try
+                {
                 for (int i = 0; i < listMembers.Length; i++)
                 {
                     if (!this.TryGetMonoObjectMember(dataHandle, listMembers[i], out IntPtr listObj) || listObj == IntPtr.Zero)
@@ -9793,7 +10145,10 @@ namespace HeartopiaMod
                     }
 
                     List<IntPtr> items = new List<IntPtr>();
-                    if (!this.TryEnumerateAuraMonoCollectionItems(listObj, items))
+                    List<uint> itemPins = new List<uint>();
+                    try
+                    {
+                    if (!this.TryEnumerateAuraMonoCollectionItems(listObj, items, itemPins))
                     {
                         continue;
                     }
@@ -9805,9 +10160,19 @@ namespace HeartopiaMod
                             return true;
                         }
                     }
+                    }
+                    finally
+                    {
+                        FreeAuraMonoPins(itemPins);
+                    }
                 }
 
                 return false;
+                }
+                finally
+                {
+                    AuraMonoPinFree(dataHandlePin);
+                }
             }
 
             for (int i = 0; i < listMembers.Length; i++)
@@ -10356,21 +10721,29 @@ namespace HeartopiaMod
         private bool TryHomelandFarmTryReadFlowerStaticIdForOutOfSeason(IntPtr entityObj, uint plantNetId, out int staticId)
         {
             staticId = 0;
-            if (plantNetId != 0U
-                && this.TryHomelandFarmGetComponentData(
-                    "LevelEntityComponentData",
-                    plantNetId,
-                    out object levelEntityData,
-                    out _)
-                && this.TryHomelandFarmReadComponentInt(
-                    levelEntityData,
-                    out staticId,
-                    "staticId",
-                    "_staticId",
-                    "StaticId")
-                && staticId > 0)
+            object levelEntityData = null;
+            try
             {
-                return true;
+                if (plantNetId != 0U
+                    && this.TryHomelandFarmGetComponentData(
+                        "LevelEntityComponentData",
+                        plantNetId,
+                        out levelEntityData,
+                        out _)
+                    && this.TryHomelandFarmReadComponentInt(
+                        levelEntityData,
+                        out staticId,
+                        "staticId",
+                        "_staticId",
+                        "StaticId")
+                    && staticId > 0)
+                {
+                    return true;
+                }
+            }
+            finally
+            {
+                this.ReleaseHomelandFarmAuraData(levelEntityData);
             }
 
             if (entityObj == IntPtr.Zero || !this.EnsureAuraMonoApiReady() || auraMonoObjectGetClass == null)
@@ -10780,6 +11153,12 @@ namespace HeartopiaMod
 
             foreach (uint netId in netIds)
             {
+                List<uint> iterationPins = new List<uint>();
+                object legacyCropPlantData = null;
+                object legacyCropBoxData = null;
+                object legacyPlantData = null;
+                try
+                {
                 if (netId == 0U)
                 {
                     continue;
@@ -10806,6 +11185,7 @@ namespace HeartopiaMod
                     && this.TryHomelandFarmTryGuardAuraEntityBeforeHeavyAccess(entityObj)
                     && this.TryHomelandFarmAuraExtractFarmDataHandles(
                         entityObj,
+                        iterationPins,
                         out IntPtr cropItemDataHandle,
                         out IntPtr cropBoxItemDataHandle,
                         out IntPtr plantItemDataHandle))
@@ -10953,7 +11333,7 @@ namespace HeartopiaMod
 
                 // Crop entities (CropItemData) are a separate entity from the crop box (CropBoxItemData).
                 // hasWeed lives here, and weed/harvest commands target this entity's own netId.
-                if (this.TryHomelandFarmGetComponentData("CropItemData", netId, out object legacyCropPlantData, out _))
+                if (this.TryHomelandFarmGetComponentData("CropItemData", netId, out legacyCropPlantData, out _))
                 {
                     cropPlantCount++;
                     this.TryHomelandFarmTryReadOwnerId(netId, out uint cropOwnerId);
@@ -10992,7 +11372,7 @@ namespace HeartopiaMod
                     legacyOwnerId = legacyFieldOwnerNetId;
                 }
 
-                if (this.TryHomelandFarmGetComponentData("CropBoxItemData", legacyWaterNetId, out object legacyCropBoxData, out _))
+                if (this.TryHomelandFarmGetComponentData("CropBoxItemData", legacyWaterNetId, out legacyCropBoxData, out _))
                 {
                     cropCount++;
                     this.TryHomelandFarmTryReadCropBoxWaterState(
@@ -11033,7 +11413,7 @@ namespace HeartopiaMod
                     continue;
                 }
 
-                if (this.TryHomelandFarmGetComponentData("PlantItemData", legacyWaterNetId, out object legacyPlantData, out _))
+                if (this.TryHomelandFarmGetComponentData("PlantItemData", legacyWaterNetId, out legacyPlantData, out _))
                 {
                     plantCount++;
                     this.TryHomelandFarmTryReadPlantWaterState(
@@ -11092,6 +11472,14 @@ namespace HeartopiaMod
                 }
 
                 skippedNoFarmData++;
+                }
+                finally
+                {
+                    FreeAuraMonoPins(iterationPins);
+                    this.ReleaseHomelandFarmAuraData(legacyCropPlantData);
+                    this.ReleaseHomelandFarmAuraData(legacyCropBoxData);
+                    this.ReleaseHomelandFarmAuraData(legacyPlantData);
+                }
             }
 
             for (int i = 0; i < diagnosticLines.Count; i++)
@@ -11117,46 +11505,62 @@ namespace HeartopiaMod
                 return false;
             }
 
-            if (this.TryHomelandFarmGetComponentData("CropBoxItemData", netId, out _, out _)
-                || this.TryHomelandFarmGetComponentData("PlantItemData", netId, out _, out _))
+            object boxProbe = null;
+            object plantProbe = null;
+            object cropProbe = null;
+            object candidateBox = null;
+            try
             {
-                return true;
-            }
-
-            if (!this.TryHomelandFarmGetComponentData("CropItemData", netId, out _, out _))
-            {
-                return false;
-            }
-
-            if (scanSet != null)
-            {
-                foreach (uint candidate in scanSet)
+                if (this.TryHomelandFarmGetComponentData("CropBoxItemData", netId, out boxProbe, out _)
+                    || this.TryHomelandFarmGetComponentData("PlantItemData", netId, out plantProbe, out _))
                 {
-                    if (candidate == 0U || candidate == netId)
-                    {
-                        continue;
-                    }
+                    return true;
+                }
 
-                    if (!this.TryHomelandFarmGetComponentData("CropBoxItemData", candidate, out object cropBoxData, out _)
-                        || cropBoxData == null)
-                    {
-                        continue;
-                    }
+                if (!this.TryHomelandFarmGetComponentData("CropItemData", netId, out cropProbe, out _))
+                {
+                    return false;
+                }
 
-                    string[] cropLinkMembers = { "cropNetId", "CropNetId", "childCropNetId", "linkedCropNetId", "LinkedCropNetId" };
-                    for (int i = 0; i < cropLinkMembers.Length; i++)
+                if (scanSet != null)
+                {
+                    foreach (uint candidate in scanSet)
                     {
-                        if (this.TryHomelandFarmReadComponentUInt(cropBoxData, out uint linkedCropNetId, cropLinkMembers[i])
-                            && linkedCropNetId == netId)
+                        if (candidate == 0U || candidate == netId)
                         {
-                            waterNetId = candidate;
-                            return true;
+                            continue;
+                        }
+
+                        this.ReleaseHomelandFarmAuraData(candidateBox);
+                        candidateBox = null;
+                        if (!this.TryHomelandFarmGetComponentData("CropBoxItemData", candidate, out candidateBox, out _)
+                            || candidateBox == null)
+                        {
+                            continue;
+                        }
+
+                        string[] cropLinkMembers = { "cropNetId", "CropNetId", "childCropNetId", "linkedCropNetId", "LinkedCropNetId" };
+                        for (int i = 0; i < cropLinkMembers.Length; i++)
+                        {
+                            if (this.TryHomelandFarmReadComponentUInt(candidateBox, out uint linkedCropNetId, cropLinkMembers[i])
+                                && linkedCropNetId == netId)
+                            {
+                                waterNetId = candidate;
+                                return true;
+                            }
                         }
                     }
                 }
-            }
 
-            return false;
+                return false;
+            }
+            finally
+            {
+                this.ReleaseHomelandFarmAuraData(boxProbe);
+                this.ReleaseHomelandFarmAuraData(plantProbe);
+                this.ReleaseHomelandFarmAuraData(cropProbe);
+                this.ReleaseHomelandFarmAuraData(candidateBox);
+            }
         }
 
         private bool TryHomelandFarmBuildWaterTarget(uint netId, out HomelandFarmTarget target)
@@ -11180,37 +11584,47 @@ namespace HeartopiaMod
             Vector3 position = Vector3.zero;
             this.TryHomelandFarmResolveFarmEntityPosition(netId, out position);
 
-            if (this.TryHomelandFarmGetComponentData("CropBoxItemData", netId, out object cropBoxData, out _))
+            object cropBoxData = null;
+            object plantData = null;
+            try
             {
-                target = new HomelandFarmTarget
+                if (this.TryHomelandFarmGetComponentData("CropBoxItemData", netId, out cropBoxData, out _))
                 {
-                    NetId = netId,
-                    OwnerId = ownerId,
-                    IsCropBox = true,
-                    NeedsWater = this.TryHomelandFarmTryReadCropBoxNeedsWater(cropBoxData, ownerId, out bool needsWater)
-                        ? needsWater
-                        : true,
-                    Position = position
-                };
-                return true;
-            }
+                    target = new HomelandFarmTarget
+                    {
+                        NetId = netId,
+                        OwnerId = ownerId,
+                        IsCropBox = true,
+                        NeedsWater = this.TryHomelandFarmTryReadCropBoxNeedsWater(cropBoxData, ownerId, out bool needsWater)
+                            ? needsWater
+                            : true,
+                        Position = position
+                    };
+                    return true;
+                }
 
-            if (this.TryHomelandFarmGetComponentData("PlantItemData", netId, out object plantData, out _))
+                if (this.TryHomelandFarmGetComponentData("PlantItemData", netId, out plantData, out _))
+                {
+                    target = new HomelandFarmTarget
+                    {
+                        NetId = netId,
+                        OwnerId = ownerId,
+                        IsCropBox = false,
+                        NeedsWater = this.TryHomelandFarmTryReadPlantNeedsWater(plantData, ownerId, out bool needsWater)
+                            ? needsWater
+                            : true,
+                        Position = position
+                    };
+                    return true;
+                }
+
+                return false;
+            }
+            finally
             {
-                target = new HomelandFarmTarget
-                {
-                    NetId = netId,
-                    OwnerId = ownerId,
-                    IsCropBox = false,
-                    NeedsWater = this.TryHomelandFarmTryReadPlantNeedsWater(plantData, ownerId, out bool needsWater)
-                        ? needsWater
-                        : true,
-                    Position = position
-                };
-                return true;
+                this.ReleaseHomelandFarmAuraData(cropBoxData);
+                this.ReleaseHomelandFarmAuraData(plantData);
             }
-
-            return false;
         }
 
         private bool TryHomelandFarmTryReadOwnerId(uint netId, out uint ownerId)
@@ -11240,7 +11654,10 @@ namespace HeartopiaMod
                 return true;
             }
 
-            if (!this.TryHomelandFarmGetComponentData("LevelEntityComponentData", netId, out object levelEntityData, out _))
+            object levelEntityData = null;
+            try
+            {
+            if (!this.TryHomelandFarmGetComponentData("LevelEntityComponentData", netId, out levelEntityData, out _))
             {
                 return false;
             }
@@ -11281,6 +11698,11 @@ namespace HeartopiaMod
             }
 
             return this.TryGetUIntMember(levelEntityData, "OwnerNetId", out ownerId) && ownerId != 0U;
+            }
+            finally
+            {
+                this.ReleaseHomelandFarmAuraData(levelEntityData);
+            }
         }
 
         private uint TryHomelandFarmResolveWaterBatchOwner(uint ownerId, HomelandFarmWaterMode mode, uint playerNetId)
@@ -12310,31 +12732,40 @@ namespace HeartopiaMod
             }
 
             object cropData = null;
-            if (!this.TryHomelandFarmGetComponentData("CropItemData", cropNetId, out cropData, out _)
-                || cropData == null)
+            try
             {
-                // Crop-box crops on this IL2CPP build are PlantItemData entities, not CropItemData.
-                if (!this.TryHomelandFarmGetComponentData("PlantItemData", cropNetId, out cropData, out _)
+                if (!this.TryHomelandFarmGetComponentData("CropItemData", cropNetId, out cropData, out _)
                     || cropData == null)
                 {
-                    return false;
+                    this.ReleaseHomelandFarmAuraData(cropData);
+                    cropData = null;
+                    // Crop-box crops on this IL2CPP build are PlantItemData entities, not CropItemData.
+                    if (!this.TryHomelandFarmGetComponentData("PlantItemData", cropNetId, out cropData, out _)
+                        || cropData == null)
+                    {
+                        return false;
+                    }
                 }
+
+                this.TryHomelandFarmReadComponentInt(cropData, out stage, "stage", "Stage");
+                this.TryHomelandFarmReadComponentBool(cropData, out hasWeed, "hasWeed", "_hasWeed", "HasWeed");
+
+                bool haveSow = this.TryHomelandFarmReadComponentLong(cropData, out long sowTime, "sowTime", "SowTime");
+                bool haveRipe = this.TryHomelandFarmReadComponentLong(cropData, out long ripeGrowTime, "ripeGrowTime", "RipeGrowTime");
+                bool haveGrow = this.TryHomelandFarmReadComponentLong(cropData, out long growTime, "growTime", "GrowTime");
+                if (haveSow && haveRipe && haveGrow && ripeGrowTime > 0L
+                    && this.TryHomelandFarmGetGameUnixTime(out long nowUnix) && nowUnix > 0L)
+                {
+                    long matureUnix = sowTime + ripeGrowTime - growTime;
+                    remainingSeconds = matureUnix - nowUnix;
+                }
+
+                return true;
             }
-
-            this.TryHomelandFarmReadComponentInt(cropData, out stage, "stage", "Stage");
-            this.TryHomelandFarmReadComponentBool(cropData, out hasWeed, "hasWeed", "_hasWeed", "HasWeed");
-
-            bool haveSow = this.TryHomelandFarmReadComponentLong(cropData, out long sowTime, "sowTime", "SowTime");
-            bool haveRipe = this.TryHomelandFarmReadComponentLong(cropData, out long ripeGrowTime, "ripeGrowTime", "RipeGrowTime");
-            bool haveGrow = this.TryHomelandFarmReadComponentLong(cropData, out long growTime, "growTime", "GrowTime");
-            if (haveSow && haveRipe && haveGrow && ripeGrowTime > 0L
-                && this.TryHomelandFarmGetGameUnixTime(out long nowUnix) && nowUnix > 0L)
+            finally
             {
-                long matureUnix = sowTime + ripeGrowTime - growTime;
-                remainingSeconds = matureUnix - nowUnix;
+                this.ReleaseHomelandFarmAuraData(cropData);
             }
-
-            return true;
         }
 
         // Client-side crop/plant entities that must not keep auto farm busy (harvest already sent,
@@ -12358,14 +12789,27 @@ namespace HeartopiaMod
             }
 
             object cropData = null;
-            if (this.TryHomelandFarmGetComponentData("CropItemData", netId, out cropData, out _)
-                || (this.TryHomelandFarmGetComponentData("PlantItemData", netId, out cropData, out _)
-                    && cropData != null))
+            try
             {
-                return this.TryHomelandFarmReadComponentBool(cropData, out bool isPick, "isPick", "_isPick", "IsPick") && isPick;
-            }
+                if (this.TryHomelandFarmGetComponentData("CropItemData", netId, out cropData, out _))
+                {
+                    return this.TryHomelandFarmReadComponentBool(cropData, out bool isPick, "isPick", "_isPick", "IsPick") && isPick;
+                }
 
-            return false;
+                this.ReleaseHomelandFarmAuraData(cropData);
+                cropData = null;
+                if (this.TryHomelandFarmGetComponentData("PlantItemData", netId, out cropData, out _)
+                    && cropData != null)
+                {
+                    return this.TryHomelandFarmReadComponentBool(cropData, out bool plantIsPick, "isPick", "_isPick", "IsPick") && plantIsPick;
+                }
+
+                return false;
+            }
+            finally
+            {
+                this.ReleaseHomelandFarmAuraData(cropData);
+            }
         }
 
         private HashSet<uint> HomelandFarmGetCapturedCropBoxNetIds()
@@ -12451,8 +12895,19 @@ namespace HeartopiaMod
 
             foreach (uint netId in scanNetIds)
             {
-                if (netId != 0U
-                    && this.TryHomelandFarmGetComponentData("CropItemData", netId, out _, out _))
+                object cropProbe = null;
+                bool isCrop;
+                try
+                {
+                    isCrop = netId != 0U
+                        && this.TryHomelandFarmGetComponentData("CropItemData", netId, out cropProbe, out _);
+                }
+                finally
+                {
+                    this.ReleaseHomelandFarmAuraData(cropProbe);
+                }
+
+                if (isCrop)
                 {
                     return true;
                 }
@@ -12465,21 +12920,31 @@ namespace HeartopiaMod
         // (live growing crops on this build also register CropItemData — see cropPlants in diagnostics).
         private bool TryHomelandFarmIsOrphanPlantOnlyWithoutCropData(uint netId, HashSet<uint> scanNetIds)
         {
-            if (netId == 0U
-                || scanNetIds == null
-                || this.TryHomelandFarmScanHasCropItemDataEntities(scanNetIds)
-                || this.TryHomelandFarmGetComponentData("CropItemData", netId, out _, out _))
+            object cropProbe = null;
+            object plantData = null;
+            try
             {
-                return false;
-            }
+                if (netId == 0U
+                    || scanNetIds == null
+                    || this.TryHomelandFarmScanHasCropItemDataEntities(scanNetIds)
+                    || this.TryHomelandFarmGetComponentData("CropItemData", netId, out cropProbe, out _))
+                {
+                    return false;
+                }
 
-            if (!this.TryHomelandFarmGetComponentData("PlantItemData", netId, out object plantData, out _)
-                || plantData == null)
+                if (!this.TryHomelandFarmGetComponentData("PlantItemData", netId, out plantData, out _)
+                    || plantData == null)
+                {
+                    return false;
+                }
+
+                return this.TryHomelandFarmReadComponentInt(plantData, out int stage, "stage", "Stage") && stage < 4;
+            }
+            finally
             {
-                return false;
+                this.ReleaseHomelandFarmAuraData(cropProbe);
+                this.ReleaseHomelandFarmAuraData(plantData);
             }
-
-            return this.TryHomelandFarmReadComponentInt(plantData, out int stage, "stage", "Stage") && stage < 4;
         }
 
         private void HomelandFarmPruneAutoPendingSowBoxes(HashSet<uint> occupiedBoxes)
@@ -12652,16 +13117,28 @@ namespace HeartopiaMod
                     continue;
                 }
 
-                bool netIdIsCropData = this.TryHomelandFarmGetComponentData(
-                    "CropItemData",
-                    netId,
-                    out _,
-                    out _);
-                bool existingIsCropData = this.TryHomelandFarmGetComponentData(
-                    "CropItemData",
-                    existingNetId,
-                    out _,
-                    out _);
+                object netIdCropProbe = null;
+                object existingCropProbe = null;
+                bool netIdIsCropData;
+                bool existingIsCropData;
+                try
+                {
+                    netIdIsCropData = this.TryHomelandFarmGetComponentData(
+                        "CropItemData",
+                        netId,
+                        out netIdCropProbe,
+                        out _);
+                    existingIsCropData = this.TryHomelandFarmGetComponentData(
+                        "CropItemData",
+                        existingNetId,
+                        out existingCropProbe,
+                        out _);
+                }
+                finally
+                {
+                    this.ReleaseHomelandFarmAuraData(netIdCropProbe);
+                    this.ReleaseHomelandFarmAuraData(existingCropProbe);
+                }
                 if (netIdIsCropData && !existingIsCropData)
                 {
                     bestNetIdByBox[boxNetId] = netId;
@@ -12753,8 +13230,11 @@ namespace HeartopiaMod
 
             // Raw timing dump for the first cached crop — diagnoses maturity/unit mismatches
             // (mature = sowTime + ripeGrowTime - growTime, all in game-unix seconds per FarmUtil).
+            object sampleCrop = null;
+            try
+            {
             if (this.homelandFarmAutoCropNetIds.Count > 0
-                && this.TryHomelandFarmGetComponentData("CropItemData", this.homelandFarmAutoCropNetIds[0], out object sampleCrop, out _)
+                && this.TryHomelandFarmGetComponentData("CropItemData", this.homelandFarmAutoCropNetIds[0], out sampleCrop, out _)
                 && sampleCrop != null)
             {
                 this.TryHomelandFarmReadComponentInt(sampleCrop, out int sStage, "stage", "Stage");
@@ -12773,6 +13253,11 @@ namespace HeartopiaMod
                     + " mature=" + (sSow + sRipe - sGrow)
                     + " remaining=" + (sSow + sRipe - sGrow - sNow) + "s"
                     + " (elapsedSinceSow=" + (sNow - sSow) + "s)");
+            }
+            }
+            finally
+            {
+                this.ReleaseHomelandFarmAuraData(sampleCrop);
             }
         }
 
@@ -14703,7 +15188,10 @@ namespace HeartopiaMod
                 return false;
             }
 
-            if (!this.TryHomelandFarmGetComponentData("PlantItemData", plantNetId, out object plantData, out _)
+            object plantData = null;
+            try
+            {
+            if (!this.TryHomelandFarmGetComponentData("PlantItemData", plantNetId, out plantData, out _)
                 || plantData == null)
             {
                 return false;
@@ -14724,6 +15212,11 @@ namespace HeartopiaMod
             }
 
             return false;
+            }
+            finally
+            {
+                this.ReleaseHomelandFarmAuraData(plantData);
+            }
         }
 
         private bool TryHomelandFarmCanPutSeedInBag(uint plantNetId, out string status)
@@ -16916,8 +17409,18 @@ namespace HeartopiaMod
                     && (isPlant || isCrop);
             }
 
-            return this.TryHomelandFarmGetComponentData("CropItemData", netId, out _, out _)
-                || this.TryHomelandFarmGetComponentData("PlantItemData", netId, out _, out _);
+            object cropProbe = null;
+            object plantProbe = null;
+            try
+            {
+                return this.TryHomelandFarmGetComponentData("CropItemData", netId, out cropProbe, out _)
+                    || this.TryHomelandFarmGetComponentData("PlantItemData", netId, out plantProbe, out _);
+            }
+            finally
+            {
+                this.ReleaseHomelandFarmAuraData(cropProbe);
+                this.ReleaseHomelandFarmAuraData(plantProbe);
+            }
         }
 
         // One crop's claim on a box during injective occupancy assignment.
@@ -17196,14 +17699,18 @@ namespace HeartopiaMod
                 return false;
             }
 
+            object cropProbe = null;
+            object cropBoxData = null;
+            try
+            {
             if (!this.HomelandFarmPrefersAuraComponentData()
-                && this.TryHomelandFarmGetComponentData("CropItemData", boxNetId, out _, out _))
+                && this.TryHomelandFarmGetComponentData("CropItemData", boxNetId, out cropProbe, out _))
             {
                 linkedCropNetId = boxNetId;
                 return true;
             }
 
-            if (!this.TryHomelandFarmGetComponentData("CropBoxItemData", boxNetId, out object cropBoxData, out _)
+            if (!this.TryHomelandFarmGetComponentData("CropBoxItemData", boxNetId, out cropBoxData, out _)
                 || cropBoxData == null)
             {
                 return false;
@@ -17220,6 +17727,12 @@ namespace HeartopiaMod
             }
 
             return this.TryHomelandFarmReadComponentInt(cropBoxData, out int cropCount, "cropCount", "CropCount") && cropCount > 0;
+            }
+            finally
+            {
+                this.ReleaseHomelandFarmAuraData(cropProbe);
+                this.ReleaseHomelandFarmAuraData(cropBoxData);
+            }
         }
 
         private bool TryHomelandFarmIsEmptyCropPlanter(
@@ -17257,10 +17770,23 @@ namespace HeartopiaMod
             // match per component — ~20ms per box — and it only re-confirms "this entity exists and
             // carries a CropBox component". Callers that took the netId straight out of a crop-box
             // classification done in the SAME pass already know that, so they opt out.
-            if (!skipExistenceRead
-                && !this.TryHomelandFarmGetComponentData("CropBoxItemData", netId, out _, out _))
+            if (!skipExistenceRead)
             {
-                return false;
+                object boxProbe = null;
+                bool isCropBox;
+                try
+                {
+                    isCropBox = this.TryHomelandFarmGetComponentData("CropBoxItemData", netId, out boxProbe, out _);
+                }
+                finally
+                {
+                    this.ReleaseHomelandFarmAuraData(boxProbe);
+                }
+
+                if (!isCropBox)
+                {
+                    return false;
+                }
             }
 
             uint effectiveOwnerNetId = playerNetId;
@@ -17968,7 +18494,10 @@ namespace HeartopiaMod
             // Fertilize must apply to CROPS only. A crop has CropItemData; flowers / trees have
             // PlantItemData. Require CropItemData and reject anything else (a PlantItemData-only
             // entity is a flower/tree and must never be fertilized here).
-            if (!this.TryHomelandFarmGetComponentData("CropItemData", cropNetId, out object cropData, out _)
+            object cropData = null;
+            try
+            {
+            if (!this.TryHomelandFarmGetComponentData("CropItemData", cropNetId, out cropData, out _)
                 || cropData == null)
             {
                 reason = "Not a crop (no CropItemData).";
@@ -18021,6 +18550,11 @@ namespace HeartopiaMod
             }
 
             return valid;
+            }
+            finally
+            {
+                this.ReleaseHomelandFarmAuraData(cropData);
+            }
         }
 
         // maxCount caps how many slots get sown this run (default = no cap, use every seed held).

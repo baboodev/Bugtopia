@@ -468,7 +468,10 @@ namespace HeartopiaMod
                 }
 
                 List<IntPtr> items = new List<IntPtr>();
-                if (!this.TryEnumerateAuraMonoCollectionItems(tableStoreInfosObj, items) || items.Count == 0)
+                List<uint> itemPins = new List<uint>();
+                try
+                {
+                if (!this.TryEnumerateAuraMonoCollectionItems(tableStoreInfosObj, items, itemPins) || items.Count == 0)
                 {
                     this.LogForceOpenShop("Aura store resolve failed: TableStoreInfos enumeration empty.");
                     return false;
@@ -500,6 +503,11 @@ namespace HeartopiaMod
                 }
 
                 return storeId > 0;
+                }
+                finally
+                {
+                    FreeAuraMonoPins(itemPins);
+                }
             }
             catch (Exception ex)
             {
@@ -544,7 +552,10 @@ namespace HeartopiaMod
                 }
 
                 List<IntPtr> items = new List<IntPtr>();
-                if (!this.TryEnumerateAuraMonoCollectionItems(tableStoreInfosObj, items) || items.Count == 0)
+                List<uint> itemPins = new List<uint>();
+                try
+                {
+                if (!this.TryEnumerateAuraMonoCollectionItems(tableStoreInfosObj, items, itemPins) || items.Count == 0)
                 {
                     return false;
                 }
@@ -560,6 +571,11 @@ namespace HeartopiaMod
                 }
 
                 return storeIds.Count > 0;
+                }
+                finally
+                {
+                    FreeAuraMonoPins(itemPins);
+                }
             }
             catch (Exception ex)
             {

@@ -360,92 +360,178 @@ namespace HeartopiaMod
                     return false;
                 }
 
-                IntPtr interactObj = this.GetAuraMonoInteractSystemInstance();
-                if (interactObj == IntPtr.Zero || this.auraMonoInteractGetPlayerMethodPtr == IntPtr.Zero)
+                // Pin the handhold walk before field reads; fail closed if a pin cannot be taken.
+                if (!AuraMonoPinningAvailable)
                 {
-                    status = "Mono InteractSystem instance unavailable";
+                    status = "AuraMono pinning unavailable";
                     return false;
                 }
 
-                IntPtr exc = IntPtr.Zero;
-                IntPtr playerObj = auraMonoRuntimeInvoke(this.auraMonoInteractGetPlayerMethodPtr, interactObj, IntPtr.Zero, ref exc);
-                if (exc != IntPtr.Zero || playerObj == IntPtr.Zero)
-                {
-                    status = "Mono player unavailable";
-                    return false;
-                }
-
-                if (!this.TryInvokeAuraMonoZeroArg(playerObj, out IntPtr equipObj, "get_equipComponent", "GetEquipComponent") || equipObj == IntPtr.Zero)
-                {
-                    status = "Mono equipComponent unavailable";
-                    return false;
-                }
-
-                if (!this.TryInvokeAuraMonoZeroArg(equipObj, out IntPtr handholdObj, "get_handhold", "GetHandhold") || handholdObj == IntPtr.Zero)
-                {
-                    status = "Mono handhold unavailable";
-                    return false;
-                }
-
-                if (!this.TryReadAuraMonoObjectField(handholdObj, out IntPtr managerObj, "_insectManager", "insectManager") || managerObj == IntPtr.Zero)
-                {
-                    status = "Active sweep-net manager unavailable";
-                    return false;
-                }
-
-                IntPtr insectsObj = IntPtr.Zero;
-                if (!this.TryReadAuraMonoObjectField(managerObj, out insectsObj, "insects", "_insects")
-                    && !this.TryInvokeAuraMonoZeroArg(managerObj, out insectsObj, "get_insects", "GetInsects"))
-                {
-                    status = "Aura mono manager insects unavailable";
-                    return false;
-                }
-
-                if (insectsObj == IntPtr.Zero)
-                {
-                    status = "Aura mono manager insects unavailable";
-                    return false;
-                }
-
-                List<IntPtr> insectItems = new List<IntPtr>();
-                if (!this.TryEnumerateAuraMonoCollectionItems(insectsObj, insectItems) || insectItems.Count == 0)
-                {
-                    status = "Aura mono manager insects empty";
-                    return false;
-                }
-
-                HashSet<uint> seen = new HashSet<uint>();
+                uint interactPin = 0;
+                uint playerPin = 0;
+                uint equipPin = 0;
+                uint handholdPin = 0;
+                uint managerPin = 0;
+                uint insectsPin = 0;
+                List<uint> insectPins = new List<uint>();
+                List<uint> entityPins = new List<uint>();
                 int inspected = 0;
-                foreach (IntPtr itemObj in insectItems)
+                try
                 {
-                    if (itemObj == IntPtr.Zero)
+                    IntPtr interactObj = this.GetAuraMonoInteractSystemInstance();
+                    if (interactObj == IntPtr.Zero || this.auraMonoInteractGetPlayerMethodPtr == IntPtr.Zero)
                     {
-                        continue;
+                        status = "Mono InteractSystem instance unavailable";
+                        return false;
                     }
 
-                    inspected++;
-                    if (!this.TryResolveAuraMonoInsectEntityObject(itemObj, out IntPtr entityObj, 0) || entityObj == IntPtr.Zero)
+                    interactPin = AuraMonoPinNew(interactObj);
+                    if (interactPin == 0)
                     {
-                        continue;
+                        status = "AuraMono interact pin failed";
+                        return false;
                     }
 
-                    if (!this.TryGetAuraMonoEntityNetId(entityObj, out uint netId) || netId == 0U || !seen.Add(netId))
+                    IntPtr exc = IntPtr.Zero;
+                    IntPtr playerObj = auraMonoRuntimeInvoke(this.auraMonoInteractGetPlayerMethodPtr, interactObj, IntPtr.Zero, ref exc);
+                    if (exc != IntPtr.Zero || playerObj == IntPtr.Zero)
                     {
-                        continue;
+                        status = "Mono player unavailable";
+                        return false;
                     }
 
-                    Vector3 position;
-                    if (!this.TryGetAuraMonoEntityPosition(entityObj, out position) || position == Vector3.zero)
+                    playerPin = AuraMonoPinNew(playerObj);
+                    if (playerPin == 0)
                     {
-                        if (!this.TryGetEntityPositionByNetIdMono(netId, out position) && !this.TryGetEntityPositionByNetId(netId, out position))
+                        status = "AuraMono player pin failed";
+                        return false;
+                    }
+
+                    if (!this.TryInvokeAuraMonoZeroArg(playerObj, out IntPtr equipObj, "get_equipComponent", "GetEquipComponent") || equipObj == IntPtr.Zero)
+                    {
+                        status = "Mono equipComponent unavailable";
+                        return false;
+                    }
+
+                    equipPin = AuraMonoPinNew(equipObj);
+                    if (equipPin == 0)
+                    {
+                        status = "AuraMono equip pin failed";
+                        return false;
+                    }
+
+                    if (!this.TryInvokeAuraMonoZeroArg(equipObj, out IntPtr handholdObj, "get_handhold", "GetHandhold") || handholdObj == IntPtr.Zero)
+                    {
+                        status = "Mono handhold unavailable";
+                        return false;
+                    }
+
+                    handholdPin = AuraMonoPinNew(handholdObj);
+                    if (handholdPin == 0)
+                    {
+                        status = "AuraMono handhold pin failed";
+                        return false;
+                    }
+
+                    if (!this.TryReadAuraMonoObjectField(handholdObj, out IntPtr managerObj, "_insectManager", "insectManager") || managerObj == IntPtr.Zero)
+                    {
+                        status = "Active sweep-net manager unavailable";
+                        return false;
+                    }
+
+                    managerPin = AuraMonoPinNew(managerObj);
+                    if (managerPin == 0)
+                    {
+                        status = "AuraMono manager pin failed";
+                        return false;
+                    }
+
+                    IntPtr insectsObj = IntPtr.Zero;
+                    if (!this.TryReadAuraMonoObjectField(managerObj, out insectsObj, "insects", "_insects")
+                        && !this.TryInvokeAuraMonoZeroArg(managerObj, out insectsObj, "get_insects", "GetInsects"))
+                    {
+                        status = "Aura mono manager insects unavailable";
+                        return false;
+                    }
+
+                    if (insectsObj == IntPtr.Zero)
+                    {
+                        status = "Aura mono manager insects unavailable";
+                        return false;
+                    }
+
+                    insectsPin = AuraMonoPinNew(insectsObj);
+                    if (insectsPin == 0)
+                    {
+                        status = "AuraMono insects pin failed";
+                        return false;
+                    }
+
+                    List<IntPtr> insectItems = new List<IntPtr>();
+                    if (!this.TryEnumerateAuraMonoCollectionItems(insectsObj, insectItems, insectPins) || insectItems.Count == 0)
+                    {
+                        status = "Aura mono manager insects empty";
+                        return false;
+                    }
+
+                    HashSet<uint> seen = new HashSet<uint>();
+                    for (int i = 0; i < insectItems.Count; i++)
+                    {
+                        IntPtr itemObj = insectItems[i];
+                        if (itemObj == IntPtr.Zero)
                         {
                             continue;
                         }
-                    }
 
-                    ids.Add(netId);
-                    positions.Add(position);
-                    this.InsectFarmNetLog($"Loaded insect target netId={netId} via aura-mono pos={position}");
+                        if (i >= insectPins.Count || insectPins[i] == 0)
+                        {
+                            status = "AuraMono insect pin failed";
+                            return false;
+                        }
+
+                        inspected++;
+                        if (!this.TryResolveAuraMonoInsectEntityObject(itemObj, out IntPtr entityObj, 0) || entityObj == IntPtr.Zero)
+                        {
+                            continue;
+                        }
+
+                        uint entityPin = AuraMonoPinNew(entityObj);
+                        entityPins.Add(entityPin);
+                        if (entityPin == 0)
+                        {
+                            status = "AuraMono insect entity pin failed";
+                            return false;
+                        }
+
+                        if (!this.TryGetAuraMonoEntityNetId(entityObj, out uint netId) || netId == 0U || !seen.Add(netId))
+                        {
+                            continue;
+                        }
+
+                        Vector3 position;
+                        if (!this.TryGetAuraMonoEntityPosition(entityObj, out position) || position == Vector3.zero)
+                        {
+                            if (!this.TryGetEntityPositionByNetIdMono(netId, out position) && !this.TryGetEntityPositionByNetId(netId, out position))
+                            {
+                                continue;
+                            }
+                        }
+
+                        ids.Add(netId);
+                        positions.Add(position);
+                        this.InsectFarmNetLog($"Loaded insect target netId={netId} via aura-mono pos={position}");
+                    }
+                }
+                finally
+                {
+                    FreeAuraMonoPins(entityPins);
+                    FreeAuraMonoPins(insectPins);
+                    AuraMonoPinFree(insectsPin);
+                    AuraMonoPinFree(managerPin);
+                    AuraMonoPinFree(handholdPin);
+                    AuraMonoPinFree(equipPin);
+                    AuraMonoPinFree(playerPin);
+                    AuraMonoPinFree(interactPin);
                 }
 
                 status = ids.Count > 0
@@ -474,46 +560,100 @@ namespace HeartopiaMod
                 this.ResolveAuraFarmRuntimeMethods();
                 if (this.EnsureAuraMonoApiReady() && this.AttachAuraMonoThread())
                 {
-                    IntPtr interactObj = this.GetAuraMonoInteractSystemInstance();
-                    if (interactObj != IntPtr.Zero && this.auraMonoInteractGetPlayerMethodPtr != IntPtr.Zero && auraMonoRuntimeInvoke != null)
+                    // Pin the handhold walk before field reads; fail closed if a pin cannot be taken.
+                    if (!AuraMonoPinningAvailable)
                     {
-                        IntPtr exc = IntPtr.Zero;
-                        IntPtr playerObj = auraMonoRuntimeInvoke(this.auraMonoInteractGetPlayerMethodPtr, interactObj, IntPtr.Zero, ref exc);
-                        if (exc == IntPtr.Zero && playerObj != IntPtr.Zero)
+                        netEquipped = false;
+                        status = "AuraMono pinning unavailable";
+                        return false;
+                    }
+
+                    uint interactPin = 0;
+                    uint playerPin = 0;
+                    uint equipPin = 0;
+                    uint handholdPin = 0;
+                    try
+                    {
+                        IntPtr interactObj = this.GetAuraMonoInteractSystemInstance();
+                        if (interactObj != IntPtr.Zero && this.auraMonoInteractGetPlayerMethodPtr != IntPtr.Zero && auraMonoRuntimeInvoke != null)
                         {
-                            if (this.TryInvokeAuraMonoZeroArg(playerObj, out IntPtr equipObj, "get_equipComponent", "GetEquipComponent") && equipObj != IntPtr.Zero)
+                            interactPin = AuraMonoPinNew(interactObj);
+                            if (interactPin == 0)
                             {
-                                if (this.TryInvokeAuraMonoZeroArg(equipObj, out IntPtr handholdObj, "get_handhold", "GetHandhold") && handholdObj != IntPtr.Zero)
+                                netEquipped = false;
+                                status = "AuraMono interact pin failed";
+                                return false;
+                            }
+
+                            IntPtr exc = IntPtr.Zero;
+                            IntPtr playerObj = auraMonoRuntimeInvoke(this.auraMonoInteractGetPlayerMethodPtr, interactObj, IntPtr.Zero, ref exc);
+                            if (exc == IntPtr.Zero && playerObj != IntPtr.Zero)
+                            {
+                                playerPin = AuraMonoPinNew(playerObj);
+                                if (playerPin == 0)
                                 {
-                                    if (this.TryReadAuraMonoObjectField(handholdObj, out IntPtr managerObj, "_insectManager", "insectManager") && managerObj != IntPtr.Zero)
+                                    netEquipped = false;
+                                    status = "AuraMono player pin failed";
+                                    return false;
+                                }
+
+                                if (this.TryInvokeAuraMonoZeroArg(playerObj, out IntPtr equipObj, "get_equipComponent", "GetEquipComponent") && equipObj != IntPtr.Zero)
+                                {
+                                    equipPin = AuraMonoPinNew(equipObj);
+                                    if (equipPin == 0)
                                     {
-                                        netEquipped = true;
-                                        status = "Net Equipped";
+                                        netEquipped = false;
+                                        status = "AuraMono equip pin failed";
+                                        return false;
+                                    }
+
+                                    if (this.TryInvokeAuraMonoZeroArg(equipObj, out IntPtr handholdObj, "get_handhold", "GetHandhold") && handholdObj != IntPtr.Zero)
+                                    {
+                                        handholdPin = AuraMonoPinNew(handholdObj);
+                                        if (handholdPin == 0)
+                                        {
+                                            netEquipped = false;
+                                            status = "AuraMono handhold pin failed";
+                                            return false;
+                                        }
+
+                                        if (this.TryReadAuraMonoObjectField(handholdObj, out IntPtr managerObj, "_insectManager", "insectManager") && managerObj != IntPtr.Zero)
+                                        {
+                                            netEquipped = true;
+                                            status = "Net Equipped";
+                                            return true;
+                                        }
+
+                                        auraStatus = "Aura handhold ready but sweep-net manager unavailable";
+                                        status = "Holding Other Tool";
                                         return true;
                                     }
 
-                                    auraStatus = "Aura handhold ready but sweep-net manager unavailable";
-                                    status = "Holding Other Tool";
+                                    auraStatus = "Aura equipComponent ready but handhold unavailable";
+                                    status = "No Tool Equipped";
                                     return true;
                                 }
 
-                                auraStatus = "Aura equipComponent ready but handhold unavailable";
+                                auraStatus = "Aura player ready but equipComponent unavailable";
                                 status = "No Tool Equipped";
                                 return true;
                             }
 
-                            auraStatus = "Aura player ready but equipComponent unavailable";
-                            status = "No Tool Equipped";
-                            return true;
+                            auraStatus = exc != IntPtr.Zero ? "Aura player invoke raised exception" : "Aura player unavailable";
                         }
-
-                        auraStatus = exc != IntPtr.Zero ? "Aura player invoke raised exception" : "Aura player unavailable";
+                        else
+                        {
+                            auraStatus = interactObj == IntPtr.Zero
+                                ? "Aura InteractSystem unavailable"
+                                : (this.auraMonoInteractGetPlayerMethodPtr == IntPtr.Zero ? "Aura get_player unavailable" : "Aura runtime invoke unavailable");
+                        }
                     }
-                    else
+                    finally
                     {
-                        auraStatus = interactObj == IntPtr.Zero
-                            ? "Aura InteractSystem unavailable"
-                            : (this.auraMonoInteractGetPlayerMethodPtr == IntPtr.Zero ? "Aura get_player unavailable" : "Aura runtime invoke unavailable");
+                        AuraMonoPinFree(handholdPin);
+                        AuraMonoPinFree(equipPin);
+                        AuraMonoPinFree(playerPin);
+                        AuraMonoPinFree(interactPin);
                     }
                 }
                 else
@@ -763,116 +903,204 @@ namespace HeartopiaMod
                     return false;
                 }
 
-                IntPtr interactObj = this.GetAuraMonoInteractSystemInstance();
-                if (interactObj == IntPtr.Zero)
+                // Pin the handhold walk before field reads; fail closed if a pin cannot be taken.
+                if (!AuraMonoPinningAvailable)
                 {
-                    status = "Mono InteractSystem instance unavailable";
+                    status = "AuraMono pinning unavailable";
                     return false;
                 }
 
-                if (this.auraMonoInteractGetPlayerMethodPtr == IntPtr.Zero || auraMonoRuntimeInvoke == null)
+                uint interactPin = 0;
+                uint playerPin = 0;
+                uint playerEntityPin = 0;
+                uint equipPin = 0;
+                uint handholdPin = 0;
+                uint managerPin = 0;
+                uint bugDictPin = 0;
+                uint listPin = 0;
+                List<uint> itemPins = null;
+                try
                 {
-                    status = "Mono get_player unavailable";
-                    return false;
-                }
+                    IntPtr interactObj = this.GetAuraMonoInteractSystemInstance();
+                    if (interactObj == IntPtr.Zero)
+                    {
+                        status = "Mono InteractSystem instance unavailable";
+                        return false;
+                    }
 
-                IntPtr exc = IntPtr.Zero;
-                IntPtr playerObj = auraMonoRuntimeInvoke(this.auraMonoInteractGetPlayerMethodPtr, interactObj, IntPtr.Zero, ref exc);
-                if (exc != IntPtr.Zero || playerObj == IntPtr.Zero)
-                {
-                    status = "Mono player unavailable";
-                    return false;
-                }
+                    interactPin = AuraMonoPinNew(interactObj);
+                    if (interactPin == 0)
+                    {
+                        status = "AuraMono interact pin failed";
+                        return false;
+                    }
 
-                if (!this.TryInvokeAuraMonoZeroArg(playerObj, out IntPtr playerEntityObj, "get_entity", "GetEntity"))
-                {
-                    status = "Player entity unavailable";
-                    return false;
-                }
+                    if (this.auraMonoInteractGetPlayerMethodPtr == IntPtr.Zero || auraMonoRuntimeInvoke == null)
+                    {
+                        status = "Mono get_player unavailable";
+                        return false;
+                    }
 
-                if (!this.TryInvokeAuraMonoZeroArg(playerObj, out IntPtr equipObj, "get_equipComponent", "GetEquipComponent"))
-                {
-                    status = "Mono equipComponent unavailable";
-                    return false;
-                }
+                    IntPtr exc = IntPtr.Zero;
+                    IntPtr playerObj = auraMonoRuntimeInvoke(this.auraMonoInteractGetPlayerMethodPtr, interactObj, IntPtr.Zero, ref exc);
+                    if (exc != IntPtr.Zero || playerObj == IntPtr.Zero)
+                    {
+                        status = "Mono player unavailable";
+                        return false;
+                    }
 
-                if (!this.TryInvokeAuraMonoZeroArg(equipObj, out IntPtr handholdObj, "get_handhold", "GetHandhold"))
-                {
-                    status = "Mono handhold unavailable";
-                    return false;
-                }
+                    playerPin = AuraMonoPinNew(playerObj);
+                    if (playerPin == 0)
+                    {
+                        status = "AuraMono player pin failed";
+                        return false;
+                    }
 
-                if (!this.TryReadAuraMonoObjectField(handholdObj, out IntPtr managerObj, "_insectManager", "insectManager"))
-                {
-                    status = "Active sweep-net manager unavailable";
-                    return false;
-                }
+                    if (!this.TryInvokeAuraMonoZeroArg(playerObj, out IntPtr playerEntityObj, "get_entity", "GetEntity"))
+                    {
+                        status = "Player entity unavailable";
+                        return false;
+                    }
 
-                if (!this.TryReadAuraMonoObjectField(managerObj, out IntPtr bugDictObj, "_bugWithStatusDic", "bugWithStatusDic"))
-                {
-                    status = "manager._bugWithStatusDic missing";
-                    return false;
-                }
+                    playerEntityPin = AuraMonoPinNew(playerEntityObj);
+                    if (playerEntityPin == 0)
+                    {
+                        status = "AuraMono player entity pin failed";
+                        return false;
+                    }
 
-                IntPtr bugDictClass = auraMonoObjectGetClass != null ? auraMonoObjectGetClass(bugDictObj) : IntPtr.Zero;
-                IntPtr clearMethod = this.FindAuraMonoMethodOnHierarchy(bugDictClass, "Clear", 0);
-                if (clearMethod != IntPtr.Zero)
-                {
+                    if (!this.TryInvokeAuraMonoZeroArg(playerObj, out IntPtr equipObj, "get_equipComponent", "GetEquipComponent"))
+                    {
+                        status = "Mono equipComponent unavailable";
+                        return false;
+                    }
+
+                    equipPin = AuraMonoPinNew(equipObj);
+                    if (equipPin == 0)
+                    {
+                        status = "AuraMono equip pin failed";
+                        return false;
+                    }
+
+                    if (!this.TryInvokeAuraMonoZeroArg(equipObj, out IntPtr handholdObj, "get_handhold", "GetHandhold"))
+                    {
+                        status = "Mono handhold unavailable";
+                        return false;
+                    }
+
+                    handholdPin = AuraMonoPinNew(handholdObj);
+                    if (handholdPin == 0)
+                    {
+                        status = "AuraMono handhold pin failed";
+                        return false;
+                    }
+
+                    if (!this.TryReadAuraMonoObjectField(handholdObj, out IntPtr managerObj, "_insectManager", "insectManager"))
+                    {
+                        status = "Active sweep-net manager unavailable";
+                        return false;
+                    }
+
+                    managerPin = AuraMonoPinNew(managerObj);
+                    if (managerPin == 0)
+                    {
+                        status = "AuraMono manager pin failed";
+                        return false;
+                    }
+
+                    if (!this.TryReadAuraMonoObjectField(managerObj, out IntPtr bugDictObj, "_bugWithStatusDic", "bugWithStatusDic"))
+                    {
+                        status = "manager._bugWithStatusDic missing";
+                        return false;
+                    }
+
+                    bugDictPin = AuraMonoPinNew(bugDictObj);
+                    if (bugDictPin == 0)
+                    {
+                        status = "AuraMono bug dict pin failed";
+                        return false;
+                    }
+
+                    IntPtr bugDictClass = auraMonoObjectGetClass != null ? auraMonoObjectGetClass(bugDictObj) : IntPtr.Zero;
+                    IntPtr clearMethod = this.FindAuraMonoMethodOnHierarchy(bugDictClass, "Clear", 0);
+                    if (clearMethod != IntPtr.Zero)
+                    {
+                        exc = IntPtr.Zero;
+                        auraMonoRuntimeInvoke(clearMethod, bugDictObj, IntPtr.Zero, ref exc);
+                    }
+
+                    IntPtr managerClass = auraMonoObjectGetClass != null ? auraMonoObjectGetClass(managerObj) : IntPtr.Zero;
+                    IntPtr findMethod = this.FindAuraMonoMethodOnHierarchy(managerClass, "FindInRangeBugs", 2);
+                    IntPtr getMethod = this.FindAuraMonoMethodOnHierarchy(managerClass, "GetCatchingInsects", 0);
+                    if (getMethod == IntPtr.Zero)
+                    {
+                        getMethod = this.FindAuraMonoMethodOnHierarchy(managerClass, "GetCatchingInsect", 0);
+                    }
+                    if (findMethod == IntPtr.Zero || getMethod == IntPtr.Zero)
+                    {
+                        status = "Mono manager methods missing";
+                        return false;
+                    }
+
+                    unsafe
+                    {
+                        IntPtr* args = stackalloc IntPtr[2];
+                        args[0] = playerEntityObj;
+                        args[1] = bugDictObj;
+                        exc = IntPtr.Zero;
+                        auraMonoRuntimeInvoke(findMethod, managerObj, (IntPtr)args, ref exc);
+                    }
+                    if (exc != IntPtr.Zero)
+                    {
+                        status = "Mono FindInRangeBugs failed";
+                        return false;
+                    }
+
+                    int markedCount = this.TryMarkManagerFindEntitiesSelectedAuraMono(managerObj, bugDictObj);
+                    this.InsectFarmNetLog($"Aura mono FindInRangeBugs invoked. Marked={markedCount}");
+                    if (markedCount <= 0)
+                    {
+                        status = "No insects nearby";
+                        return false;
+                    }
+
                     exc = IntPtr.Zero;
-                    auraMonoRuntimeInvoke(clearMethod, bugDictObj, IntPtr.Zero, ref exc);
-                }
+                    IntPtr listObj = auraMonoRuntimeInvoke(getMethod, managerObj, IntPtr.Zero, ref exc);
+                    if (exc != IntPtr.Zero || listObj == IntPtr.Zero)
+                    {
+                        status = "No insects nearby";
+                        return false;
+                    }
 
-                IntPtr managerClass = auraMonoObjectGetClass != null ? auraMonoObjectGetClass(managerObj) : IntPtr.Zero;
-                IntPtr findMethod = this.FindAuraMonoMethodOnHierarchy(managerClass, "FindInRangeBugs", 2);
-                IntPtr getMethod = this.FindAuraMonoMethodOnHierarchy(managerClass, "GetCatchingInsects", 0);
-                if (getMethod == IntPtr.Zero)
-                {
-                    getMethod = this.FindAuraMonoMethodOnHierarchy(managerClass, "GetCatchingInsect", 0);
-                }
-                if (findMethod == IntPtr.Zero || getMethod == IntPtr.Zero)
-                {
-                    status = "Mono manager methods missing";
-                    return false;
-                }
+                    listPin = AuraMonoPinNew(listObj);
+                    if (listPin == 0)
+                    {
+                        status = "AuraMono list pin failed";
+                        return false;
+                    }
 
-                unsafe
-                {
-                    IntPtr* args = stackalloc IntPtr[2];
-                    args[0] = playerEntityObj;
-                    args[1] = bugDictObj;
-                    exc = IntPtr.Zero;
-                    auraMonoRuntimeInvoke(findMethod, managerObj, (IntPtr)args, ref exc);
-                }
-                if (exc != IntPtr.Zero)
-                {
-                    status = "Mono FindInRangeBugs failed";
-                    return false;
-                }
+                    itemPins = new List<uint>();
+                    if (!this.TryExtractCatchTargetsFromManagerResultAuraMono(listObj, playerPos, scanRange, batchSize, ids, positions, itemPins, out string extractPinStatus))
+                    {
+                        status = string.IsNullOrEmpty(extractPinStatus) ? "No insects nearby" : extractPinStatus;
+                        return false;
+                    }
 
-                int markedCount = this.TryMarkManagerFindEntitiesSelectedAuraMono(managerObj, bugDictObj);
-                this.InsectFarmNetLog($"Aura mono FindInRangeBugs invoked. Marked={markedCount}");
-                if (markedCount <= 0)
-                {
-                    status = "No insects nearby";
-                    return false;
+                    status = "Aura mono manager targets ready";
+                    return true;
                 }
-
-                exc = IntPtr.Zero;
-                IntPtr listObj = auraMonoRuntimeInvoke(getMethod, managerObj, IntPtr.Zero, ref exc);
-                if (exc != IntPtr.Zero || listObj == IntPtr.Zero)
+                finally
                 {
-                    status = "No insects nearby";
-                    return false;
+                    FreeAuraMonoPins(itemPins);
+                    AuraMonoPinFree(listPin);
+                    AuraMonoPinFree(bugDictPin);
+                    AuraMonoPinFree(managerPin);
+                    AuraMonoPinFree(handholdPin);
+                    AuraMonoPinFree(equipPin);
+                    AuraMonoPinFree(playerEntityPin);
+                    AuraMonoPinFree(playerPin);
+                    AuraMonoPinFree(interactPin);
                 }
-
-                if (!this.TryExtractCatchTargetsFromManagerResultAuraMono(listObj, playerPos, scanRange, batchSize, ids, positions))
-                {
-                    status = "No insects nearby";
-                    return false;
-                }
-
-                status = "Aura mono manager targets ready";
-                return true;
             }
             catch (Exception ex)
             {
@@ -896,9 +1124,10 @@ namespace HeartopiaMod
         }
 
 
-        private bool TryExtractCatchTargetsFromManagerResultAuraMono(IntPtr listObj, Vector3 playerPos, float scanRange, int batchSize, List<uint> ids, List<Vector3> positions)
+        private bool TryExtractCatchTargetsFromManagerResultAuraMono(IntPtr listObj, Vector3 playerPos, float scanRange, int batchSize, List<uint> ids, List<Vector3> positions, List<uint> itemPins, out string pinStatus)
         {
-            if (listObj == IntPtr.Zero || ids == null || positions == null || auraMonoObjectGetClass == null || auraMonoRuntimeInvoke == null)
+            pinStatus = null;
+            if (listObj == IntPtr.Zero || ids == null || positions == null || itemPins == null || auraMonoObjectGetClass == null || auraMonoRuntimeInvoke == null)
             {
                 return false;
             }
@@ -930,6 +1159,14 @@ namespace HeartopiaMod
                     {
                         continue;
                     }
+                }
+
+                uint itemPin = AuraMonoPinNew(itemObj);
+                itemPins.Add(itemPin);
+                if (itemPin == 0)
+                {
+                    pinStatus = "AuraMono catch item pin failed";
+                    return false;
                 }
 
                 uint netId = this.TryReadAuraMonoUIntField(itemObj, "netId", "ownerNetId", "NetId", "insectNetId", "entityNetId", "Item1");

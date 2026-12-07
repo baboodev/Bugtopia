@@ -362,14 +362,23 @@ namespace HeartopiaMod
             taskId = 0;
             info = default(DailyQuestGameTaskInfo);
 
-            if (!this.TryCollectDailyQuestOrdersForSubmit(out List<IntPtr> orders, out _, out string collectStatus))
+            List<uint> orderPins = new List<uint>();
+            List<DailyQuestResolvedOrder> resolved;
+            try
             {
-                status = "No daily requests found";
-                this.DailyFurnitureFail(quiet, "collect", "collect daily orders failed: " + collectStatus);
-                return false;
-            }
+                if (!this.TryCollectDailyQuestOrdersForSubmit(orderPins, out List<IntPtr> orders, out _, out string collectStatus))
+                {
+                    status = "No daily requests found";
+                    this.DailyFurnitureFail(quiet, "collect", "collect daily orders failed: " + collectStatus);
+                    return false;
+                }
 
-            List<DailyQuestResolvedOrder> resolved = this.ResolveDailyQuestOrdersForSubmit(orders);
+                resolved = this.ResolveDailyQuestOrdersForSubmit(orders);
+            }
+            finally
+            {
+                FreeAuraMonoPins(orderPins);
+            }
             int furnitureSeen = 0;
             int lastState = -1;
             for (int i = 0; i < resolved.Count; i++)

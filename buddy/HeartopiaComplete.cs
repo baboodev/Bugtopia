@@ -1808,10 +1808,15 @@ namespace HeartopiaMod
         // not a process-lifetime singleton. Per AGENTS.md §12: do not cache its MonoObject* across
         // frames (raw IntPtr → UAF; AuraMonoObjectCache pin → stale detached state AV). Re-resolve
         // from Character._states on every call; the pointer is only valid in the caller's sync scope.
-        private bool TryResolveAuraMonoGamePhotoModeObject(out IntPtr photoModeObj, out string status)
+        private bool TryResolveAuraMonoGamePhotoModeObject(List<uint> pins, out IntPtr photoModeObj, out string status)
         {
             photoModeObj = IntPtr.Zero;
             status = "not attempted";
+            if (pins == null)
+            {
+                status = "GamePhotoMode pin list missing";
+                return false;
+            }
 
             float now = Time.unscaledTime;
             if (now < this.nextBirdFarmPhotoModeMissingBackoffAt)
@@ -1857,26 +1862,45 @@ namespace HeartopiaMod
             if (this.TryGetMonoObjectMember(characterObj, "_states", out IntPtr statesObj) && statesObj != IntPtr.Zero)
             {
                 List<IntPtr> states = this.birdFarmAuraStateBuffer;
+                List<uint> statePins = new List<uint>();
                 states.Clear();
-                if (this.TryEnumerateAuraMonoCollectionItems(statesObj, states))
+                try
                 {
-                    for (int i = 0; i < states.Count; i++)
+                    if (this.TryEnumerateAuraMonoCollectionItems(statesObj, states, statePins))
                     {
-                        IntPtr stateObj = states[i];
-                        if (stateObj == IntPtr.Zero)
+                        for (int i = 0; i < states.Count; i++)
                         {
-                            continue;
-                        }
+                            IntPtr stateObj = states[i];
+                            if (stateObj == IntPtr.Zero)
+                            {
+                                continue;
+                            }
 
-                        string className = this.GetAuraMonoClassDisplayName(auraMonoObjectGetClass(stateObj));
-                        if (className.EndsWith(".GamePhotoMode", StringComparison.Ordinal) || string.Equals(className, "GamePhotoMode", StringComparison.Ordinal))
-                        {
-                            photoModeObj = stateObj;
-                            status = "Character._states";
-                            this.nextBirdFarmPhotoModeMissingBackoffAt = -999f;
-                            return true;
+                            string className = this.GetAuraMonoClassDisplayName(auraMonoObjectGetClass(stateObj));
+                            if (className.EndsWith(".GamePhotoMode", StringComparison.Ordinal) || string.Equals(className, "GamePhotoMode", StringComparison.Ordinal))
+                            {
+                                uint statePin = i < statePins.Count ? statePins[i] : 0U;
+                                if (statePin == 0U)
+                                {
+                                    photoModeObj = IntPtr.Zero;
+                                    status = "GamePhotoMode pin failed";
+                                    return false;
+                                }
+
+                                pins.Add(statePin);
+                                statePins[i] = 0U;
+                                photoModeObj = stateObj;
+                                status = "Character._states";
+                                this.nextBirdFarmPhotoModeMissingBackoffAt = -999f;
+                                return true;
+                            }
                         }
                     }
+                }
+                finally
+                {
+                    FreeAuraMonoPins(statePins);
+                    states.Clear();
                 }
             }
 

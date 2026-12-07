@@ -57,6 +57,9 @@ namespace HeartopiaMod
             // class name contains "XDTCameraManager" (reach-manager-via-servicedic). The scan is
             // not cheap, so the result is pin-cached (world-epoch invalidated) and lookup
             // failures are throttled.
+            System.Collections.Generic.List<uint> managerPins = new System.Collections.Generic.List<uint>();
+            try
+            {
             if (!this.cameraRigManagerCache.TryGet(out IntPtr managerObj) || managerObj == IntPtr.Zero)
             {
                 if (Time.unscaledTime < this.cameraRigManagerRetryAt)
@@ -64,7 +67,7 @@ namespace HeartopiaMod
                     return false;
                 }
 
-                if (!this.TryGetAuraMonoManagerFromServiceDic("XDTCameraManager", out managerObj) || managerObj == IntPtr.Zero)
+                if (!this.TryGetAuraMonoManagerFromServiceDic("XDTCameraManager", managerPins, out managerObj) || managerObj == IntPtr.Zero)
                 {
                     this.cameraRigManagerRetryAt = Time.unscaledTime + 2f;
                     return false;
@@ -125,6 +128,11 @@ namespace HeartopiaMod
 
             controllerObj = ctrl;
             return true;
+            }
+            finally
+            {
+                FreeAuraMonoPins(managerPins);
+            }
         }
 
         private unsafe bool TryReadCameraAxisValue(IntPtr controllerObj, IntPtr getMethod, out float value)
@@ -201,6 +209,7 @@ namespace HeartopiaMod
         // resolution failure it returns false and nothing is touched.
         private bool TrySetGameMouseControlMode(int mode)
         {
+            System.Collections.Generic.List<uint> settingsPins = new System.Collections.Generic.List<uint>();
             try
             {
                 if (!this.EnsureAuraMonoApiReady()
@@ -215,7 +224,7 @@ namespace HeartopiaMod
                 // to reach a manager is the service dictionary (reach-manager-via-servicedic); the
                 // static getter is only the fallback.
                 IntPtr settings = IntPtr.Zero;
-                if (!this.TryGetAuraMonoManagerFromServiceDic("GameSettingSystem", out settings) || settings == IntPtr.Zero)
+                if (!this.TryGetAuraMonoManagerFromServiceDic("GameSettingSystem", settingsPins, out settings) || settings == IntPtr.Zero)
                 {
                     IntPtr klass = this.FindAuraMonoClassAcrossLoadedAssemblies(
                         "XDTGameSystem.GameplaySystem.GameSetting", "GameSettingSystem");
@@ -300,6 +309,10 @@ namespace HeartopiaMod
             catch
             {
                 return false;
+            }
+            finally
+            {
+                FreeAuraMonoPins(settingsPins);
             }
         }
 

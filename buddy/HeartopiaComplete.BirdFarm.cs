@@ -59,40 +59,87 @@ namespace HeartopiaMod
             {
                 if (this.EnsureAuraMonoApiReady() && this.AttachAuraMonoThread())
                 {
-                    IntPtr interactObj = this.GetAuraMonoInteractSystemInstance();
-                    if (interactObj != IntPtr.Zero && this.auraMonoInteractGetPlayerMethodPtr != IntPtr.Zero && auraMonoRuntimeInvoke != null)
+                    // Pin the handhold walk before field reads; fail closed if a pin cannot be taken.
+                    if (!AuraMonoPinningAvailable)
                     {
-                        IntPtr exc = IntPtr.Zero;
-                        IntPtr monoPlayerObj = auraMonoRuntimeInvoke(this.auraMonoInteractGetPlayerMethodPtr, interactObj, IntPtr.Zero, ref exc);
-                        if (exc == IntPtr.Zero && monoPlayerObj != IntPtr.Zero)
+                        status = "AuraMono pinning unavailable";
+                        return false;
+                    }
+
+                    uint interactPin = 0;
+                    uint playerPin = 0;
+                    uint equipPin = 0;
+                    uint handholdPin = 0;
+                    try
+                    {
+                        IntPtr interactObj = this.GetAuraMonoInteractSystemInstance();
+                        if (interactObj != IntPtr.Zero && this.auraMonoInteractGetPlayerMethodPtr != IntPtr.Zero && auraMonoRuntimeInvoke != null)
                         {
-                            if (this.TryInvokeAuraMonoZeroArg(monoPlayerObj, out IntPtr equipObj, "get_equipComponent", "GetEquipComponent") && equipObj != IntPtr.Zero)
+                            interactPin = AuraMonoPinNew(interactObj);
+                            if (interactPin == 0)
                             {
-                                if (this.TryInvokeAuraMonoZeroArg(equipObj, out IntPtr handholdObj, "get_handhold", "GetHandhold") && handholdObj != IntPtr.Zero)
+                                status = "AuraMono interact pin failed";
+                                return false;
+                            }
+
+                            IntPtr exc = IntPtr.Zero;
+                            IntPtr monoPlayerObj = auraMonoRuntimeInvoke(this.auraMonoInteractGetPlayerMethodPtr, interactObj, IntPtr.Zero, ref exc);
+                            if (exc == IntPtr.Zero && monoPlayerObj != IntPtr.Zero)
+                            {
+                                playerPin = AuraMonoPinNew(monoPlayerObj);
+                                if (playerPin == 0)
                                 {
-                                    IntPtr handholdClass = auraMonoObjectGetClass != null ? auraMonoObjectGetClass(handholdObj) : IntPtr.Zero;
-                                    string handholdClassName = this.GetAuraMonoClassDisplayName(handholdClass);
-                                    bool looksLikeBirdScanner = !string.IsNullOrEmpty(handholdClassName)
-                                        && (handholdClassName.IndexOf("BirdScanner", StringComparison.OrdinalIgnoreCase) >= 0
-                                            || (handholdClassName.IndexOf("bird", StringComparison.OrdinalIgnoreCase) >= 0
-                                                && handholdClassName.IndexOf("scan", StringComparison.OrdinalIgnoreCase) >= 0)
-                                            || handholdClassName.IndexOf("Scanner", StringComparison.OrdinalIgnoreCase) >= 0);
+                                    status = "AuraMono player pin failed";
+                                    return false;
+                                }
 
-                                    if (this.TryReadAuraMonoObjectField(handholdObj, out IntPtr monoScannerObj, "_scanner", "scanner", "_birdScanner", "birdScanner", "_scannerStatusPanel", "scannerStatusPanel", "_scanComponent", "scanComponent", "_photoTargetManager", "photoTargetManager", "_birdManager", "birdManager") && monoScannerObj != IntPtr.Zero)
+                                if (this.TryInvokeAuraMonoZeroArg(monoPlayerObj, out IntPtr equipObj, "get_equipComponent", "GetEquipComponent") && equipObj != IntPtr.Zero)
+                                {
+                                    equipPin = AuraMonoPinNew(equipObj);
+                                    if (equipPin == 0)
                                     {
-                                        scannerEquipped = true;
-                                        status = "Bird Scanner Equipped";
-                                        return true;
+                                        status = "AuraMono equip pin failed";
+                                        return false;
                                     }
 
-                                    if (looksLikeBirdScanner)
+                                    if (this.TryInvokeAuraMonoZeroArg(equipObj, out IntPtr handholdObj, "get_handhold", "GetHandhold") && handholdObj != IntPtr.Zero)
                                     {
-                                        scannerEquipped = true;
-                                        status = "Bird Scanner Equipped";
+                                        handholdPin = AuraMonoPinNew(handholdObj);
+                                        if (handholdPin == 0)
+                                        {
+                                            status = "AuraMono handhold pin failed";
+                                            return false;
+                                        }
+
+                                        IntPtr handholdClass = auraMonoObjectGetClass != null ? auraMonoObjectGetClass(handholdObj) : IntPtr.Zero;
+                                        string handholdClassName = this.GetAuraMonoClassDisplayName(handholdClass);
+                                        bool looksLikeBirdScanner = !string.IsNullOrEmpty(handholdClassName)
+                                            && (handholdClassName.IndexOf("BirdScanner", StringComparison.OrdinalIgnoreCase) >= 0
+                                                || (handholdClassName.IndexOf("bird", StringComparison.OrdinalIgnoreCase) >= 0
+                                                    && handholdClassName.IndexOf("scan", StringComparison.OrdinalIgnoreCase) >= 0)
+                                                || handholdClassName.IndexOf("Scanner", StringComparison.OrdinalIgnoreCase) >= 0);
+
+                                        if (this.TryReadAuraMonoObjectField(handholdObj, out IntPtr monoScannerObj, "_scanner", "scanner", "_birdScanner", "birdScanner", "_scannerStatusPanel", "scannerStatusPanel", "_scanComponent", "scanComponent", "_photoTargetManager", "photoTargetManager", "_birdManager", "birdManager") && monoScannerObj != IntPtr.Zero)
+                                        {
+                                            scannerEquipped = true;
+                                            status = "Bird Scanner Equipped";
+                                            return true;
+                                        }
+
+                                        if (looksLikeBirdScanner)
+                                        {
+                                            scannerEquipped = true;
+                                            status = "Bird Scanner Equipped";
+                                            return true;
+                                        }
+
+                                        monoTentativeStatus = "Holding Other Tool";
+                                    }
+                                    else
+                                    {
+                                        status = "No Tool Equipped";
                                         return true;
                                     }
-
-                                    monoTentativeStatus = "Holding Other Tool";
                                 }
                                 else
                                 {
@@ -100,12 +147,14 @@ namespace HeartopiaMod
                                     return true;
                                 }
                             }
-                            else
-                            {
-                                status = "No Tool Equipped";
-                                return true;
-                            }
                         }
+                    }
+                    finally
+                    {
+                        AuraMonoPinFree(handholdPin);
+                        AuraMonoPinFree(equipPin);
+                        AuraMonoPinFree(playerPin);
+                        AuraMonoPinFree(interactPin);
                     }
                 }
                 // The managed interact-system / self-player lookups that used to gate this section
@@ -1256,7 +1305,10 @@ namespace HeartopiaMod
 
             try
             {
-                if (!this.TryResolveAuraMonoGamePhotoModeObject(out IntPtr photoModeObj, out string photoModeSource) || photoModeObj == IntPtr.Zero)
+                List<uint> photoModePins = new List<uint>();
+                try
+                {
+                if (!this.TryResolveAuraMonoGamePhotoModeObject(photoModePins, out IntPtr photoModeObj, out string photoModeSource) || photoModeObj == IntPtr.Zero)
                 {
                     status = "Aura PhotoMode unavailable: " + photoModeSource;
                     return false;
@@ -1502,6 +1554,11 @@ namespace HeartopiaMod
                 status = "Aura PhotoMode bird target ready";
                 this.birdFarmPhotoModeListSuspectStale = false;
                 return true;
+                }
+                finally
+                {
+                    FreeAuraMonoPins(photoModePins);
+                }
             }
             catch (Exception ex)
             {
@@ -1519,31 +1576,40 @@ namespace HeartopiaMod
             }
 
             List<IntPtr> components = this.birdFarmAuraStandComponentsBuffer;
+            List<uint> componentPins = new List<uint>();
             components.Clear();
-            if (!this.TryEnumerateAuraMonoCollectionItems(componentsObj, components))
+            try
             {
+                if (!this.TryEnumerateAuraMonoCollectionItems(componentsObj, components, componentPins))
+                {
+                    return false;
+                }
+
+                for (int i = 0; i < components.Count; i++)
+                {
+                    IntPtr componentObj = components[i];
+                    string className = this.GetAuraMonoClassDisplayName(auraMonoObjectGetClass != null ? auraMonoObjectGetClass(componentObj) : IntPtr.Zero);
+                    if (className.IndexOf("PerchBirdComponent", StringComparison.OrdinalIgnoreCase) < 0)
+                    {
+                        continue;
+                    }
+
+                    if ((this.TryGetMonoObjectMember(componentObj, "ComponentData", out IntPtr componentDataObj) || this.TryGetMonoObjectMember(componentObj, "_componentData", out componentDataObj)) && componentDataObj != IntPtr.Zero
+                        && this.TryGetMonoObjectMember(componentDataObj, "perch", out IntPtr perchObj) && perchObj != IntPtr.Zero
+                        && this.TryGetMonoObjectMember(perchObj, "entity", out IntPtr standEntityObj) && standEntityObj != IntPtr.Zero
+                        && this.TryGetAuraMonoEntityNetId(standEntityObj, out standNetId) && standNetId != 0U)
+                    {
+                        return true;
+                    }
+                }
+
                 return false;
             }
-
-            for (int i = 0; i < components.Count; i++)
+            finally
             {
-                IntPtr componentObj = components[i];
-                string className = this.GetAuraMonoClassDisplayName(auraMonoObjectGetClass != null ? auraMonoObjectGetClass(componentObj) : IntPtr.Zero);
-                if (className.IndexOf("PerchBirdComponent", StringComparison.OrdinalIgnoreCase) < 0)
-                {
-                    continue;
-                }
-
-                if ((this.TryGetMonoObjectMember(componentObj, "ComponentData", out IntPtr componentDataObj) || this.TryGetMonoObjectMember(componentObj, "_componentData", out componentDataObj)) && componentDataObj != IntPtr.Zero
-                    && this.TryGetMonoObjectMember(componentDataObj, "perch", out IntPtr perchObj) && perchObj != IntPtr.Zero
-                    && this.TryGetMonoObjectMember(perchObj, "entity", out IntPtr standEntityObj) && standEntityObj != IntPtr.Zero
-                    && this.TryGetAuraMonoEntityNetId(standEntityObj, out standNetId) && standNetId != 0U)
-                {
-                    return true;
-                }
+                FreeAuraMonoPins(componentPins);
+                components.Clear();
             }
-
-            return false;
         }
 
         private bool TryFindNearestBirdEntityViaAuraMonoLoadedEntities(Vector3 playerPos, float scanRange, out uint netId, out int staticId, out float distance, out int birdActionType, out uint birdStandNetId, out int detectedCount, out string source, out string status)
@@ -2179,8 +2245,11 @@ namespace HeartopiaMod
                 }
 
                 List<IntPtr> components = this.birdFarmAuraComponentBuffer;
+                List<uint> componentPins = new List<uint>();
                 components.Clear();
-                if (!this.TryEnumerateAuraMonoCollectionItems(componentsObj, components))
+                try
+                {
+                if (!this.TryEnumerateAuraMonoCollectionItems(componentsObj, components, componentPins))
                 {
                     return false;
                 }
@@ -2245,6 +2314,12 @@ namespace HeartopiaMod
                 }
 
                 return true;
+                }
+                finally
+                {
+                    FreeAuraMonoPins(componentPins);
+                    components.Clear();
+                }
             }
             catch
             {
@@ -3040,7 +3115,10 @@ namespace HeartopiaMod
             }
 
             List<IntPtr> components = new List<IntPtr>();
-            if (!this.TryEnumerateAuraMonoCollectionItems(componentsObj, components))
+            List<uint> componentPins = new List<uint>();
+            try
+            {
+            if (!this.TryEnumerateAuraMonoCollectionItems(componentsObj, components, componentPins))
             {
                 return false;
             }
@@ -3082,6 +3160,11 @@ namespace HeartopiaMod
             }
 
             return false;
+            }
+            finally
+            {
+                FreeAuraMonoPins(componentPins);
+            }
         }
 
         private bool TryResolveAuraMonoBirdComponentClasses(out IntPtr birdComponentClass, out IntPtr birdScannableClass, out IntPtr perchBirdComponentClass, out IntPtr levelEntityComponentClass, out IntPtr birdCamouflageComponentClass)
@@ -3199,7 +3282,10 @@ namespace HeartopiaMod
                 }
 
                 List<IntPtr> components = new List<IntPtr>();
-                if (!this.TryEnumerateAuraMonoCollectionItems(componentsObj, components))
+                List<uint> componentPins = new List<uint>();
+                try
+                {
+                if (!this.TryEnumerateAuraMonoCollectionItems(componentsObj, components, componentPins))
                 {
                     return 0;
                 }
@@ -3229,6 +3315,11 @@ namespace HeartopiaMod
                     {
                         return value;
                     }
+                }
+                }
+                finally
+                {
+                    FreeAuraMonoPins(componentPins);
                 }
             }
             catch (Exception ex)

@@ -753,29 +753,38 @@ namespace HeartopiaMod
                 return output.Count > 0;
             }
 
+            List<uint> keyPins = new List<uint>();
             this.autoIceSkatingAuraKeyBuffer.Clear();
-            if (!this.TryEnumerateAuraMonoCollectionItems(keysObj, this.autoIceSkatingAuraKeyBuffer))
+            try
             {
-                return output.Count > 0;
-            }
-
-            int limit = Math.Min(this.autoIceSkatingAuraKeyBuffer.Count, AutoIceSkatingMaxTreeActionsScanned);
-            for (int i = 0; i < limit; i++)
-            {
-                IntPtr keyObj = this.autoIceSkatingAuraKeyBuffer[i];
-                int actionId = 0;
-                if (this.TryUnboxMonoInt32(keyObj, out actionId)
-                    || this.TryGetMonoInt32Member(keyObj, "m_value", out actionId)
-                    || this.TryGetMonoInt32Member(keyObj, "value__", out actionId))
+                if (!this.TryEnumerateAuraMonoCollectionItems(keysObj, this.autoIceSkatingAuraKeyBuffer, keyPins))
                 {
-                    if (actionId > 0 && !output.Contains(actionId))
+                    return output.Count > 0;
+                }
+
+                int limit = Math.Min(this.autoIceSkatingAuraKeyBuffer.Count, AutoIceSkatingMaxTreeActionsScanned);
+                for (int i = 0; i < limit; i++)
+                {
+                    IntPtr keyObj = this.autoIceSkatingAuraKeyBuffer[i];
+                    int actionId = 0;
+                    if (this.TryUnboxMonoInt32(keyObj, out actionId)
+                        || this.TryGetMonoInt32Member(keyObj, "m_value", out actionId)
+                        || this.TryGetMonoInt32Member(keyObj, "value__", out actionId))
                     {
-                        output.Add(actionId);
+                        if (actionId > 0 && !output.Contains(actionId))
+                        {
+                            output.Add(actionId);
+                        }
                     }
                 }
-            }
 
-            return output.Count > 0;
+                return output.Count > 0;
+            }
+            finally
+            {
+                FreeAuraMonoPins(keyPins);
+                this.autoIceSkatingAuraKeyBuffer.Clear();
+            }
         }
 
 
@@ -2346,32 +2355,41 @@ namespace HeartopiaMod
 
         private bool TryAutoIceSkatingAuraCollectionContainsInt(IntPtr collectionObj, int value)
         {
+            List<uint> keyPins = new List<uint>();
             this.autoIceSkatingAuraKeyBuffer.Clear();
-            if (!this.TryEnumerateAuraMonoCollectionItems(collectionObj, this.autoIceSkatingAuraKeyBuffer))
+            try
             {
+                if (!this.TryEnumerateAuraMonoCollectionItems(collectionObj, this.autoIceSkatingAuraKeyBuffer, keyPins))
+                {
+                    return false;
+                }
+
+                for (int i = 0; i < this.autoIceSkatingAuraKeyBuffer.Count; i++)
+                {
+                    IntPtr item = this.autoIceSkatingAuraKeyBuffer[i];
+                    if (this.TryUnboxMonoInt32(item, out int itemId) && itemId == value)
+                    {
+                        return true;
+                    }
+
+                    if (this.TryGetMonoInt32Member(item, "m_value", out itemId) && itemId == value)
+                    {
+                        return true;
+                    }
+
+                    if (this.TryGetMonoInt32Member(item, "value__", out itemId) && itemId == value)
+                    {
+                        return true;
+                    }
+                }
+
                 return false;
             }
-
-            for (int i = 0; i < this.autoIceSkatingAuraKeyBuffer.Count; i++)
+            finally
             {
-                IntPtr item = this.autoIceSkatingAuraKeyBuffer[i];
-                if (this.TryUnboxMonoInt32(item, out int itemId) && itemId == value)
-                {
-                    return true;
-                }
-
-                if (this.TryGetMonoInt32Member(item, "m_value", out itemId) && itemId == value)
-                {
-                    return true;
-                }
-
-                if (this.TryGetMonoInt32Member(item, "value__", out itemId) && itemId == value)
-                {
-                    return true;
-                }
+                FreeAuraMonoPins(keyPins);
+                this.autoIceSkatingAuraKeyBuffer.Clear();
             }
-
-            return false;
         }
 
         private unsafe bool TryAutoIceSkatingAuraChallengeIsNewAction(IntPtr skateMode, int actionId)

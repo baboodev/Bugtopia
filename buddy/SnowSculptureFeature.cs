@@ -1677,7 +1677,10 @@ namespace HeartopiaMod
             }
 
             List<IntPtr> warehouseItems = new List<IntPtr>();
-            if (!this.TryEnumerateAuraMonoCollectionItems(itemListObj, warehouseItems) || warehouseItems.Count == 0)
+            List<uint> itemPins = new List<uint>();
+            try
+            {
+            if (!this.TryEnumerateAuraMonoCollectionItems(itemListObj, warehouseItems, itemPins) || warehouseItems.Count == 0)
             {
                 status = "warehouse empty";
                 return true;
@@ -1719,6 +1722,11 @@ namespace HeartopiaMod
                 ? "warehouse snowballs=" + snowStacks + " qty=" + snowQty
                 : "no snowballs in warehouse";
             return true;
+            }
+            finally
+            {
+                FreeAuraMonoPins(itemPins);
+            }
         }
 
         private bool TryMoveSnowballsWarehouseToBackpack(out string status)

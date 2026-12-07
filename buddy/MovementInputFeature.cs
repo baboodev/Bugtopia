@@ -87,8 +87,11 @@ namespace HeartopiaMod
             }
 
             // Primary: MonoInputManager.SendMoveValueToControl(Vector2)
+            System.Collections.Generic.List<uint> managerPins = new System.Collections.Generic.List<uint>();
+            try
+            {
             if (this.movementSendMoveValueMethod == IntPtr.Zero
-                && this.TryGetAuraMonoManagerFromServiceDic("MonoInputManager", out IntPtr managerObj)
+                && this.TryGetAuraMonoManagerFromServiceDic("MonoInputManager", managerPins, out IntPtr managerObj)
                 && managerObj != IntPtr.Zero)
             {
                 IntPtr managerClass = auraMonoObjectGetClass != null ? auraMonoObjectGetClass(managerObj) : IntPtr.Zero;
@@ -101,6 +104,11 @@ namespace HeartopiaMod
                         this.movementSendMoveValueMethod = method;
                     }
                 }
+            }
+            }
+            finally
+            {
+                FreeAuraMonoPins(managerPins);
             }
 
             // Fallback: LocalPlayerComponent.OnLeftJoystickPerformed(Vector2) / OnLeftJoystickCanceled()

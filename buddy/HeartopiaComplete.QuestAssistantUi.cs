@@ -1924,10 +1924,20 @@ namespace HeartopiaMod
             // TableGameTask.submitTargetItem is empty. Detect that up front (same check
             // TrySubmitDailyQuestCheapestItemsAura's own build step makes internally) so we route to
             // the right wire call instead of failing with "no submit targets". See progress doc §29.
-            bool hasSubmitTargets =
-                this.TryGetDailyQuestGameTaskRowPtrAura(focused.TaskId, out IntPtr gameTaskRow, out string rowStatus)
-                && this.TryGetDailyQuestSubmitTargetsAura(gameTaskRow, out _, out List<IntPtr> targets)
-                && targets.Count > 0;
+            List<uint> targetPins = new List<uint>();
+            bool hasSubmitTargets;
+            string rowStatus = string.Empty;
+            try
+            {
+                hasSubmitTargets =
+                    this.TryGetDailyQuestGameTaskRowPtrAura(focused.TaskId, out IntPtr gameTaskRow, out rowStatus)
+                    && this.TryGetDailyQuestSubmitTargetsAura(gameTaskRow, targetPins, out _, out List<IntPtr> targets)
+                    && targets.Count > 0;
+            }
+            finally
+            {
+                FreeAuraMonoPins(targetPins);
+            }
 
             bool ok;
             string status;

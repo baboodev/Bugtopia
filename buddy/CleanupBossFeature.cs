@@ -1827,17 +1827,25 @@ namespace HeartopiaMod
         private bool TryReadCleanupBossCleaning(out bool cleaning)
         {
             cleaning = false;
-            if (!this.TryFindAuraMonoPlayerState("PlayerStateSeaClean", out IntPtr stateObj) || stateObj == IntPtr.Zero)
+            System.Collections.Generic.List<uint> statePins = new System.Collections.Generic.List<uint>();
+            try
             {
-                return false;
-            }
+                if (!this.TryFindAuraMonoPlayerState("PlayerStateSeaClean", statePins, out IntPtr stateObj) || stateObj == IntPtr.Zero)
+                {
+                    return false;
+                }
 
-            if (!this.TryInvokeAuraMonoZeroArg(stateObj, out IntPtr boxed, "get_IsCleaning") || boxed == IntPtr.Zero)
+                if (!this.TryInvokeAuraMonoZeroArg(stateObj, out IntPtr boxed, "get_IsCleaning") || boxed == IntPtr.Zero)
+                {
+                    return false;
+                }
+
+                return this.TryUnboxMonoBoolean(boxed, out cleaning);
+            }
+            finally
             {
-                return false;
+                FreeAuraMonoPins(statePins);
             }
-
-            return this.TryUnboxMonoBoolean(boxed, out cleaning);
         }
 
         // Scan the SeaCleanMonsterComponent pool for a live public pollutant (wantNetId = 0: any).

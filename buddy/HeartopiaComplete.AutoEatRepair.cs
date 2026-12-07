@@ -644,6 +644,12 @@ namespace HeartopiaMod
                     return false;
                 }
 
+                if (!AuraMonoPinningAvailable)
+                {
+                    status = "AuraMono pinning unavailable";
+                    return false;
+                }
+
                 float now = Time.unscaledTime;
                 this.cachedAuraMonoToolSystemObj.TryGet(out IntPtr toolSystemObj);
                 IntPtr getCurrentToolMethod = this.cachedAuraMonoToolSystemGetCurrentToolMethod;
@@ -694,9 +700,16 @@ namespace HeartopiaMod
                 // otherwise, so bdwgc can move/collect it between the invoke and these reads — a window
                 // wide enough under a debugger to fault (a cold current-tool read racing the GC).
                 // Pin immediately (no managed alloc in between), free in finally.
+                // Fail closed when the pin cannot be taken.
                 uint toolPin = AuraMonoPinNew(toolObj);
                 try
                 {
+                    if (toolPin == 0)
+                    {
+                        status = "AuraMono tool pin failed";
+                        return false;
+                    }
+
                     bool hasDurability = this.TryGetMonoIntMember(toolObj, "durability", out durability)
                         || this.TryGetMonoIntMember(toolObj, "_durability", out durability)
                         || this.TryGetMonoIntMember(toolObj, "Durability", out durability);
@@ -908,58 +921,107 @@ namespace HeartopiaMod
                     return false;
                 }
 
-                IntPtr interactObj = this.GetAuraMonoInteractSystemInstance();
-                if (interactObj == IntPtr.Zero)
+                // Pin the handhold walk before field reads; fail closed if a pin cannot be taken.
+                if (!AuraMonoPinningAvailable)
                 {
-                    status = "AuraMono InteractSystem unavailable";
+                    status = "AuraMono pinning unavailable";
                     return false;
                 }
 
-                if (this.auraMonoInteractGetPlayerMethodPtr == IntPtr.Zero)
+                uint interactPin = 0;
+                uint playerPin = 0;
+                uint equipPin = 0;
+                uint handholdPin = 0;
+                try
                 {
-                    status = "AuraMono get_player unavailable";
-                    return false;
-                }
+                    IntPtr interactObj = this.GetAuraMonoInteractSystemInstance();
+                    if (interactObj == IntPtr.Zero)
+                    {
+                        status = "AuraMono InteractSystem unavailable";
+                        return false;
+                    }
 
-                IntPtr exc = IntPtr.Zero;
-                IntPtr playerObj = auraMonoRuntimeInvoke(this.auraMonoInteractGetPlayerMethodPtr, interactObj, IntPtr.Zero, ref exc);
-                if (exc != IntPtr.Zero || playerObj == IntPtr.Zero)
+                    interactPin = AuraMonoPinNew(interactObj);
+                    if (interactPin == 0)
+                    {
+                        status = "AuraMono interact pin failed";
+                        return false;
+                    }
+
+                    if (this.auraMonoInteractGetPlayerMethodPtr == IntPtr.Zero)
+                    {
+                        status = "AuraMono get_player unavailable";
+                        return false;
+                    }
+
+                    IntPtr exc = IntPtr.Zero;
+                    IntPtr playerObj = auraMonoRuntimeInvoke(this.auraMonoInteractGetPlayerMethodPtr, interactObj, IntPtr.Zero, ref exc);
+                    if (exc != IntPtr.Zero || playerObj == IntPtr.Zero)
+                    {
+                        status = "AuraMono player unavailable";
+                        return false;
+                    }
+
+                    playerPin = AuraMonoPinNew(playerObj);
+                    if (playerPin == 0)
+                    {
+                        status = "AuraMono player pin failed";
+                        return false;
+                    }
+
+                    if (!this.TryInvokeAuraMonoZeroArg(playerObj, out IntPtr equipObj, "get_equipComponent", "GetEquipComponent") || equipObj == IntPtr.Zero)
+                    {
+                        status = "AuraMono equipComponent unavailable";
+                        return false;
+                    }
+
+                    equipPin = AuraMonoPinNew(equipObj);
+                    if (equipPin == 0)
+                    {
+                        status = "AuraMono equip pin failed";
+                        return false;
+                    }
+
+                    if (!this.TryInvokeAuraMonoZeroArg(equipObj, out IntPtr handholdObj, "get_handhold", "GetHandhold") || handholdObj == IntPtr.Zero)
+                    {
+                        status = "AuraMono handhold unavailable";
+                        return false;
+                    }
+
+                    handholdPin = AuraMonoPinNew(handholdObj);
+                    if (handholdPin == 0)
+                    {
+                        status = "AuraMono handhold pin failed";
+                        return false;
+                    }
+
+                    if (!this.TryGetMonoIntMember(handholdObj, "durability", out durability)
+                        || !this.TryGetMonoIntMember(handholdObj, "maxDurability", out maxDurability))
+                    {
+                        string handholdClassName = this.GetAuraMonoClassDisplayName(auraMonoObjectGetClass != null ? auraMonoObjectGetClass(handholdObj) : IntPtr.Zero);
+                        status = !string.IsNullOrWhiteSpace(toolSystemStatus)
+                            ? "toolSystem=" + toolSystemStatus + " | handhold=AuraMono durability fields unreadable: " + handholdClassName
+                            : "AuraMono durability fields unreadable: " + handholdClassName;
+                        return false;
+                    }
+
+                    if (!this.TryGetMonoIntMember(handholdObj, "Id", out toolId)
+                        && !this.TryGetMonoIntMember(handholdObj, "id", out toolId)
+                        && !this.TryGetMonoIntMember(handholdObj, "toolId", out toolId))
+                    {
+                        toolId = -4;
+                    }
+
+                    status = "AuraMono handhold OK: " + this.GetAuraMonoClassDisplayName(auraMonoObjectGetClass != null ? auraMonoObjectGetClass(handholdObj) : IntPtr.Zero);
+                    return maxDurability > 0;
+                }
+                finally
                 {
-                    status = "AuraMono player unavailable";
-                    return false;
+                    AuraMonoPinFree(handholdPin);
+                    AuraMonoPinFree(equipPin);
+                    AuraMonoPinFree(playerPin);
+                    AuraMonoPinFree(interactPin);
                 }
-
-                if (!this.TryInvokeAuraMonoZeroArg(playerObj, out IntPtr equipObj, "get_equipComponent", "GetEquipComponent") || equipObj == IntPtr.Zero)
-                {
-                    status = "AuraMono equipComponent unavailable";
-                    return false;
-                }
-
-                if (!this.TryInvokeAuraMonoZeroArg(equipObj, out IntPtr handholdObj, "get_handhold", "GetHandhold") || handholdObj == IntPtr.Zero)
-                {
-                    status = "AuraMono handhold unavailable";
-                    return false;
-                }
-
-                if (!this.TryGetMonoIntMember(handholdObj, "durability", out durability)
-                    || !this.TryGetMonoIntMember(handholdObj, "maxDurability", out maxDurability))
-                {
-                    string handholdClassName = this.GetAuraMonoClassDisplayName(auraMonoObjectGetClass != null ? auraMonoObjectGetClass(handholdObj) : IntPtr.Zero);
-                    status = !string.IsNullOrWhiteSpace(toolSystemStatus)
-                        ? "toolSystem=" + toolSystemStatus + " | handhold=AuraMono durability fields unreadable: " + handholdClassName
-                        : "AuraMono durability fields unreadable: " + handholdClassName;
-                    return false;
-                }
-
-                if (!this.TryGetMonoIntMember(handholdObj, "Id", out toolId)
-                    && !this.TryGetMonoIntMember(handholdObj, "id", out toolId)
-                    && !this.TryGetMonoIntMember(handholdObj, "toolId", out toolId))
-                {
-                    toolId = -4;
-                }
-
-                status = "AuraMono handhold OK: " + this.GetAuraMonoClassDisplayName(auraMonoObjectGetClass != null ? auraMonoObjectGetClass(handholdObj) : IntPtr.Zero);
-                return maxDurability > 0;
             }
             catch (Exception ex)
             {

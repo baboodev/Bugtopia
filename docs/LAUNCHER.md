@@ -296,7 +296,7 @@ under `bin\<flavour>\x64\`. Both scripts already do this.
 the offline launcher embeds `dist\bugtopia-bepinex.dll` — the exact file the release publishes, not
 a second copy built beside it. The offline-nolink launcher embeds `dist\bugtopia-bepinex-nolink.dll`,
 built with `-p:Telegram=false` and checked for Telegram traces; that
-DLL itself goes into the artifacts but not onto the release. The tracked disk plugins
+DLL is attached to the release as `bugtopia-bepinex-nolink.dll`. The tracked disk plugins
 (`plugins\*\*.csproj`) are built once against `dist\bugtopia-bepinex.dll` and attached to the
 release as their own dll; copy them into `%LocalLow%\Bugtopia\Plugins` and turn Enabled on.
 `internal-plugins` is not in the checkout, so it is not built or published. All three exes go into

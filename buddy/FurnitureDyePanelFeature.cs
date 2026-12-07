@@ -214,10 +214,11 @@ namespace HeartopiaMod
             }
 
             uint pin = AuraMonoPinNew(list);
+            List<uint> rowPins = new List<uint>();
             try
             {
                 List<IntPtr> rows = new List<IntPtr>();
-                if (!this.TryEnumerateAuraMonoCollectionItems(list, rows))
+                if (!this.TryEnumerateAuraMonoCollectionItems(list, rows, rowPins))
                 {
                     return; // an undyed item legitimately enumerates empty
                 }
@@ -235,6 +236,7 @@ namespace HeartopiaMod
             }
             finally
             {
+                FreeAuraMonoPins(rowPins);
                 if (pin != 0U) { AuraMonoPinFree(pin); }
             }
         }

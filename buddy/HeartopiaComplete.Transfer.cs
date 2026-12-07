@@ -1,4 +1,4 @@
-﻿﻿using HarmonyLib;
+﻿using HarmonyLib;
 using Il2CppInterop.Runtime;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using Il2CppInterop.Runtime.Runtime;
@@ -861,7 +861,10 @@ namespace HeartopiaMod
                 }
 
                 List<IntPtr> backpackItems = new List<IntPtr>();
-                if (!this.TryEnumerateAuraMonoCollectionItems(itemListObj, backpackItems))
+                List<uint> itemPins = new List<uint>();
+                try
+                {
+                if (!this.TryEnumerateAuraMonoCollectionItems(itemListObj, backpackItems, itemPins))
                 {
                     return;
                 }
@@ -907,6 +910,11 @@ namespace HeartopiaMod
                     }
 
                     this.AddTransferItemEntry(items, descriptor, netId, count, staticId, entityType, starRate, fromBackpack, isLocked);
+                }
+                }
+                finally
+                {
+                    FreeAuraMonoPins(itemPins);
                 }
             }
             catch (Exception ex)

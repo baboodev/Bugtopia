@@ -73,25 +73,32 @@ namespace HeartopiaMod
                 yield break;
             }
 
-            if (!this.TryCollectDailyQuestOrdersForSubmit(out List<IntPtr> orders, out _, out string prepStatus))
+            List<uint> orderPins = new List<uint>();
+            List<DailyQuestResolvedOrder> resolved;
+            try
             {
-                this.dailyQuestSubmitLastStatus = prepStatus;
-                this.DailyQuestSubmitLog("collect orders failed: " + prepStatus);
-                if (!silent)
+                if (!this.TryCollectDailyQuestOrdersForSubmit(orderPins, out List<IntPtr> orders, out _, out string prepStatus))
                 {
-                    this.AddMenuNotification("Daily submit: " + prepStatus, new Color(1f, 0.55f, 0.45f));
+                    this.dailyQuestSubmitLastStatus = prepStatus;
+                    this.DailyQuestSubmitLog("collect orders failed: " + prepStatus);
+                    if (!silent)
+                    {
+                        this.AddMenuNotification("Daily submit: " + prepStatus, new Color(1f, 0.55f, 0.45f));
+                    }
+
+                    this.dailyQuestSubmitCoroutine = null;
+                    yield break;
                 }
 
-                this.dailyQuestSubmitCoroutine = null;
-                yield break;
+                // Resolve every order's task id / order key up front. The order pins stay held through
+                // ResolveDailyQuestOrdersForSubmit (its own PinNew is nested inside this window) and
+                // are released before the next yield.
+                resolved = this.ResolveDailyQuestOrdersForSubmit(orders);
             }
-
-            // Resolve every order's task id / order key up front, with the mono GC suspended, so we
-            // never touch the raw game-object pointers in `orders` again. Holding those pointers across
-            // the WaitForSeconds yields below would let the GC collect/move them mid-run, which crashed
-            // the game with a native AV partway through the order list (same class of bug as the
-            // homeland sow-all native AV that the GC-disable guard already fixes).
-            List<DailyQuestResolvedOrder> resolved = this.ResolveDailyQuestOrdersForSubmit(orders);
+            finally
+            {
+                FreeAuraMonoPins(orderPins);
+            }
 
             // Accept daily personal goals (the specialId == 1 group on the daily board) before
             // everything else: actions the rest of this routine performs (accepting/submitting
@@ -414,8 +421,11 @@ namespace HeartopiaMod
 
             this.DailyQuestMergeSubmitPairsByNetId(pairs);
 
+            List<uint> targetPins = new List<uint>();
+            try
+            {
             if (!this.TryGetDailyQuestGameTaskRowPtrAura(taskId, out IntPtr gameTaskRow, out string rowStatus)
-                || !this.TryGetDailyQuestSubmitTargetsAura(gameTaskRow, out IntPtr submitTargetsArray, out List<IntPtr> targets)
+                || !this.TryGetDailyQuestSubmitTargetsAura(gameTaskRow, targetPins, out IntPtr submitTargetsArray, out List<IntPtr> targets)
                 || !this.TryResolveAuraMonoModule("XDTGameSystem.GameplaySystem.BackPack.BackPackSystem", out IntPtr backPackSystemObj)
                 || backPackSystemObj == IntPtr.Zero)
             {
@@ -444,6 +454,11 @@ namespace HeartopiaMod
             {
                 status = validateStatus;
                 return false;
+            }
+            }
+            finally
+            {
+                FreeAuraMonoPins(targetPins);
             }
 
             if (!this.TryCreateDailyQuestItemNetPairListAuraMonoNative(pairs, out IntPtr listObj, out string listStatus))
@@ -492,8 +507,10 @@ namespace HeartopiaMod
                 return false;
             }
 
-            if (!this.TryGetDailyQuestSubmitTargetsAura(gameTaskRow, out IntPtr submitTargetsArray, out List<IntPtr> targets) || targets.Count == 0)
+            List<uint> targetPins = new List<uint>();
+            if (!this.TryGetDailyQuestSubmitTargetsAura(gameTaskRow, targetPins, out IntPtr submitTargetsArray, out List<IntPtr> targets) || targets.Count == 0)
             {
+                FreeAuraMonoPins(targetPins);
                 status = "no submit targets";
                 return false;
             }
@@ -502,6 +519,7 @@ namespace HeartopiaMod
 
             if (!this.TryResolveAuraMonoModule("XDTGameSystem.GameplaySystem.BackPack.BackPackSystem", out IntPtr backPackSystemObj) || backPackSystemObj == IntPtr.Zero)
             {
+                FreeAuraMonoPins(targetPins);
                 status = "BackPackSystem unavailable";
                 return false;
             }
@@ -509,6 +527,7 @@ namespace HeartopiaMod
             if (!this.TryEnumerateDailyQuestStorageItemsAura(out List<IntPtr> storageItems, out List<uint> itemPins, out string itemsStatus))
             {
                 FreeAuraMonoPins(itemPins);
+                FreeAuraMonoPins(targetPins);
                 status = itemsStatus;
                 return false;
             }
@@ -661,6 +680,7 @@ namespace HeartopiaMod
             finally
             {
                 FreeAuraMonoPins(itemPins);
+                FreeAuraMonoPins(targetPins);
             }
         }
 
@@ -1019,11 +1039,11 @@ namespace HeartopiaMod
             return appended > 0;
         }
 
-        private bool TryGetDailyQuestSubmitTargetsAura(IntPtr gameTaskRow, out IntPtr submitTargetsArray, out List<IntPtr> targets)
+        private bool TryGetDailyQuestSubmitTargetsAura(IntPtr gameTaskRow, List<uint> pins, out IntPtr submitTargetsArray, out List<IntPtr> targets)
         {
             submitTargetsArray = IntPtr.Zero;
             targets = new List<IntPtr>();
-            if (gameTaskRow == IntPtr.Zero)
+            if (pins == null || gameTaskRow == IntPtr.Zero)
             {
                 return false;
             }
@@ -1033,7 +1053,20 @@ namespace HeartopiaMod
                 return false;
             }
 
-            return this.TryEnumerateAuraMonoCollectionItems(submitTargetsArray, targets) && targets.Count > 0;
+            if (!this.TryEnumerateAuraMonoCollectionItems(submitTargetsArray, targets, pins) || targets.Count == 0)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < targets.Count; i++)
+            {
+                if (targets[i] != IntPtr.Zero && (i >= pins.Count || pins[i] == 0U))
+                {
+                    return false;
+                }
+            }
+
+            return true;
         }
 
         private unsafe bool TryGetDailyQuestGameTaskRowPtrAura(int taskId, out IntPtr row, out string status)
@@ -1641,11 +1674,16 @@ namespace HeartopiaMod
         }
 
 
-        private unsafe bool TryCollectDailyQuestOrdersForSubmit(out List<IntPtr> orders, out IntPtr unused, out string status)
+        private unsafe bool TryCollectDailyQuestOrdersForSubmit(List<uint> pins, out List<IntPtr> orders, out IntPtr unused, out string status)
         {
             orders = new List<IntPtr>();
             unused = IntPtr.Zero;
             status = string.Empty;
+            if (pins == null)
+            {
+                status = "daily order pins missing";
+                return false;
+            }
 
             if (!this.TryGetDailyQuestProbeDailyOrderSystemAura(out IntPtr dailyOrderSystemObj, out IntPtr dailyOrderSystemClass, out string systemStatus))
             {
@@ -1671,10 +1709,19 @@ namespace HeartopiaMod
                 return false;
             }
 
-            if (!this.TryEnumerateAuraMonoCollectionItems(ordersObj, orders) || orders.Count == 0)
+            if (!this.TryEnumerateAuraMonoCollectionItems(ordersObj, orders, pins) || orders.Count == 0)
             {
                 status = "No daily orders";
                 return false;
+            }
+
+            for (int i = 0; i < orders.Count; i++)
+            {
+                if (orders[i] != IntPtr.Zero && (i >= pins.Count || pins[i] == 0U))
+                {
+                    status = "daily order pin failed";
+                    return false;
+                }
             }
 
             status = "ok";
@@ -1796,18 +1843,26 @@ namespace HeartopiaMod
             }
 
             int submitWay = this.TryGetMonoIntMember(gameTaskRow, "submitWay", out int way) ? way : 0;
-            if (!this.TryGetDailyQuestSubmitTargetsAura(gameTaskRow, out _, out List<IntPtr> targets) || targets.Count == 0)
+            List<uint> targetPins = new List<uint>();
+            try
             {
-                this.DailyQuestSubmitLog("  targets taskId=" + taskId + " submitWay=" + submitWay + " empty");
-                return;
-            }
+                if (!this.TryGetDailyQuestSubmitTargetsAura(gameTaskRow, targetPins, out _, out List<IntPtr> targets) || targets.Count == 0)
+                {
+                    this.DailyQuestSubmitLog("  targets taskId=" + taskId + " submitWay=" + submitWay + " empty");
+                    return;
+                }
 
-            for (int targetIndex = 0; targetIndex < targets.Count; targetIndex++)
+                for (int targetIndex = 0; targetIndex < targets.Count; targetIndex++)
+                {
+                    this.DailyQuestSubmitLog(
+                        "  "
+                        + this.FormatDailyQuestSubmitTargetLine(targetIndex, targets[targetIndex])
+                        + " submitWay=" + submitWay);
+                }
+            }
+            finally
             {
-                this.DailyQuestSubmitLog(
-                    "  "
-                    + this.FormatDailyQuestSubmitTargetLine(targetIndex, targets[targetIndex])
-                    + " submitWay=" + submitWay);
+                FreeAuraMonoPins(targetPins);
             }
         }
 

@@ -169,27 +169,35 @@ namespace HeartopiaMod
             }
 
             System.Collections.Generic.List<IntPtr> items = new System.Collections.Generic.List<IntPtr>();
-            if (!this.TryEnumerateAuraMonoCollectionItems(listObj, items))
+            System.Collections.Generic.List<uint> itemPins = new System.Collections.Generic.List<uint>();
+            try
             {
-                return 0;
-            }
-
-            int count = items.Count;
-            if (this.TryGetSelfPlayerNetId(out uint selfNetId) && selfNetId != 0)
-            {
-                for (int i = 0; i < items.Count; i++)
+                if (!this.TryEnumerateAuraMonoCollectionItems(listObj, items, itemPins))
                 {
-                    if (items[i] != IntPtr.Zero
-                        && this.TryUnboxMonoUInt32(items[i], out uint passengerNetId)
-                        && passengerNetId == selfNetId)
+                    return 0;
+                }
+
+                int count = items.Count;
+                if (this.TryGetSelfPlayerNetId(out uint selfNetId) && selfNetId != 0)
+                {
+                    for (int i = 0; i < items.Count; i++)
                     {
-                        count--;
-                        break;
+                        if (items[i] != IntPtr.Zero
+                            && this.TryUnboxMonoUInt32(items[i], out uint passengerNetId)
+                            && passengerNetId == selfNetId)
+                        {
+                            count--;
+                            break;
+                        }
                     }
                 }
-            }
 
-            return Math.Max(0, count);
+                return Math.Max(0, count);
+            }
+            finally
+            {
+                FreeAuraMonoPins(itemPins);
+            }
         }
 
         private bool TryEnsureVehicleTeleportTransformMethod()

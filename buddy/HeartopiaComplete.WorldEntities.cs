@@ -46,8 +46,11 @@ namespace HeartopiaMod
                 }
 
                 List<IntPtr> components = this.birdFarmAuraLevelEntityComponentsBuffer;
+                List<uint> componentPins = new List<uint>();
                 components.Clear();
-                if (!this.TryEnumerateAuraMonoCollectionItems(componentsObj, components))
+                try
+                {
+                if (!this.TryEnumerateAuraMonoCollectionItems(componentsObj, components, componentPins))
                 {
                     return 0;
                 }
@@ -70,6 +73,12 @@ namespace HeartopiaMod
                             return value;
                         }
                     }
+                }
+                }
+                finally
+                {
+                    FreeAuraMonoPins(componentPins);
+                    components.Clear();
                 }
             }
             catch (Exception ex)

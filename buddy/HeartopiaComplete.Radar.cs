@@ -1328,8 +1328,11 @@ namespace HeartopiaMod
                 }
 
                 List<IntPtr> components = this.bubbleRadarAuraComponentsBuffer;
+                List<uint> componentPins = new List<uint>();
                 components.Clear();
-                if (!this.TryEnumerateAuraMonoCollectionItems(componentsObj, components) || components.Count <= 0)
+                try
+                {
+                if (!this.TryEnumerateAuraMonoCollectionItems(componentsObj, components, componentPins) || components.Count <= 0)
                 {
                     return false;
                 }
@@ -1415,6 +1418,12 @@ namespace HeartopiaMod
                 }
 
                 return markerId != 0 && position != Vector3.zero;
+                }
+                finally
+                {
+                    FreeAuraMonoPins(componentPins);
+                    components.Clear();
+                }
             }
             catch (Exception ex)
             {

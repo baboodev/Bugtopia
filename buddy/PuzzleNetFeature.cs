@@ -393,15 +393,17 @@ namespace HeartopiaMod
                     }
 
                     List<IntPtr> components = new List<IntPtr>(32);
-                    if (!this.TryEnumerateAuraMonoCollectionItems(componentsObj, components) || components.Count <= 0)
-                    {
-                        continue;
-                    }
-
+                    List<uint> componentPins = new List<uint>();
                     bool hasBoard = false;
                     bool hasPiece = false;
                     uint belongBoardNetId = 0U;
                     int staticId = 0;
+                    try
+                    {
+                    if (!this.TryEnumerateAuraMonoCollectionItems(componentsObj, components, componentPins) || components.Count <= 0)
+                    {
+                        continue;
+                    }
                     for (int c = 0; c < components.Count && c < 128; c++)
                     {
                         IntPtr componentObj = components[c];
@@ -458,6 +460,11 @@ namespace HeartopiaMod
                                 this.TryGetMonoInt32Member(componentObj, "staticId", out staticId);
                             }
                         }
+                    }
+                    }
+                    finally
+                    {
+                        FreeAuraMonoPins(componentPins);
                     }
 
                     if (!hasBoard && (!hasPiece || belongBoardNetId == 0U))
@@ -1427,7 +1434,10 @@ namespace HeartopiaMod
         private void AddPuzzlePiecesFromAuraMonoCollection(IntPtr collectionObj)
         {
             List<IntPtr> items = new List<IntPtr>(128);
-            if (!this.TryEnumerateAuraMonoCollectionItems(collectionObj, items) || items.Count <= 0)
+            List<uint> itemPins = new List<uint>();
+            try
+            {
+            if (!this.TryEnumerateAuraMonoCollectionItems(collectionObj, items, itemPins) || items.Count <= 0)
             {
                 return;
             }
@@ -1448,8 +1458,18 @@ namespace HeartopiaMod
                 this.TryGetMonoInt32Member(itemObj, "sortOrder", out piece.SortOrder);
                 if (this.TryGetMonoObjectMember(itemObj, "mask", out IntPtr maskObj) && maskObj != IntPtr.Zero)
                 {
-                    piece.FirstIndex = this.GetPuzzleMaskFirstIndexMono(maskObj);
-                    piece.MaskCount = this.GetPuzzleMaskCountMono(maskObj);
+                    uint maskPin = AuraMonoPinNew(maskObj);
+                    if (maskPin != 0U)
+                    {
+                        itemPins.Add(maskPin);
+                        piece.FirstIndex = this.GetPuzzleMaskFirstIndexMono(maskObj);
+                        piece.MaskCount = this.GetPuzzleMaskCountMono(maskObj);
+                    }
+                    else
+                    {
+                        piece.FirstIndex = -1;
+                        piece.MaskCount = 0;
+                    }
                 }
                 else
                 {
@@ -1461,6 +1481,11 @@ namespace HeartopiaMod
                 {
                     this.puzzlePieces.Add(piece);
                 }
+            }
+            }
+            finally
+            {
+                FreeAuraMonoPins(itemPins);
             }
         }
 

@@ -1434,9 +1434,33 @@ namespace HeartopiaMod
             }
         }
 
+        private readonly Dictionary<string, AuraMonoObjectCache> auraMonoManagersModuleCache = new Dictionary<string, AuraMonoObjectCache>(StringComparer.Ordinal);
+        private int auraMonoManagersModuleCacheEpoch;
+
         private bool TryResolveAuraMonoModuleFromManagers(string fullTypeName, out IntPtr moduleObj)
         {
             moduleObj = IntPtr.Zero;
+            if (this.auraMonoManagersModuleCacheEpoch != auraMonoWorldEpoch)
+            {
+                foreach (KeyValuePair<string, AuraMonoObjectCache> staleEntry in this.auraMonoManagersModuleCache)
+                {
+                    AuraMonoObjectCache stale = staleEntry.Value;
+                    stale.Clear();
+                }
+
+                this.auraMonoManagersModuleCache.Clear();
+                this.auraMonoManagersModuleCacheEpoch = auraMonoWorldEpoch;
+            }
+            else if (!string.IsNullOrEmpty(fullTypeName)
+                && this.auraMonoManagersModuleCache.TryGetValue(fullTypeName, out AuraMonoObjectCache cachedModule))
+            {
+                bool cacheHit = cachedModule.TryGet(out moduleObj);
+                this.auraMonoManagersModuleCache[fullTypeName] = cachedModule;
+                if (cacheHit && moduleObj != IntPtr.Zero)
+                {
+                    return true;
+                }
+            }
             IntPtr managersClass = IntPtr.Zero;
             foreach (string managerTypeName in new[]
             {
@@ -1496,32 +1520,63 @@ namespace HeartopiaMod
             }
 
             List<IntPtr> modules = new List<IntPtr>();
-            if (!this.TryEnumerateAuraMonoCollectionItems(valuesObj, modules) || modules.Count == 0)
+            List<uint> modulePins = new List<uint>();
+            try
             {
-                this.AutoEatRepairLog("[DirectBackpackMono] Managers._moduleDic empty/unreadable for " + fullTypeName);
-                return false;
-            }
-            this.DirectBackpackVerboseLog("[DirectBackpackMono] Managers modules read. count=" + modules.Count + " target=" + fullTypeName);
-
-            string typeName = fullTypeName.Split('.').Last();
-            foreach (IntPtr candidate in modules)
-            {
-                if (candidate == IntPtr.Zero)
+                if (!this.TryEnumerateAuraMonoCollectionItems(valuesObj, modules, modulePins) || modules.Count == 0)
                 {
-                    continue;
+                    this.AutoEatRepairLog("[DirectBackpackMono] Managers._moduleDic empty/unreadable for " + fullTypeName);
+                    return false;
                 }
 
-                string className = this.GetAuraMonoClassDisplayName(auraMonoObjectGetClass(candidate));
-                if (!string.IsNullOrEmpty(className) && className.EndsWith(typeName, StringComparison.OrdinalIgnoreCase))
+                this.DirectBackpackVerboseLog("[DirectBackpackMono] Managers modules read. count=" + modules.Count + " target=" + fullTypeName);
+
+                string typeName = fullTypeName.Split('.').Last();
+                for (int i = 0; i < modules.Count; i++)
                 {
-                    moduleObj = candidate;
+                    IntPtr candidate = modules[i];
+                    if (candidate == IntPtr.Zero)
+                    {
+                        continue;
+                    }
+
+                    string className = this.GetAuraMonoClassDisplayName(auraMonoObjectGetClass(candidate));
+                    if (string.IsNullOrEmpty(className) || !className.EndsWith(typeName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    uint modulePin = i < modulePins.Count ? modulePins[i] : 0U;
+                    if (modulePin == 0U)
+                    {
+                        moduleObj = IntPtr.Zero;
+                        this.AutoEatRepairLog("[DirectBackpackMono] Managers module pin failed for " + fullTypeName);
+                        return false;
+                    }
+
+                    AuraMonoObjectCache stored = default(AuraMonoObjectCache);
+                    this.auraMonoManagersModuleCache.TryGetValue(fullTypeName, out stored);
+                    stored.Set(candidate);
+                    this.auraMonoManagersModuleCache[fullTypeName] = stored;
+                    if (!stored.TryGet(out moduleObj) || moduleObj == IntPtr.Zero)
+                    {
+                        this.auraMonoManagersModuleCache[fullTypeName] = stored;
+                        moduleObj = IntPtr.Zero;
+                        this.AutoEatRepairLog("[DirectBackpackMono] Managers module cache pin failed for " + fullTypeName);
+                        return false;
+                    }
+
                     this.DirectBackpackVerboseLog("[DirectBackpackMono] Module matched in Managers: " + className);
                     return true;
                 }
-            }
 
-            this.AutoEatRepairLog("[DirectBackpackMono] Module not found in Managers._moduleDic for " + fullTypeName);
-            return false;
+                this.AutoEatRepairLog("[DirectBackpackMono] Module not found in Managers._moduleDic for " + fullTypeName);
+                return false;
+            }
+            finally
+            {
+                FreeAuraMonoPins(modulePins);
+            }
         }
 
         private unsafe bool TryResolveAuraMonoModuleViaManagersGetModule(IntPtr managersClass, string fullTypeName, out IntPtr moduleObj)

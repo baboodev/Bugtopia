@@ -327,16 +327,24 @@ namespace HeartopiaMod
             string[] stateSuffixes = { "PlayerStateGround", "PlayerStateMove", "PlayerStateBase", "PlayerStateIdle", "PlayerState" };
             for (int i = 0; i < stateSuffixes.Length; i++)
             {
-                if (!this.TryFindAuraMonoPlayerState(stateSuffixes[i], out IntPtr stateObj) || stateObj == IntPtr.Zero)
+                System.Collections.Generic.List<uint> statePins = new System.Collections.Generic.List<uint>();
+                try
                 {
-                    continue;
-                }
+                    if (!this.TryFindAuraMonoPlayerState(stateSuffixes[i], statePins, out IntPtr stateObj) || stateObj == IntPtr.Zero)
+                    {
+                        continue;
+                    }
 
-                IntPtr onJump = this.FindAuraMonoMethodOnHierarchy(auraMonoObjectGetClass(stateObj), "OnJumpButton", 1);
-                if (onJump != IntPtr.Zero)
+                    IntPtr onJump = this.FindAuraMonoMethodOnHierarchy(auraMonoObjectGetClass(stateObj), "OnJumpButton", 1);
+                    if (onJump != IntPtr.Zero)
+                    {
+                        this.bunnyHopMonoOnJumpButtonMethod = onJump;
+                        break;
+                    }
+                }
+                finally
                 {
-                    this.bunnyHopMonoOnJumpButtonMethod = onJump;
-                    break;
+                    FreeAuraMonoPins(statePins);
                 }
             }
 
