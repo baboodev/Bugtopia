@@ -142,6 +142,9 @@ feature's worst bug (circling on a descent).
 
 ## 5. Escalation when stuck
 
+The **first** step on a stuck episode is a short **weave** along the corner bearing; everything below
+runs only if that weave does not close on the aim.
+
 **On land:** a single jump → a **5 m** back-off (by distance; the timeout is only a safety net) →
 turn and run-up → a **series of bunny hops** starting from a third of the remaining distance. The jump
 is repeated on every landing (`TryReadBunnyHopSurfaceState`), or it is swallowed mid-air and no chain

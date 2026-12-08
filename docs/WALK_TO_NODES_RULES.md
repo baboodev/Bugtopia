@@ -379,6 +379,12 @@ previous walk and is still turning and accelerating, so the first window reads a
 ground. One walk was declared wedged at 12.9 m one second after starting, and the press then proved
 there had never been an obstacle. **[M]**
 
+**2.15** On each stuck episode the **first** recovery is a **1.2 s weave** along the live corner
+bearing with a lateral oscillation (`FarmWalkWiggleLateral`); hop burst, swim probe, vehicle
+reverse-and-sidestep, forced re-path, and the stuck teleport run only after that weave fails to close
+on the aim (or while a drop is in flight). One weave per episode; real progress clears the spent flag
+for the next one. **[M]**
+
 ---
 
 ## 3. In a vehicle

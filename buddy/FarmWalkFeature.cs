@@ -406,6 +406,10 @@ namespace HeartopiaMod
         private const int FarmWalkUnstickAscending = 2;
         private const int FarmWalkUnstickProbing = 3;
         private const int FarmWalkUnstickHopBurst = 4;
+        private const int FarmWalkUnstickWiggle = 7;
+
+        private const float FarmWalkWiggleSeconds = 1.2f;
+        private const float FarmWalkWiggleLateral = 0.35f;
 
         // The retreat-and-chain burst that used to live here is gone. It reversed five metres and
         // then pushed at the node while pulsing the jump — and pushing INTO a blocker suppresses the
@@ -964,6 +968,13 @@ namespace HeartopiaMod
         private IntPtr farmSwimLocomotionClass;
         private IntPtr farmSwimSetVerticalMethod;
         private int farmWalkStuckStrikes;
+        private bool farmWalkWiggleSpent;
+        private bool farmWalkWiggleHandOff;
+        private bool farmWalkWiggleFromStuckSampler;
+        private Vector3 farmWalkWiggleAim;
+        private float farmWalkWiggleStartDistance;
+        private float farmWalkWiggleStartedAt;
+        private int farmWalkWiggleCornerIndex;
         private float farmWalkDeadline;
         private bool farmWalkActive;
 
@@ -1124,6 +1135,8 @@ namespace HeartopiaMod
             this.farmWalkDropUntil = 0f;
             this.farmWalkDropAirborne = false;
             this.farmWalkStuckStrikes = 0;
+            this.farmWalkWiggleSpent = false;
+            this.farmWalkWiggleHandOff = false;
             this.farmWalkLastSample = selfPos;
             this.farmWalkNextStuckSampleAt = Time.unscaledTime + FarmWalkStuckSampleInterval;
             this.farmWalkNextRepathAt = Time.unscaledTime + FarmWalkRepathInterval;
@@ -2116,6 +2129,15 @@ namespace HeartopiaMod
                 {
                     this.farmWalkBestAt = now; // vertical progress IS progress
                 }
+                else if (!this.farmWalkWiggleSpent
+                    && this.farmWalkUnstickPhase == FarmWalkUnstickIdle
+                    && !dropping)
+                {
+                    Vector3 wiggleAim = this.farmWalkCornerIndex < this.farmWalkCorners.Count
+                        ? this.farmWalkCorners[this.farmWalkCornerIndex]
+                        : this.farmWalkTarget;
+                    this.BeginFarmWalkWiggle(selfPos, now, wiggleAim, fromStuckSampler: false);
+                }
                 else if (this.farmWalkHopBurstsUsed < FarmWalkMaxHopBursts && !this.farmWalkIsSwimming)
                 {
                     // Same reason as the other two sites: a lone impulse under a held axis does not
@@ -2629,6 +2651,13 @@ namespace HeartopiaMod
 
                 delta = GetFarmWalkProbeDirection(this.farmWalkProbeIndex);
             }
+            else if (this.farmWalkUnstickPhase == FarmWalkUnstickWiggle)
+            {
+                float elapsed = Time.unscaledTime - this.farmWalkWiggleStartedAt;
+                Vector3 lateral = Vector3.Cross(Vector3.up, delta) * FarmWalkWiggleLateral
+                    * Mathf.Sin(2f * Mathf.PI * elapsed / FarmWalkStuckSampleInterval);
+                delta = (delta + lateral).normalized;
+            }
 
             // Dash brake: reverse and BYPASS the smoothing. The whole point is to present the
             // locomotion with a large angle between its current move direction and the fed one —
@@ -2755,7 +2784,12 @@ namespace HeartopiaMod
         // finished walk in the same frame.
         private bool SampleFarmWalkProgress(Vector3 selfPos, float now)
         {
-            if (now < this.farmWalkNextStuckSampleAt)
+            bool wiggleHandOff = this.farmWalkWiggleHandOff;
+            if (wiggleHandOff)
+            {
+                this.farmWalkWiggleHandOff = false;
+            }
+            else if (now < this.farmWalkNextStuckSampleAt)
             {
                 return false;
             }
@@ -2770,7 +2804,7 @@ namespace HeartopiaMod
             //     02:10:08  wedged at 12,9m on foot — escape 1/3
             //     02:10:13  pressed 45 deg and ran 3,52m without wedging — nothing is blocking us
             // An escape, three jumps and six seconds spent proving there was never an obstacle.
-            if (now - this.farmWalkStartedAt < FarmWalkStuckGraceSeconds)
+            if (!wiggleHandOff && now - this.farmWalkStartedAt < FarmWalkStuckGraceSeconds)
             {
                 this.farmWalkNextStuckSampleAt = now + FarmWalkStuckSampleInterval;
                 this.farmWalkLastSample = selfPos;
@@ -2779,22 +2813,27 @@ namespace HeartopiaMod
 
             this.farmWalkNextStuckSampleAt = now + FarmWalkStuckSampleInterval;
 
-            // 3-D displacement, not horizontal. A dive or an obstacle ascent is pure vertical
-            // motion: measured horizontally it reads as 0.00 m and the walker declares itself stuck
-            // while it is in fact descending 12 m to a sea grape.
-            float progress = Distance3D(selfPos, this.farmWalkLastSample);
-            this.farmWalkLastSample = selfPos;
-
-            if (progress >= FarmWalkStuckMinProgress)
+            float progress = 0f;
+            if (!wiggleHandOff)
             {
-                this.farmWalkStuckStrikes = 0;
+                // 3-D displacement, not horizontal. A dive or an obstacle ascent is pure vertical
+                // motion: measured horizontally it reads as 0.00 m and the walker declares itself stuck
+                // while it is in fact descending 12 m to a sea grape.
+                progress = Distance3D(selfPos, this.farmWalkLastSample);
+                this.farmWalkLastSample = selfPos;
 
-                // Real movement is also what tells the vehicle its last obstacle is behind it.
-                this.NoteFarmWalkVehicleProgress(selfPos);
-                return false;
+                if (progress >= FarmWalkStuckMinProgress)
+                {
+                    this.farmWalkStuckStrikes = 0;
+                    this.farmWalkWiggleSpent = false;
+
+                    // Real movement is also what tells the vehicle its last obstacle is behind it.
+                    this.NoteFarmWalkVehicleProgress(selfPos);
+                    return false;
+                }
+
+                this.farmWalkStuckStrikes++;
             }
-
-            this.farmWalkStuckStrikes++;
 
             // Close to the resource and not closing: the remaining metres are vertical or otherwise
             // unwalkable. Re-pathing cannot help — the graph has no node that close — so hop the
@@ -2829,6 +2868,11 @@ namespace HeartopiaMod
                         + "m) — inside the aura reach, not jumping at the height",
                         teleport: false);
                     return true;
+                }
+
+                if (this.TryBeginFarmWalkWiggleIfDue(selfPos, now, fromStuckSampler: true))
+                {
+                    return false;
                 }
 
                 // ⚠️ NOT TryFarmWalkJump. That fires a lone impulse while the walker is still
@@ -2896,6 +2940,11 @@ namespace HeartopiaMod
                     + Distance3D(selfPos, this.farmWalkTarget).ToString("F1") + "m, dy="
                     + (this.farmWalkTarget.y - selfPos.y).ToString("F1") + "m)" + vertical, teleport: true);
                 return true;
+            }
+
+            if (this.TryBeginFarmWalkWiggleIfDue(selfPos, now, fromStuckSampler: true))
+            {
+                return false;
             }
 
             if (this.farmWalkStuckStrikes < FarmWalkStuckStrikeLimit)
@@ -4040,6 +4089,89 @@ namespace HeartopiaMod
             return closing;
         }
 
+        private bool TryBeginFarmWalkWiggleIfDue(Vector3 selfPos, float now, bool fromStuckSampler)
+        {
+            if (this.farmWalkWiggleSpent
+                || this.farmWalkUnstickPhase != FarmWalkUnstickIdle
+                || now < this.farmWalkDropUntil)
+            {
+                return false;
+            }
+
+            Vector3 aim = this.farmWalkTarget;
+            if (Distance3D(selfPos, this.farmWalkTarget) > FarmWalkFinalApproachDistance
+                && this.farmWalkCornerIndex < this.farmWalkCorners.Count)
+            {
+                aim = this.farmWalkCorners[this.farmWalkCornerIndex];
+            }
+
+            this.BeginFarmWalkWiggle(selfPos, now, aim, fromStuckSampler);
+            return true;
+        }
+
+        private void BeginFarmWalkWiggle(Vector3 selfPos, float now, Vector3 aim, bool fromStuckSampler)
+        {
+            this.farmWalkWiggleFromStuckSampler = fromStuckSampler;
+            this.farmWalkWiggleAim = aim;
+            this.farmWalkWiggleStartDistance = HorizontalDistance(selfPos, aim);
+            this.farmWalkWiggleStartedAt = now;
+            this.farmWalkWiggleCornerIndex = this.farmWalkCornerIndex;
+            this.farmWalkUnstickPhase = FarmWalkUnstickWiggle;
+            this.farmWalkUnstickPhaseUntil = now + FarmWalkWiggleSeconds;
+            ModLogger.Msg("[FarmWalk] " + this.farmWalkLabel + ": stuck — weaving "
+                + FarmWalkWiggleSeconds.ToString("F1") + "s toward "
+                + this.farmWalkWiggleStartDistance.ToString("F1") + "m off aim"
+                + (fromStuckSampler ? " (displacement sampler)" : " (not closing)") + ".");
+        }
+
+        private void ReleaseFarmWalkWiggleProgress(Vector3 selfPos, float now)
+        {
+            this.farmWalkUnstickPhase = FarmWalkUnstickIdle;
+            this.farmWalkStuckStrikes = 0;
+            this.farmWalkWiggleSpent = false;
+            this.farmWalkLastSample = selfPos;
+            this.farmWalkNextStuckSampleAt = now + FarmWalkStuckSampleInterval;
+        }
+
+        private void EndFarmWalkWiggleTimeout(Vector3 selfPos, float now)
+        {
+            this.farmWalkUnstickPhase = FarmWalkUnstickIdle;
+            this.farmWalkWiggleSpent = true;
+            this.farmWalkLastSample = selfPos;
+
+            if (this.farmWalkWiggleFromStuckSampler)
+            {
+                this.farmWalkWiggleHandOff = true;
+                this.farmWalkNextStuckSampleAt = now;
+            }
+            else
+            {
+                this.farmWalkBestAt = now - FarmWalkNoClosingTimeout * 0.5f;
+                this.farmWalkNextStuckSampleAt = now + FarmWalkStuckSampleInterval;
+            }
+        }
+
+        private void UpdateFarmWalkWiggle(Vector3 selfPos, float now)
+        {
+            if (this.farmWalkCornerIndex > this.farmWalkWiggleCornerIndex)
+            {
+                this.ReleaseFarmWalkWiggleProgress(selfPos, now);
+                return;
+            }
+
+            float distance = HorizontalDistance(selfPos, this.farmWalkWiggleAim);
+            if (distance <= this.farmWalkWiggleStartDistance - FarmWalkStuckMinProgress)
+            {
+                this.ReleaseFarmWalkWiggleProgress(selfPos, now);
+                return;
+            }
+
+            if (now >= this.farmWalkUnstickPhaseUntil)
+            {
+                this.EndFarmWalkWiggleTimeout(selfPos, now);
+            }
+        }
+
         // Advance the underwater unstick sequence: back off 5 m, then ascend, then resume.
         // Back-off ends on DISTANCE (the point of it) with the timeout only as a guard, so being
         // blocked backwards too cannot wedge the sequence.
@@ -4115,6 +4247,12 @@ namespace HeartopiaMod
             if (this.farmWalkUnstickPhase == FarmWalkUnstickHopBurst)
             {
                 this.UpdateFarmWalkHopBurst(selfPos, now);
+                return;
+            }
+
+            if (this.farmWalkUnstickPhase == FarmWalkUnstickWiggle)
+            {
+                this.UpdateFarmWalkWiggle(selfPos, now);
                 return;
             }
 
