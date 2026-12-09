@@ -3427,7 +3427,6 @@ namespace HeartopiaMod
 
             // Pause resource farm teleports while repairing to avoid overlapping actions
             this.resourceRepairPauseUntil = Time.time + this.resourceAutoRepairPauseSeconds;
-            InsectNetFarm.NotifyRepairTriggered();
         }
 
         void StartAutoEat(bool forceSingleUse = false)
@@ -3444,7 +3443,6 @@ namespace HeartopiaMod
             autoEatAttempts = 0;
             autoEatForceSingleUse = forceSingleUse;
             autoEatStepTimer = Time.unscaledTime;
-            InsectNetFarm.NotifyAutoEatTriggered();
         }
 
 

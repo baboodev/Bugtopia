@@ -445,14 +445,8 @@ namespace HeartopiaMod
             data.insectCatchCooldown = InsectNetFarm.GetCatchCooldown();
             data.insectScanRange = InsectNetFarm.GetScanRange();
             data.insectBatchSize = InsectNetFarm.GetBatchSize();
-            data.insectTeleportEnabled = InsectNetFarm.GetTeleportEnabled();
             data.insectSpawnNearPlayerEnabled = InsectNetFarm.GetSpawnNearPlayerEnabled();
             data.insectCatchPositionAheadEnabled = InsectNetFarm.GetCatchPositionAheadEnabled();
-            data.insectPauseTeleportOnTriggersEnabled = InsectNetFarm.GetPauseTeleportOnTriggersEnabled();
-            data.insectPauseTeleportOnRepairEnabled = InsectNetFarm.GetPauseTeleportOnRepairEnabled();
-            data.insectPauseTeleportOnEatEnabled = InsectNetFarm.GetPauseTeleportOnEatEnabled();
-            data.insectRepairTeleportPauseSeconds = InsectNetFarm.GetRepairTeleportPauseSeconds();
-            data.insectEatTeleportPauseSeconds = InsectNetFarm.GetEatTeleportPauseSeconds();
             data.insectsIgnoreAlert = this.insectsIgnoreAlert;
             data.combinedFarmEnabled = CombinedFarmFeature.GetCoordinationEnabled();
             data.combinedFarmRepairStowedTools = CombinedFarmFeature.GetRepairStowedToolsEnabled();
@@ -977,21 +971,8 @@ namespace HeartopiaMod
             {
                 InsectNetFarm.SetBatchSize(data.insectBatchSize);
             }
-            InsectNetFarm.SetTeleportEnabled(data.insectTeleportEnabled);
             InsectNetFarm.SetSpawnNearPlayerEnabled(data.insectSpawnNearPlayerEnabled);
             InsectNetFarm.SetCatchPositionAheadEnabled(data.insectCatchPositionAheadEnabled);
-            InsectNetFarm.SetPauseTeleportOnTriggersEnabled(
-                data.insectPauseTeleportOnTriggersEnabled ||
-                data.insectPauseTeleportOnRepairEnabled ||
-                data.insectPauseTeleportOnEatEnabled);
-            if (data.insectRepairTeleportPauseSeconds > 0f)
-            {
-                InsectNetFarm.SetRepairTeleportPauseSeconds(data.insectRepairTeleportPauseSeconds);
-            }
-            if (data.insectEatTeleportPauseSeconds > 0f)
-            {
-                InsectNetFarm.SetEatTeleportPauseSeconds(data.insectEatTeleportPauseSeconds);
-            }
             this.insectsIgnoreAlert = data.insectsIgnoreAlert;
             this.RequestCalmCreaturesApply();
             CombinedFarmFeature.SetCoordinationEnabled(data.combinedFarmEnabled);
@@ -1348,14 +1329,8 @@ namespace HeartopiaMod
                         else if (line.Contains("insectCatchCooldown")) InsectNetFarm.SetCatchCooldown(GetJsonFloat(line, "\"insectCatchCooldown\":"));
                         else if (line.Contains("insectScanRange")) InsectNetFarm.SetScanRange(GetJsonFloat(line, "\"insectScanRange\":"));
                         else if (line.Contains("insectBatchSize")) InsectNetFarm.SetBatchSize(GetJsonInt(line, "\"insectBatchSize\":"));
-                        else if (line.Contains("insectTeleportEnabled")) InsectNetFarm.SetTeleportEnabled(GetJsonInt(line, "\"insectTeleportEnabled\":") != 0);
                         else if (line.Contains("insectSpawnNearPlayerEnabled")) InsectNetFarm.SetSpawnNearPlayerEnabled(GetJsonInt(line, "\"insectSpawnNearPlayerEnabled\":") != 0);
                         else if (line.Contains("insectCatchPositionAheadEnabled")) InsectNetFarm.SetCatchPositionAheadEnabled(GetJsonInt(line, "\"insectCatchPositionAheadEnabled\":") != 0);
-                        else if (line.Contains("insectPauseTeleportOnTriggersEnabled")) InsectNetFarm.SetPauseTeleportOnTriggersEnabled(GetJsonInt(line, "\"insectPauseTeleportOnTriggersEnabled\":") != 0);
-                        else if (line.Contains("insectPauseTeleportOnRepairEnabled")) InsectNetFarm.SetPauseTeleportOnRepairEnabled(GetJsonInt(line, "\"insectPauseTeleportOnRepairEnabled\":") != 0);
-                        else if (line.Contains("insectPauseTeleportOnEatEnabled")) InsectNetFarm.SetPauseTeleportOnEatEnabled(GetJsonInt(line, "\"insectPauseTeleportOnEatEnabled\":") != 0);
-                        else if (line.Contains("insectRepairTeleportPauseSeconds")) InsectNetFarm.SetRepairTeleportPauseSeconds(GetJsonFloat(line, "\"insectRepairTeleportPauseSeconds\":"));
-                        else if (line.Contains("insectEatTeleportPauseSeconds")) InsectNetFarm.SetEatTeleportPauseSeconds(GetJsonFloat(line, "\"insectEatTeleportPauseSeconds\":"));
                         else if (line.Contains("combinedFarmEnabled")) CombinedFarmFeature.SetCoordinationEnabled(GetJsonInt(line, "\"combinedFarmEnabled\":") != 0);
                         else if (line.Contains("combinedFarmRepairStowedTools")) CombinedFarmFeature.SetRepairStowedToolsEnabled(GetJsonInt(line, "\"combinedFarmRepairStowedTools\":") != 0);
                         else if (line.Contains("combinedFarmEmptySliceSeconds")) CombinedFarmFeature.SetEmptySliceSeconds(GetJsonFloat(line, "\"combinedFarmEmptySliceSeconds\":"));

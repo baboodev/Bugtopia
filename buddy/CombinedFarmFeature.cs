@@ -34,8 +34,8 @@ namespace HeartopiaMod
     //   * the handhold — via per-farm suspend + FarmToolBroker (phase 1),
     //   * the repair pause — a serial equip→repair cycle, because the restore aura only ever fixes
     //     the tool in hand, so the two stowed tools would otherwise wear down invisibly (phase 2),
-    //   * movement — an anchor at the fishing spot that bounds the insect farm's teleports and gates
-    //     route hops to the Fish slice (phase 3).
+    //   * movement — an anchor at the fishing spot that gates gather-route hops to the Fish slice
+    //     (phase 3).
     // Settings live in Resource Gathering → Combined (phase 4).
     public static class CombinedFarmFeature
     {
@@ -72,10 +72,7 @@ namespace HeartopiaMod
                 case FarmSlice.Fish:
                     return AutoFishingFarm.GetDetectRange();
                 case FarmSlice.Insect:
-                    // Teleport mode changes what "reachable" means: the farm hops to the nearest
-                    // loaded insect whatever the distance (its scan range then only bounds the catch
-                    // it performs on arrival), so no radius gate applies. 0 = unlimited.
-                    return InsectNetFarm.GetTeleportEnabled() ? 0f : InsectNetFarm.GetScanRange();
+                    return InsectNetFarm.GetScanRange();
                 case FarmSlice.Bird:
                     return BirdNetFarm.GetScanRange();
                 default:
@@ -382,18 +379,13 @@ namespace HeartopiaMod
         }
 
         // ── Movement arbitration (phase 3) ───────────────────────────────────────────────────────
-        // Two of the farms move the player: the insect farm teleports (to its target, and along a
-        // 55-point patrol when the area is empty) and GatherLocationsFeature hops between gather spots.
-        // Run them together and they undo each other — the insect patrol walks away from the water
-        // the route just picked. Suspension already stops the inactive farm from moving; what is left
-        // is bounding what the ACTIVE one may do.
+        // GatherLocationsFeature hops between gather spots. Suspension already stops the inactive
+        // farm from acting; the anchor bounds where route hops may land while combined farming
+        // keeps a fish slice active at a spot.
         //
-        // The rule is an ANCHOR, not a per-farm special case: while fishing is one of the enabled
-        // farms, the anchor is the fishing spot (refreshed continuously while the Fish slice runs, so
-        // it follows the player's own repositioning), and any move must land within its radius. That
-        // lets the insect slice hop to nearby targets but refuses the long patrol jumps that would
-        // abandon the spot. With no fishing farm enabled there is nothing to protect and roaming is
-        // unrestricted — the pre-coordinator behaviour.
+        // The rule is an ANCHOR: while fishing is one of the enabled farms, the anchor is the
+        // fishing spot (refreshed continuously while the Fish slice runs), and any gated move must
+        // land within its radius. With no fishing farm enabled there is nothing to protect.
         private const float MoveAnchorMinRadius = 20f;
         private static Vector3 moveAnchor;
         private static bool hasMoveAnchor;
@@ -435,8 +427,6 @@ namespace HeartopiaMod
             }
 
             // The restore aura is a circle on the ground — stepping out of it wastes the kit.
-            // (InsectNetFarm checks this itself too; keeping it here makes the rule one-sided-safe
-            // for any future mover.)
             if (!hasMoveAnchor || !AutoFishingFarm.IsEnabled)
             {
                 return true;

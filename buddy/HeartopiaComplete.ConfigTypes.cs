@@ -474,14 +474,8 @@ namespace HeartopiaMod
             public float insectCatchCooldown;
             public float insectScanRange;
             public int insectBatchSize = 3;
-            public bool insectTeleportEnabled = true;
             public bool insectSpawnNearPlayerEnabled;
             public bool insectCatchPositionAheadEnabled;
-            public bool insectPauseTeleportOnTriggersEnabled;
-            public bool insectPauseTeleportOnRepairEnabled;
-            public bool insectPauseTeleportOnEatEnabled;
-            public float insectRepairTeleportPauseSeconds;
-            public float insectEatTeleportPauseSeconds;
             public bool insectsIgnoreAlert;
 
             // Combined Farming (CombinedFarmFeature). Negative/empty = "not in this file yet", so an

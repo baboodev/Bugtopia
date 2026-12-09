@@ -31,12 +31,12 @@ namespace HeartopiaMod
     // drawer's own `num +=` cursor chain ONCE at build time. No RelayoutOnSignatureChange
     // machinery — nothing ever moves or hides.
     //
-    // The five sliders are genuinely uniform in SHAPE (label+range+get/set+save, no cross-field
-    // side effects) but not in NUMBERS, so they are one data-driven binding array + loop (the
-    // Logging/Game-UI array precedent) instead of five handwritten blocks. Multi-Catch Limit is
-    // the one INT slider (source: Mathf.Clamp(Mathf.RoundToInt(...), 1, 10), InsectNetFarm.cs:333)
-    // and keeps its int semantics via the entry's IsInteger flag; the three F1 sliders round to
-    // tenths (the Game-UI round's 0.1 idiom), Scan Range to wholes (Fishing's Scan Range idiom).
+    // The three sliders are genuinely uniform in SHAPE (label+range+get/set+save, no cross-field
+    // side effects) so they are one data-driven binding array + loop (the Logging/Game-UI array
+    // precedent) instead of three handwritten blocks. Multi-Catch Limit is the one INT slider
+    // (source: Mathf.Clamp(Mathf.RoundToInt(...), 1, 10), InsectNetFarm.cs:333) and keeps its
+    // int semantics via the entry's IsInteger flag; Catch Cooldown rounds to tenths (F1), Scan
+    // Range to wholes (Fishing's Scan Range idiom).
     //
     // Source oddities carried over knowingly:
     //  - Each IMGUI slider block writes the raw field FIRST and then — on change — calls the
@@ -45,14 +45,10 @@ namespace HeartopiaMod
     //    the public setter ONCE with the rounded value on an actual change, then
     //    SaveKeybinds(false) (each block's change-guarded save; the private Log() calls are debug
     //    output, deliberately not reproduced — same as every prior round).
-    //  - The Eat Teleport Pause SLIDER runs 0.5-15.2 while its setter clamps 0.5-15 — kept
-    //    exactly (deliberately NOT "fixed" into consistency): dragging into the 15.0-15.2 dead
-    //    zone stores 15 and the per-frame re-sync snaps the knob back, the same clamp-after-write
-    //    tug the IMGUI twin produces there on its own next frame.
     //
     // Cross-surface sync cadence: every gated frame (shell visible + Resource Gathering tab +
-    // Insects sub-tab, via the Foraging round's shared gate) re-sync all 3 toggles
-    // (SetIsOnWithoutNotify) and all 5 sliders (SetValueWithoutNotify — NEVER the plain setters;
+    // Insects sub-tab, via the Foraging round's shared gate) re-sync all toggles
+    // (SetIsOnWithoutNotify) and all 3 sliders (SetValueWithoutNotify — NEVER the plain setters;
     // SetEnabled resets sessionCatchCount and tool state) and refresh every label text via
     // cached-string diffs — Status/Tool/Caught change from background farm activity, not just
     // user edits, and the slider value labels are cheap. No 0.5s throttle tier this round:
@@ -77,9 +73,6 @@ namespace HeartopiaMod
             public string ToolShown;
             public GameObject CaughtLabel;
             public string CaughtShown;
-            public Toggle TeleportToggle;
-            public GameObject TeleportRiskMark;   // shown while Teleport is on
-            public Toggle PauseTriggersToggle;
             public Toggle SpawnNearPlayerToggle;
             public Toggle CatchPositionAheadToggle;
             public Toggle IgnoreAlertToggle;
@@ -97,14 +90,13 @@ namespace HeartopiaMod
 
         // One slider binding — label format + the SOURCE slider's own bounds + rounding rule +
         // get/set over InsectNetFarm's public accessors, NOTHING else (the source blocks have no
-        // cross-field side effects). Four float entries and one int entry share the shape:
+        // cross-field side effects). Two float entries and one int entry share the shape:
         //  - IsInteger (Multi-Catch Limit only): Mathf.Clamp(Mathf.RoundToInt(v), Min, Max) —
         //    the source's own int rule (InsectNetFarm.cs:333) — and a wholeNumbers UGUI slider.
         //  - Decimals = 1: round to tenths (the F1-displayed seconds sliders).
         //  - Decimals = 0: round to wholes (Scan Range; also gets a wholeNumbers slider so the
         //    knob snaps natively, Fishing's Scan Range precedent).
-        // Set receives the ALREADY-rounded value; every setter's own clamp matches Min..Max
-        // except Eat's deliberate 15.2-vs-15 mismatch (see file header).
+        // Set receives the ALREADY-rounded value; every setter's own clamp matches Min..Max.
         private struct UguiInsectsSliderBinding
         {
             public string LabelFormat;            // LF format over the live getter value
@@ -122,22 +114,6 @@ namespace HeartopiaMod
         {
             return new UguiInsectsSliderBinding[]
             {
-                // InsectNetFarm.cs:282-292.
-                new UguiInsectsSliderBinding
-                {
-                    LabelFormat = "Repair Teleport Pause: {0:F1}s", Min = 0.5f, Max = 60.2f,
-                    Decimals = 1, IsInteger = false,
-                    Get = () => InsectNetFarm.GetRepairTeleportPauseSeconds(),
-                    Set = v => InsectNetFarm.SetRepairTeleportPauseSeconds(v)
-                },
-                // InsectNetFarm.cs:294-304 — slider max 15.2, setter clamp 15 (kept, see header).
-                new UguiInsectsSliderBinding
-                {
-                    LabelFormat = "Eat Teleport Pause: {0:F1}s", Min = 0.5f, Max = 15.2f,
-                    Decimals = 1, IsInteger = false,
-                    Get = () => InsectNetFarm.GetEatTeleportPauseSeconds(),
-                    Set = v => InsectNetFarm.SetEatTeleportPauseSeconds(v)
-                },
                 // InsectNetFarm.cs:306-316.
                 new UguiInsectsSliderBinding
                 {
@@ -182,10 +158,8 @@ namespace HeartopiaMod
         // y=8 / x=16 (Fishing convention: x=16 after the 4px viewport inset sits at the IMGUI
         // drawer's visual x=20). Fixed chain, annotated with the running IMGUI cursor:
         //   8 header +28 → 36 equip +42 → 78 enabled +30 → 108 status +24 → 132 tool +24 →
-        //   156 caught +24 → 180 teleport +30 → 210 pause +30 → 240 slider block, five of
-        //   (label +22, slider +30) → 500 = the source's own returned cursor (DrawSection
-        //   returns bare num — no bottom margin; the IMGUI tab height is a separate 980f
-        //   estimate in CalculateAutoFarmTabHeight, not derived from this).
+        //   156 caught +24 → 180 magnet +30 → 210 extend +30 → 240 ignore +30 → 270 slider
+        //   block, three of (label +22, slider +30) → 410 = scroll content height.
         // ----------------------------------------------------------------------------------------
 
         private GameObject BuildUguiShellInsectsContent(Transform parent, float x, float y, float w, float h)
@@ -252,44 +226,28 @@ namespace HeartopiaMod
             handle.CaughtLabel = this.CreateUguiBodyLabel(scrollContent, "CaughtLabel", handle.CaughtShown, 12f);
             PlaceUguiTopLeft(handle.CaughtLabel, 16f, 156f, 360f, 20f);
 
-            // InsectNetFarm.cs:262-269.
-            handle.TeleportToggle = this.CreateUguiCheckbox(scrollContent, "TeleportToggle",
-                this.L("Teleport"), InsectNetFarm.GetTeleportEnabled(),
-                new System.Action<bool>(this.OnUguiInsectsTeleportToggled));
-            PlaceUguiTopLeft(handle.TeleportToggle.gameObject, 16f, 180f, 280f, 25f);
-            // Warp-then-catch: flagged while on. The 16px gutter keeps the mark inside the viewport,
-            // so it stays masked and needs no scroll check.
-            handle.TeleportRiskMark = this.CreateUguiRiskMark(handle.TeleportToggle, -12f, false);
-            SyncUguiRiskMark(handle.TeleportRiskMark, null, 0f, 0f, InsectNetFarm.GetTeleportEnabled());
-
-            // InsectNetFarm.cs:271-280.
-            handle.PauseTriggersToggle = this.CreateUguiCheckbox(scrollContent, "PauseTriggersToggle",
-                this.L("Pause Teleport On Eat / Repair"), InsectNetFarm.GetPauseTeleportOnTriggersEnabled(),
-                new System.Action<bool>(this.OnUguiInsectsPauseTriggersToggled));
-            PlaceUguiTopLeft(handle.PauseTriggersToggle.gameObject, 16f, 210f, 280f, 25f);
-
             handle.SpawnNearPlayerToggle = this.CreateUguiCheckbox(scrollContent, "SpawnNearPlayerToggle",
                 this.L("Insect magnet"), InsectNetFarm.GetSpawnNearPlayerEnabled(),
                 new System.Action<bool>(this.OnUguiInsectsSpawnNearPlayerToggled));
-            PlaceUguiTopLeft(handle.SpawnNearPlayerToggle.gameObject, 16f, 240f, 280f, 25f);
+            PlaceUguiTopLeft(handle.SpawnNearPlayerToggle.gameObject, 16f, 180f, 280f, 25f);
 
             handle.CatchPositionAheadToggle = this.CreateUguiCheckbox(scrollContent, "CatchPositionAheadToggle",
                 this.L("Extend catch range"), InsectNetFarm.GetCatchPositionAheadEnabled(),
                 new System.Action<bool>(this.OnUguiInsectsCatchPositionAheadToggled));
-            PlaceUguiTopLeft(handle.CatchPositionAheadToggle.gameObject, 16f, 270f, 320f, 25f);
+            PlaceUguiTopLeft(handle.CatchPositionAheadToggle.gameObject, 16f, 210f, 320f, 25f);
 
             handle.IgnoreAlertToggle = this.CreateUguiCheckbox(scrollContent, "IgnoreAlertToggle",
                 this.L("Ignore insect alert"), this.insectsIgnoreAlert,
                 new System.Action<bool>(this.OnUguiInsectsIgnoreAlertToggled));
-            PlaceUguiTopLeft(handle.IgnoreAlertToggle.gameObject, 16f, 300f, 280f, 25f);
+            PlaceUguiTopLeft(handle.IgnoreAlertToggle.gameObject, 16f, 240f, 280f, 25f);
 
-            // InsectNetFarm.cs:282-340 — the five slider blocks, one loop over the binding array.
+            // InsectNetFarm.cs:282-340 — the three slider blocks, one loop over the binding array.
             // The change closure captures the array element directly (not the handle, which is
             // still null until assigned below): the delegates target static InsectNetFarm state,
             // so a stale closure after a shell rebuild behaves identically anyway.
             UguiInsectsSliderBinding[] bindings = BuildUguiInsectsSliderBindings();
             handle.SliderBindings = bindings;
-            float yCur = 330f;
+            float yCur = 270f;
             for (int i = 0; i < bindings.Length; i++)
             {
                 int indexCopy = i; // capture a copy for the change closure
@@ -309,7 +267,7 @@ namespace HeartopiaMod
                 yCur += 30f;
             }
 
-            // yCur = 590 here = extra checkbox rows (magnet, extend catch, ignore alert) + five slider blocks.
+            // yCur = 410 here = magnet/extend/ignore rows + three slider blocks.
             this.SetUguiScrollContentHeight(scrollContent, yCur);
 
             handle.Root = block;
@@ -336,9 +294,6 @@ namespace HeartopiaMod
                 // setters would replay side effects (SetEnabled captures/restores the equipped
                 // tool and resets sessionCatchCount on disable).
                 this.SyncUguiToggleFromField(handle.EnabledToggle, InsectNetFarm.IsEnabled);
-                this.SyncUguiToggleFromField(handle.TeleportToggle, InsectNetFarm.GetTeleportEnabled());
-                SyncUguiRiskMark(handle.TeleportRiskMark, null, 0f, 0f, InsectNetFarm.GetTeleportEnabled());
-                this.SyncUguiToggleFromField(handle.PauseTriggersToggle, InsectNetFarm.GetPauseTeleportOnTriggersEnabled());
                 this.SyncUguiToggleFromField(handle.SpawnNearPlayerToggle, InsectNetFarm.GetSpawnNearPlayerEnabled());
                 this.SyncUguiToggleFromField(handle.CatchPositionAheadToggle, InsectNetFarm.GetCatchPositionAheadEnabled());
                 this.SyncUguiToggleFromField(handle.IgnoreAlertToggle, this.insectsIgnoreAlert);
@@ -405,31 +360,6 @@ namespace HeartopiaMod
             InsectNetFarm.SetEnabled(value, this);
         }
 
-        // InsectNetFarm.cs:262-269 — the source writes the field via the drawer and saves on
-        // change; SetTeleportEnabled is that field write's public equivalent (no clamp, no side
-        // effects).
-        private void OnUguiInsectsTeleportToggled(bool value)
-        {
-            if (value == InsectNetFarm.GetTeleportEnabled())
-            {
-                return;
-            }
-            InsectNetFarm.SetTeleportEnabled(value);
-            try { this.SaveKeybinds(false); } catch { }
-        }
-
-        // InsectNetFarm.cs:271-280 — the getter is the OR of the repair/eat flags and the setter
-        // writes both, exactly like the IMGUI toggle's combined view.
-        private void OnUguiInsectsPauseTriggersToggled(bool value)
-        {
-            if (value == InsectNetFarm.GetPauseTeleportOnTriggersEnabled())
-            {
-                return;
-            }
-            InsectNetFarm.SetPauseTeleportOnTriggersEnabled(value);
-            try { this.SaveKeybinds(false); } catch { }
-        }
-
         private void OnUguiInsectsSpawnNearPlayerToggled(bool value)
         {
             if (value == InsectNetFarm.GetSpawnNearPlayerEnabled())
@@ -457,7 +387,7 @@ namespace HeartopiaMod
             this.SaveAllSettings();
         }
 
-        // InsectNetFarm.cs:282-340 — shared by all five sliders. Round per the entry's rule
+        // InsectNetFarm.cs:282-340 — shared by all three sliders. Round per the entry's rule
         // FIRST (UGUI fires continuously during a drag; rounding before the change-guard is what
         // keeps the setter+save from firing on every micro-move), then setter + save only on an
         // actual change (each source block's `if (changed) { Set...; Save; }` pattern).
