@@ -183,6 +183,10 @@ Why the split exists: every subsystem used to route *all* output through its swi
 single accidental event-subscription line, and the run could only be reconstructed from
 `FpsWatch` phase timings and lazily-installed event hooks.
 
+For support, read the startup `[Config] load` lines plus any later `[Config] change` lines in the
+same log: an enabled bool not listed is off, and `fpsWatchdogDisabled` is always printed as
+`true` or `false` (stored inverted — `false` means the watchdog is on).
+
 ---
 
 ## First Run Checklist

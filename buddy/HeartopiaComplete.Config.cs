@@ -10,6 +10,7 @@ using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Globalization;
 using System.Text;
 using System.Xml;
 using System.Xml.Serialization;
@@ -104,6 +105,8 @@ namespace HeartopiaMod
             {
                 serializer.Serialize(writer, data);
             }
+
+            this.LogConfigChangesAfterSave(data);
         }
 
         private void PopulateKeybindConfig(KeybindConfigData data)
@@ -1725,6 +1728,796 @@ namespace HeartopiaMod
 
                 this.ApplyActiveKeybind(this.keyBindingActive, mouseKey);
                 return;
+            }
+        }
+
+        // --- Config snapshot logging ([Config] load / [Config] change) ---
+
+        private SortedDictionary<string, string> _configLogBaseline;
+
+        private static readonly HashSet<string> ConfigLogDeadKeybindScalars = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "autoFishScanTimeout",
+            "autoFishTeleportDelay",
+            "autoFishInstantCatchSendHz",
+            "autoFishReelMaxDuration",
+            "autoFishReelHoldDuration",
+            "autoFishReelPauseDuration",
+            "fishingRouteCustomOnly",
+            "netCookMiniGameOnly",
+        };
+
+        private static readonly HashSet<string> ConfigLogKeybindStringsWhenGroupOn = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "autoSellItemKey",
+            "autoEatCustomFoodName",
+            "musicPlayerSelectedTrack",
+            "netCookBatchCountInput",
+            "netCookSlotPrefs",
+            "combinedFarmPriorityOrder",
+            "sandModelTieCursor",
+        };
+
+        private static readonly FieldInfo[] ConfigLogKeybindFields = typeof(KeybindConfigData).GetFields(BindingFlags.Public | BindingFlags.Instance);
+        private static readonly FieldInfo[] ConfigLogRadarFields = typeof(RadarConfigData).GetFields(BindingFlags.Public | BindingFlags.Instance);
+        private static readonly FieldInfo[] ConfigLogBirdFields = typeof(BirdFarmConfigData).GetFields(BindingFlags.Public | BindingFlags.Instance);
+        private static readonly KeybindConfigData ConfigLogKeybindDefaults = new KeybindConfigData();
+        private static readonly RadarConfigData ConfigLogRadarDefaults = new RadarConfigData();
+
+        private void LogConfigStartupSnapshot()
+        {
+            try
+            {
+                UnifiedConfigData data = new UnifiedConfigData();
+                this.PopulateAllConfigSections(data);
+                SortedDictionary<string, string> map = this.BuildConfigSnapshotMap(data);
+                foreach (KeyValuePair<string, string> entry in map)
+                {
+                    ModLogger.Msg("[Config] load " + entry.Key + "=" + entry.Value);
+                }
+
+                this._configLogBaseline = map;
+            }
+            catch (Exception ex)
+            {
+                ModLogger.Msg("[Config] load snapshot failed: " + ex.Message);
+            }
+        }
+
+        private void LogConfigChangesAfterSave(UnifiedConfigData data)
+        {
+            try
+            {
+                if (this._configLogBaseline == null)
+                {
+                    return;
+                }
+
+                SortedDictionary<string, string> newMap = this.BuildConfigSnapshotMap(data);
+                foreach (KeyValuePair<string, string> oldEntry in this._configLogBaseline)
+                {
+                    if (newMap.ContainsKey(oldEntry.Key))
+                    {
+                        continue;
+                    }
+
+                    string clearedValue = oldEntry.Value == "true" || oldEntry.Value == "false"
+                        ? "false"
+                        : string.Empty;
+                    ModLogger.Msg("[Config] change " + oldEntry.Key + "=" + clearedValue);
+                }
+
+                foreach (KeyValuePair<string, string> entry in newMap)
+                {
+                    if (this._configLogBaseline.TryGetValue(entry.Key, out string prior)
+                        && prior == entry.Value)
+                    {
+                        continue;
+                    }
+
+                    ModLogger.Msg("[Config] change " + entry.Key + "=" + entry.Value);
+                }
+
+                this._configLogBaseline = newMap;
+            }
+            catch (Exception ex)
+            {
+                ModLogger.Msg("[Config] change log failed: " + ex.Message);
+            }
+        }
+
+        private SortedDictionary<string, string> BuildConfigSnapshotMap(UnifiedConfigData data)
+        {
+            SortedDictionary<string, string> map = new SortedDictionary<string, string>(StringComparer.Ordinal);
+            if (data == null)
+            {
+                return map;
+            }
+
+            KeybindConfigData keybinds = data.Keybinds ?? new KeybindConfigData();
+            this.AppendKeybindConfigLogLines(map, keybinds);
+            this.AppendRadarConfigLogLines(map, data.Radar);
+            this.AppendBirdFarmConfigLogLines(map, data.BirdFarm);
+            this.AppendUiThemeConfigLogLines(map, data.UiTheme);
+            this.AppendLocationCategoryLogLines(map, data.LocationCategories);
+            return map;
+        }
+
+        private static string ConfigLogFormatFloat(float value)
+        {
+            return value.ToString("0.###", CultureInfo.InvariantCulture);
+        }
+
+        private static string ConfigLogFormatInt(int value)
+        {
+            return value.ToString(CultureInfo.InvariantCulture);
+        }
+
+        private static bool ConfigLogShouldSkipString(string value)
+        {
+            if (string.IsNullOrEmpty(value))
+            {
+                return false;
+            }
+
+            if (value.IndexOf('\\') >= 0 || value.IndexOf("://", StringComparison.Ordinal) >= 0)
+            {
+                return true;
+            }
+
+            return value[0] == '/';
+        }
+
+        private static string ConfigLogKeybindGroupKey(string fieldName)
+        {
+            if (string.IsNullOrEmpty(fieldName))
+            {
+                return fieldName;
+            }
+
+            int upperCount = 0;
+            int secondUpperIndex = -1;
+            for (int i = 0; i < fieldName.Length; i++)
+            {
+                if (!char.IsUpper(fieldName[i]))
+                {
+                    continue;
+                }
+
+                upperCount++;
+                if (upperCount == 2)
+                {
+                    secondUpperIndex = i;
+                    break;
+                }
+            }
+
+            if (secondUpperIndex > 0)
+            {
+                return fieldName.Substring(0, secondUpperIndex);
+            }
+
+            if (fieldName.EndsWith("Enabled", StringComparison.Ordinal))
+            {
+                return fieldName.Substring(0, fieldName.Length - "Enabled".Length);
+            }
+
+            return fieldName;
+        }
+
+        private static bool ConfigLogTokenBoundaryPrefix(string fieldName, string groupKey)
+        {
+            if (string.IsNullOrEmpty(groupKey) || groupKey.Length < 4)
+            {
+                return false;
+            }
+
+            if (!fieldName.StartsWith(groupKey, StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            if (fieldName.Length == groupKey.Length)
+            {
+                return true;
+            }
+
+            return char.IsUpper(fieldName[groupKey.Length]);
+        }
+
+        private static bool ConfigLogShouldSkipKeybindField(FieldInfo field)
+        {
+            string name = field.Name;
+            if (name.StartsWith("key", StringComparison.Ordinal) && field.FieldType == typeof(int))
+            {
+                return true;
+            }
+
+            if (name.EndsWith("Migrated", StringComparison.Ordinal))
+            {
+                return true;
+            }
+
+            if (name == "netCookQualityLedger" || name == "customDisplayId")
+            {
+                return true;
+            }
+
+            if (name == "stealthBlockOwnedShortIds")
+            {
+                return true;
+            }
+
+            if (ConfigLogDeadKeybindScalars.Contains(name))
+            {
+                return true;
+            }
+
+            return false;
+        }
+
+        private object ConfigLogGetKeybindFieldValue(KeybindConfigData data, FieldInfo field)
+        {
+            if (field.Name == "autoFishAutoBaitEnabled")
+            {
+                return AutoFishingFarm.GetAutoBaitEnabled();
+            }
+
+            if (field.Name == "netCookCookQuantity")
+            {
+                return this.netCookCookQuantity;
+            }
+
+            return field.GetValue(data);
+        }
+
+        private void AppendKeybindConfigLogLines(SortedDictionary<string, string> map, KeybindConfigData data)
+        {
+            Dictionary<string, List<FieldInfo>> fieldsByGroup = new Dictionary<string, List<FieldInfo>>(StringComparer.Ordinal);
+            List<FieldInfo> masterLogFields = new List<FieldInfo>();
+            List<FieldInfo> fpsWatchdogFields = new List<FieldInfo>();
+
+            foreach (FieldInfo field in ConfigLogKeybindFields)
+            {
+                if (ConfigLogShouldSkipKeybindField(field))
+                {
+                    continue;
+                }
+
+                string name = field.Name;
+                if (name.StartsWith("MasterLog", StringComparison.Ordinal) && field.FieldType == typeof(bool))
+                {
+                    masterLogFields.Add(field);
+                    continue;
+                }
+
+                if (name.StartsWith("fpsWatchdog", StringComparison.Ordinal))
+                {
+                    fpsWatchdogFields.Add(field);
+                    continue;
+                }
+
+                if (field.FieldType == typeof(List<ShopBuyPickEntry>))
+                {
+                    this.ConfigLogTryAddShopBuyPicks(map, (List<ShopBuyPickEntry>)field.GetValue(data));
+                    continue;
+                }
+
+                if (field.FieldType == typeof(List<string>) && name == "statusOverlayHidden")
+                {
+                    continue;
+                }
+
+                if (field.FieldType != typeof(bool)
+                    && field.FieldType != typeof(int)
+                    && field.FieldType != typeof(float)
+                    && field.FieldType != typeof(string)
+                    && field.FieldType != typeof(float[]))
+                {
+                    continue;
+                }
+
+                string groupKey = ConfigLogKeybindGroupKey(name);
+                if (!fieldsByGroup.TryGetValue(groupKey, out List<FieldInfo> list))
+                {
+                    list = new List<FieldInfo>();
+                    fieldsByGroup[groupKey] = list;
+                }
+
+                list.Add(field);
+            }
+
+            HashSet<string> enabledGroups = new HashSet<string>(StringComparer.Ordinal);
+            foreach (KeyValuePair<string, List<FieldInfo>> group in fieldsByGroup)
+            {
+                foreach (FieldInfo field in group.Value)
+                {
+                    if (field.FieldType != typeof(bool))
+                    {
+                        continue;
+                    }
+
+                    object raw = this.ConfigLogGetKeybindFieldValue(data, field);
+                    if (raw is bool b && b)
+                    {
+                        enabledGroups.Add(group.Key);
+                        break;
+                    }
+                }
+            }
+
+            if (AutoFishingFarm.GetAutoBaitEnabled())
+            {
+                enabledGroups.Add(ConfigLogKeybindGroupKey("autoFishAutoBaitEnabled"));
+            }
+
+            HashSet<string> loggedFields = new HashSet<string>(StringComparer.Ordinal);
+            foreach (string groupKey in enabledGroups)
+            {
+                if (!fieldsByGroup.TryGetValue(groupKey, out List<FieldInfo> groupFields))
+                {
+                    continue;
+                }
+
+                foreach (FieldInfo field in groupFields)
+                {
+                    this.ConfigLogTryAddKeybindField(map, data, field, groupKey, groupOn: true, loggedFields);
+                }
+
+                foreach (KeyValuePair<string, List<FieldInfo>> other in fieldsByGroup)
+                {
+                    if (other.Key == groupKey)
+                    {
+                        continue;
+                    }
+
+                    foreach (FieldInfo field in other.Value)
+                    {
+                        if (loggedFields.Contains(field.Name))
+                        {
+                            continue;
+                        }
+
+                        if (!ConfigLogTokenBoundaryPrefix(field.Name, groupKey))
+                        {
+                            continue;
+                        }
+
+                        this.ConfigLogTryAddKeybindField(map, data, field, ConfigLogKeybindGroupKey(field.Name), groupOn: true, loggedFields);
+                    }
+                }
+            }
+
+            foreach (KeyValuePair<string, List<FieldInfo>> group in fieldsByGroup)
+            {
+                if (enabledGroups.Contains(group.Key))
+                {
+                    continue;
+                }
+
+                bool anyBool = false;
+                foreach (FieldInfo field in group.Value)
+                {
+                    if (field.FieldType == typeof(bool))
+                    {
+                        anyBool = true;
+                        break;
+                    }
+                }
+
+                if (anyBool)
+                {
+                    continue;
+                }
+
+                foreach (FieldInfo field in group.Value)
+                {
+                    if (loggedFields.Contains(field.Name))
+                    {
+                        continue;
+                    }
+
+                    object live = this.ConfigLogGetKeybindFieldValue(data, field);
+                    object def = field.GetValue(ConfigLogKeybindDefaults);
+                    if (ConfigLogValuesEqual(live, def))
+                    {
+                        continue;
+                    }
+
+                    this.ConfigLogTryAddKeybindField(map, data, field, group.Key, groupOn: true, loggedFields);
+                }
+            }
+
+            foreach (FieldInfo field in masterLogFields)
+            {
+                object raw = field.GetValue(data);
+                if (raw is bool b && b)
+                {
+                    map["keybinds." + field.Name] = "true";
+                }
+            }
+
+            foreach (FieldInfo field in fpsWatchdogFields)
+            {
+                this.ConfigLogTryAddKeybindField(map, data, field, "fpsWatchdog", groupOn: true, loggedFields);
+            }
+
+            bool statusOverlayOn = false;
+            foreach (FieldInfo field in ConfigLogKeybindFields)
+            {
+                if (field.Name == "showStatusOverlay" && field.FieldType == typeof(bool))
+                {
+                    statusOverlayOn = (bool)field.GetValue(data);
+                    break;
+                }
+            }
+
+            if (statusOverlayOn)
+            {
+                foreach (FieldInfo field in ConfigLogKeybindFields)
+                {
+                    if (field.Name != "statusOverlayHidden")
+                    {
+                        continue;
+                    }
+
+                    List<string> hidden = field.GetValue(data) as List<string>;
+                    if (hidden == null)
+                    {
+                        break;
+                    }
+
+                    for (int i = 0; i < hidden.Count; i++)
+                    {
+                        string label = hidden[i];
+                        if (string.IsNullOrEmpty(label) || ConfigLogShouldSkipString(label))
+                        {
+                            continue;
+                        }
+
+                        map["statusOverlay.hidden." + label] = "true";
+                    }
+
+                    break;
+                }
+            }
+        }
+
+        private void ConfigLogTryAddShopBuyPicks(SortedDictionary<string, string> map, List<ShopBuyPickEntry> picks)
+        {
+            if (picks == null || picks.Count == 0)
+            {
+                return;
+            }
+
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < picks.Count; i++)
+            {
+                ShopBuyPickEntry pick = picks[i];
+                if (pick == null || pick.Count <= 0)
+                {
+                    continue;
+                }
+
+                if (sb.Length > 0)
+                {
+                    sb.Append(',');
+                }
+
+                sb.Append(ConfigLogFormatInt(pick.StoreId));
+                sb.Append(':');
+                sb.Append(ConfigLogFormatInt(pick.SlotId));
+                sb.Append(':');
+                sb.Append(ConfigLogFormatInt(pick.ItemId));
+                sb.Append(':');
+                sb.Append(ConfigLogFormatInt(pick.Count));
+            }
+
+            if (sb.Length == 0)
+            {
+                return;
+            }
+
+            map["keybinds.shopBuyPicks"] = sb.ToString();
+        }
+
+        private void ConfigLogTryAddKeybindField(
+            SortedDictionary<string, string> map,
+            KeybindConfigData data,
+            FieldInfo field,
+            string section,
+            bool groupOn,
+            HashSet<string> loggedFields)
+        {
+            string name = field.Name;
+            if (loggedFields.Contains(name))
+            {
+                return;
+            }
+
+            Type type = field.FieldType;
+            object value = this.ConfigLogGetKeybindFieldValue(data, field);
+
+            if (type == typeof(bool))
+            {
+                bool b = value is bool && (bool)value;
+                if (!groupOn || !b)
+                {
+                    if (name.StartsWith("fpsWatchdog", StringComparison.Ordinal))
+                    {
+                        map[section + "." + name] = b ? "true" : "false";
+                        loggedFields.Add(name);
+                    }
+
+                    return;
+                }
+
+                map[section + "." + name] = "true";
+                loggedFields.Add(name);
+                return;
+            }
+
+            if (type == typeof(string))
+            {
+                if (!groupOn)
+                {
+                    return;
+                }
+
+                if (!ConfigLogKeybindStringsWhenGroupOn.Contains(name) && name != "petFeedFoodByPet")
+                {
+                    return;
+                }
+
+                string s = value as string ?? string.Empty;
+                if (ConfigLogShouldSkipString(s))
+                {
+                    return;
+                }
+
+                if (string.IsNullOrEmpty(s))
+                {
+                    return;
+                }
+
+                map[section + "." + name] = s;
+                loggedFields.Add(name);
+                return;
+            }
+
+            if (type == typeof(int))
+            {
+                int i = value is int ? (int)value : 0;
+                map[section + "." + name] = ConfigLogFormatInt(i);
+                loggedFields.Add(name);
+                return;
+            }
+
+            if (type == typeof(float))
+            {
+                float f = value is float ? (float)value : 0f;
+                map[section + "." + name] = ConfigLogFormatFloat(f);
+                loggedFields.Add(name);
+                return;
+            }
+
+            if (type == typeof(float[]))
+            {
+                float[] arr = value as float[];
+                if (arr == null || arr.Length == 0)
+                {
+                    return;
+                }
+
+                StringBuilder sb = new StringBuilder();
+                for (int i = 0; i < arr.Length; i++)
+                {
+                    if (i > 0)
+                    {
+                        sb.Append(',');
+                    }
+
+                    sb.Append(ConfigLogFormatFloat(arr[i]));
+                }
+
+                map[section + "." + name] = sb.ToString();
+                loggedFields.Add(name);
+            }
+        }
+
+        private static bool ConfigLogValuesEqual(object live, object def)
+        {
+            if (live == null && def == null)
+            {
+                return true;
+            }
+
+            if (live is float lf && def is float df)
+            {
+                return Math.Abs(lf - df) < 0.0001f;
+            }
+
+            return Equals(live, def);
+        }
+
+        private void AppendRadarConfigLogLines(SortedDictionary<string, string> map, RadarConfigData data)
+        {
+            if (data == null)
+            {
+                data = new RadarConfigData();
+            }
+
+            bool anyBool = false;
+            bool anyScalarDiff = false;
+            foreach (FieldInfo field in ConfigLogRadarFields)
+            {
+                if (field.FieldType == typeof(bool))
+                {
+                    if ((bool)field.GetValue(data))
+                    {
+                        anyBool = true;
+                        break;
+                    }
+
+                    continue;
+                }
+
+                if (field.FieldType == typeof(List<int>))
+                {
+                    continue;
+                }
+
+                object live = field.GetValue(data);
+                object def = field.GetValue(ConfigLogRadarDefaults);
+                if (!ConfigLogValuesEqual(live, def))
+                {
+                    anyScalarDiff = true;
+                    break;
+                }
+            }
+
+            if (!anyBool && !anyScalarDiff)
+            {
+                return;
+            }
+
+            foreach (FieldInfo field in ConfigLogRadarFields)
+            {
+                string name = field.Name;
+                if (field.FieldType == typeof(bool))
+                {
+                    if ((bool)field.GetValue(data))
+                    {
+                        map["radar." + name] = "true";
+                    }
+
+                    continue;
+                }
+
+                if (field.FieldType == typeof(List<int>))
+                {
+                    if (name == "eventGatherRadarEnabledIds")
+                    {
+                        List<int> ids = field.GetValue(data) as List<int>;
+                        if (ids != null && ids.Count > 0)
+                        {
+                            map["radar." + name] = ConfigLogJoinInts(ids);
+                        }
+                    }
+                    else if (name == "insectSpeciesFilter" || name == "birdSpeciesFilter")
+                    {
+                        List<int> ids = field.GetValue(data) as List<int>;
+                        map["radar." + name] = ids == null || ids.Count == 0 ? "all" : ConfigLogJoinInts(ids);
+                    }
+
+                    continue;
+                }
+
+                if (field.FieldType == typeof(int))
+                {
+                    map["radar." + name] = ConfigLogFormatInt((int)field.GetValue(data));
+                }
+                else if (field.FieldType == typeof(float))
+                {
+                    map["radar." + name] = ConfigLogFormatFloat((float)field.GetValue(data));
+                }
+            }
+        }
+
+        private static string ConfigLogJoinInts(List<int> ids)
+        {
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < ids.Count; i++)
+            {
+                if (i > 0)
+                {
+                    sb.Append(',');
+                }
+
+                sb.Append(ConfigLogFormatInt(ids[i]));
+            }
+
+            return sb.ToString();
+        }
+
+        private void AppendBirdFarmConfigLogLines(SortedDictionary<string, string> map, BirdFarmConfigData data)
+        {
+            if (data == null)
+            {
+                data = new BirdFarmConfigData();
+            }
+
+            bool anyBool = false;
+            foreach (FieldInfo field in ConfigLogBirdFields)
+            {
+                if (field.FieldType == typeof(bool) && (bool)field.GetValue(data))
+                {
+                    anyBool = true;
+                    break;
+                }
+            }
+
+            if (!anyBool)
+            {
+                return;
+            }
+
+            foreach (FieldInfo field in ConfigLogBirdFields)
+            {
+                string name = field.Name;
+                if (field.FieldType == typeof(bool))
+                {
+                    if ((bool)field.GetValue(data))
+                    {
+                        map["birdFarm." + name] = "true";
+                    }
+                }
+                else if (field.FieldType == typeof(int))
+                {
+                    map["birdFarm." + name] = ConfigLogFormatInt((int)field.GetValue(data));
+                }
+                else if (field.FieldType == typeof(float))
+                {
+                    map["birdFarm." + name] = ConfigLogFormatFloat((float)field.GetValue(data));
+                }
+            }
+        }
+
+        private void AppendUiThemeConfigLogLines(SortedDictionary<string, string> map, UiThemeConfigData data)
+        {
+            if (data == null || !data.uiLegacyTextRenderer)
+            {
+                return;
+            }
+
+            map["uiTheme.uiLegacyTextRenderer"] = "true";
+        }
+
+        private static readonly System.Text.RegularExpressions.Regex ConfigLogLocationIdPattern =
+            new System.Text.RegularExpressions.Regex("^[A-Za-z0-9_-]+$", System.Text.RegularExpressions.RegexOptions.Compiled);
+
+        private void AppendLocationCategoryLogLines(SortedDictionary<string, string> map, List<LocationCategoryEntry> categories)
+        {
+            if (categories == null)
+            {
+                return;
+            }
+
+            for (int i = 0; i < categories.Count; i++)
+            {
+                LocationCategoryEntry entry = categories[i];
+                if (entry == null || !entry.enabledOnRoute)
+                {
+                    continue;
+                }
+
+                string id = entry.id ?? string.Empty;
+                if (!ConfigLogLocationIdPattern.IsMatch(id))
+                {
+                    id = "category#" + i.ToString(CultureInfo.InvariantCulture);
+                }
+
+                map["locations." + id] = "true";
             }
         }
 

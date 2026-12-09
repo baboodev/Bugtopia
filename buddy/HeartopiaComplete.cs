@@ -549,6 +549,7 @@ namespace HeartopiaMod
             this.LoadUiTheme();
             this.LoadRadarSettings();
             this.LoadBirdFarmSettings();
+            this.LogConfigStartupSnapshot();
             this.EnsureSpawnRadiusDetourWorldReadyRegistered();
             // Startup menu hint (StartupMenuHintFeature.cs) — after LoadKeybinds so the toast names
             // the player's own key. Queued here, at mod start: the toast stack already renders this
