@@ -644,6 +644,7 @@ namespace HeartopiaMod
         }
 
         // Radar.cs:1642-1649 — Other Players summarizes as "Players" (row label differs; kept).
+        // Snow Pile joins the list only while WeatherManager.IsSnow() is true.
         private string BuildUguiRadarMiscSummary()
         {
             List<string> selected = new List<string>();
@@ -655,8 +656,266 @@ namespace HeartopiaMod
             if (this.showRepairKitRadar) selected.Add("Repair Kits");
             if (this.showRepairKitAuraRadius) selected.Add("Repair Aura");
             if (this.showPetPoopRadar) selected.Add("Dog Poop");
+            if (this.showSnowPileRadar) selected.Add("Snow Pile");
             if (this.showOtherPlayersRadar) selected.Add("Players");
             return this.GetRadarSelectionSummary(selected);
+        }
+
+        // Misc item rows — moved out of the inline group-spec literal so the Snow Pile row can be
+        // added/removed between rebuilds (stamp-driven, the EventGather events-group pattern): the
+        // row exists only while ground snow is up (WeatherManager.IsSnow).
+        private UguiRadarOptionBinding[] BuildUguiRadarMiscBindings()
+        {
+            List<UguiRadarOptionBinding> items = new List<UguiRadarOptionBinding>
+            {
+                // Radar.cs:1657-1659 — no side effects.
+                new UguiRadarOptionBinding { Label = "Bubbles", Get = () => this.showBubbleRadar, Set = v => this.showBubbleRadar = v },
+                // Radar.cs:1661-1674.
+                new UguiRadarOptionBinding
+                {
+                    Label = "Birds",
+                    Get = () => this.showBirdRadar,
+                    Set = v =>
+                    {
+                        this.showBirdRadar = v;
+                        if (this.showBirdRadar)
+                        {
+                            this.nextBirdRadarComponentScanAt = -999f;
+                            if (this.isRadarActive)
+                            {
+                                this.RunRadar();
+                            }
+                        }
+                        else
+                        {
+                            this.ClearBirdRadarMarkers();
+                            this.RemoveTrackedMarkersByNameContains("p_bird_bird");
+                            this.RemoveTrackedMarkersByNameContains("p_bird_");
+                            this.RemoveTrackedMarkersByNameContains("bird");
+                        }
+                    }
+                },
+                // Radar.cs:1676-1696.
+                new UguiRadarOptionBinding
+                {
+                    Label = "Insects",
+                    Get = () => this.showInsectRadar,
+                    Set = v =>
+                    {
+                        this.showInsectRadar = v;
+                        if (this.showInsectRadar)
+                        {
+                            this.nextInsectRadarComponentScanAt = -999f;
+                            if (this.isRadarActive)
+                            {
+                                this.RunRadar();
+                            }
+                        }
+                        else
+                        {
+                            this.ClearInsectRadarMarkers();
+                            this.RemoveTrackedMarkersByNameContains("p_insect_insect");
+                            this.RemoveTrackedMarkersByNameContains("p_insect_");
+                            this.RemoveTrackedMarkersByNameContains("insect");
+                        }
+                    }
+                },
+                // Radar.cs:1698-1711.
+                new UguiRadarOptionBinding
+                {
+                    Label = "Fish Shadows",
+                    Get = () => this.showFishShadowRadar,
+                    Set = v =>
+                    {
+                        this.showFishShadowRadar = v;
+                        if (!this.showFishShadowRadar)
+                        {
+                            this.RemoveTrackedMarkersByNameContains("fishshadow");
+                            this.RemoveTrackedMarkersByNameContains("fish_shadow");
+                            this.RemoveTrackedMarkersByNameContains("p_fish");
+                        }
+                    }
+                },
+                // Radar.cs:1713-1725.
+                new UguiRadarOptionBinding
+                {
+                    Label = "Meteors",
+                    Get = () => this.showMeteorRadar,
+                    Set = v =>
+                    {
+                        this.showMeteorRadar = v;
+                        if (!this.showMeteorRadar)
+                        {
+                            this.RemoveTrackedMarkersByNameContains("p_rock_meteorite");
+                            this.RemoveTrackedMarkersByNameContains("meteorite");
+                        }
+                    }
+                },
+                // RepairKitRadarFeature.cs — ToolRestorer component scan, not the GO scan.
+                new UguiRadarOptionBinding
+                {
+                    Label = "Repair Kits",
+                    Get = () => this.showRepairKitRadar,
+                    Set = v =>
+                    {
+                        this.showRepairKitRadar = v;
+                        if (v)
+                        {
+                            this.EnsureRepairKitRadarHooks();
+                            this.RequestRepairKitRescan();
+                        }
+                        else if (!this.showRepairKitAuraRadius)
+                        {
+                            this.ClearRepairKitRadarState();
+                        }
+                        else
+                        {
+                            this.ClearRepairKitTrackedMarkers();
+                        }
+                    }
+                },
+                new UguiRadarOptionBinding
+                {
+                    Label = "Repair Kit Aura",
+                    Get = () => this.showRepairKitAuraRadius,
+                    Set = v =>
+                    {
+                        this.showRepairKitAuraRadius = v;
+                        if (v)
+                        {
+                            this.EnsureRepairKitRadarHooks();
+                            this.RequestRepairKitRescan();
+                        }
+                        else
+                        {
+                            this.ClearRepairKitAuraRings();
+                            if (!this.showRepairKitRadar)
+                            {
+                                this.ClearRepairKitRadarState();
+                            }
+                        }
+                    }
+                },
+                // PetPoopFeature.cs - markers come from a view-component scan, not the GO scan.
+                new UguiRadarOptionBinding
+                {
+                    Label = "Dog Poop",
+                    Get = () => this.showPetPoopRadar,
+                    Set = v =>
+                    {
+                        this.showPetPoopRadar = v;
+                        if (!this.showPetPoopRadar)
+                        {
+                            this.ClearPetPoopTrackedMarkers();
+                        }
+                    }
+                },
+                // Radar.cs:1727-1743 — row label "Other Players", summary label "Players".
+                new UguiRadarOptionBinding
+                {
+                    Label = "Other Players",
+                    Get = () => this.showOtherPlayersRadar,
+                    Set = v =>
+                    {
+                        this.showOtherPlayersRadar = v;
+                        if (!this.showOtherPlayersRadar)
+                        {
+                            this.RemoveTrackedMarkersByNameContains("p_player_skeleton");
+                            this.ClearHideAndSeekMorphMarkers();
+                        }
+                        else if (this.isRadarActive)
+                        {
+                            this.RunRadar();
+                        }
+                    }
+                },
+            };
+
+            // Snow Pile (SnowSculptureFeature.cs) — markers keyed by netId from the entity scan;
+            // row present only while WeatherManager.IsSnow() is true. Mirrors the Birds row:
+            // RunRadar on enable, marker cleanup on disable.
+            if (this.snowCoverLying)
+            {
+                items.Add(new UguiRadarOptionBinding
+                {
+                    Label = "Snow Pile",
+                    Get = () => this.showSnowPileRadar,
+                    Set = v =>
+                    {
+                        this.showSnowPileRadar = v;
+                        if (this.showSnowPileRadar)
+                        {
+                            if (this.isRadarActive)
+                            {
+                                this.RunRadar();
+                            }
+                        }
+                        else
+                        {
+                            this.ClearSnowPileTrackedMarkers();
+                        }
+                    }
+                });
+            }
+
+            return items.ToArray();
+        }
+
+        // Stamp-driven rebuild of the Misc row list (the SyncUguiRadarEventsRows pattern): the
+        // Snow Pile row appears/disappears with WeatherManager.IsSnow().
+        private void SyncUguiRadarMiscRows(UguiShellRadarMainHandle handle)
+        {
+            if (handle == null || handle.Groups == null)
+            {
+                return;
+            }
+
+            UguiRadarGroupHandle misc = null;
+            for (int i = 0; i < handle.Groups.Length; i++)
+            {
+                UguiRadarGroupHandle group = handle.Groups[i];
+                if (group != null && group.Spec != null
+                    && string.Equals(group.Spec.Title, "Misc", StringComparison.Ordinal))
+                {
+                    misc = group;
+                    break;
+                }
+            }
+
+            if (misc == null || misc.Spec == null || misc.HeaderBox == null)
+            {
+                return;
+            }
+
+            Transform parent = misc.HeaderBox.transform.parent;
+            if (parent == null)
+            {
+                return;
+            }
+
+            for (int r = 0; r < misc.ItemRows.Count; r++)
+            {
+                UguiRadarOptionRowHandle row = misc.ItemRows[r];
+                if (row != null && row.Root != null)
+                {
+                    UnityEngine.Object.Destroy(row.Root);
+                }
+            }
+
+            misc.ItemRows.Clear();
+            misc.Spec.Items = this.BuildUguiRadarMiscBindings();
+            for (int i = 0; i < misc.Spec.Items.Length; i++)
+            {
+                UguiRadarOptionBinding item = misc.Spec.Items[i];
+                misc.ItemRows.Add(this.CreateUguiRadarOptionRow(parent, "GroupMiscItem" + i,
+                    item.Label, item.Get != null && item.Get(),
+                    new System.Action<bool>(v => this.OnUguiRadarGroupOptionToggled(item, misc.Spec, v))));
+            }
+
+            this.snowPileUiAppliedStamp = this.snowPileUiStamp;
+            handle.LayoutSignature = this.ComputeUguiRadarMainLayoutSignature();
+            this.RelayoutUguiShellRadarMain(handle);
+            handle.NextSlowSyncAt = 0f;
         }
 
         // ----------------------------------------------------------------------------------------
@@ -813,177 +1072,15 @@ namespace HeartopiaMod
                 // Misc (Radar.cs:1640-1755) — the per-item side effects are REAL and non-uniform;
                 // each Set carries its source block verbatim. The enable-time RunRadar calls
                 // (Insects/Other Players) are redundant with the group tail but present in
-                // source — reproduced, not deduped.
+                // source — reproduced, not deduped. The row list is built by
+                // BuildUguiRadarMiscBindings so the conditional Snow Pile row can be rebuilt.
                 new UguiRadarGroupSpec
                 {
                     Title = "Misc",
                     Summary = this.BuildUguiRadarMiscSummary,
                     GetOpen = () => this.radarMiscDropdownOpen,
                     SetOpen = v => this.radarMiscDropdownOpen = v,
-                    Items = new UguiRadarOptionBinding[]
-                    {
-                        // Radar.cs:1657-1659 — no side effects.
-                        new UguiRadarOptionBinding { Label = "Bubbles", Get = () => this.showBubbleRadar, Set = v => this.showBubbleRadar = v },
-                        // Radar.cs:1661-1674.
-                        new UguiRadarOptionBinding
-                        {
-                            Label = "Birds",
-                            Get = () => this.showBirdRadar,
-                            Set = v =>
-                            {
-                                this.showBirdRadar = v;
-                                if (this.showBirdRadar)
-                                {
-                                    this.nextBirdRadarComponentScanAt = -999f;
-                                    if (this.isRadarActive)
-                                    {
-                                        this.RunRadar();
-                                    }
-                                }
-                                else
-                                {
-                                    this.ClearBirdRadarMarkers();
-                                    this.RemoveTrackedMarkersByNameContains("p_bird_bird");
-                                    this.RemoveTrackedMarkersByNameContains("p_bird_");
-                                    this.RemoveTrackedMarkersByNameContains("bird");
-                                }
-                            }
-                        },
-                        // Radar.cs:1676-1696.
-                        new UguiRadarOptionBinding
-                        {
-                            Label = "Insects",
-                            Get = () => this.showInsectRadar,
-                            Set = v =>
-                            {
-                                this.showInsectRadar = v;
-                                if (this.showInsectRadar)
-                                {
-                                    this.nextInsectRadarComponentScanAt = -999f;
-                                    if (this.isRadarActive)
-                                    {
-                                        this.RunRadar();
-                                    }
-                                }
-                                else
-                                {
-                                    this.ClearInsectRadarMarkers();
-                                    this.RemoveTrackedMarkersByNameContains("p_insect_insect");
-                                    this.RemoveTrackedMarkersByNameContains("p_insect_");
-                                    this.RemoveTrackedMarkersByNameContains("insect");
-                                }
-                            }
-                        },
-                        // Radar.cs:1698-1711.
-                        new UguiRadarOptionBinding
-                        {
-                            Label = "Fish Shadows",
-                            Get = () => this.showFishShadowRadar,
-                            Set = v =>
-                            {
-                                this.showFishShadowRadar = v;
-                                if (!this.showFishShadowRadar)
-                                {
-                                    this.RemoveTrackedMarkersByNameContains("fishshadow");
-                                    this.RemoveTrackedMarkersByNameContains("fish_shadow");
-                                    this.RemoveTrackedMarkersByNameContains("p_fish");
-                                }
-                            }
-                        },
-                        // Radar.cs:1713-1725.
-                        new UguiRadarOptionBinding
-                        {
-                            Label = "Meteors",
-                            Get = () => this.showMeteorRadar,
-                            Set = v =>
-                            {
-                                this.showMeteorRadar = v;
-                                if (!this.showMeteorRadar)
-                                {
-                                    this.RemoveTrackedMarkersByNameContains("p_rock_meteorite");
-                                    this.RemoveTrackedMarkersByNameContains("meteorite");
-                                }
-                            }
-                        },
-                        // RepairKitRadarFeature.cs — ToolRestorer component scan, not the GO scan.
-                        new UguiRadarOptionBinding
-                        {
-                            Label = "Repair Kits",
-                            Get = () => this.showRepairKitRadar,
-                            Set = v =>
-                            {
-                                this.showRepairKitRadar = v;
-                                if (v)
-                                {
-                                    this.EnsureRepairKitRadarHooks();
-                                    this.RequestRepairKitRescan();
-                                }
-                                else if (!this.showRepairKitAuraRadius)
-                                {
-                                    this.ClearRepairKitRadarState();
-                                }
-                                else
-                                {
-                                    this.ClearRepairKitTrackedMarkers();
-                                }
-                            }
-                        },
-                        new UguiRadarOptionBinding
-                        {
-                            Label = "Repair Kit Aura",
-                            Get = () => this.showRepairKitAuraRadius,
-                            Set = v =>
-                            {
-                                this.showRepairKitAuraRadius = v;
-                                if (v)
-                                {
-                                    this.EnsureRepairKitRadarHooks();
-                                    this.RequestRepairKitRescan();
-                                }
-                                else
-                                {
-                                    this.ClearRepairKitAuraRings();
-                                    if (!this.showRepairKitRadar)
-                                    {
-                                        this.ClearRepairKitRadarState();
-                                    }
-                                }
-                            }
-                        },
-                        // PetPoopFeature.cs - markers come from a view-component scan, not the GO scan.
-                        new UguiRadarOptionBinding
-                        {
-                            Label = "Dog Poop",
-                            Get = () => this.showPetPoopRadar,
-                            Set = v =>
-                            {
-                                this.showPetPoopRadar = v;
-                                if (!this.showPetPoopRadar)
-                                {
-                                    this.ClearPetPoopTrackedMarkers();
-                                }
-                            }
-                        },
-                        // Radar.cs:1727-1743 — row label "Other Players", summary label "Players".
-                        new UguiRadarOptionBinding
-                        {
-                            Label = "Other Players",
-                            Get = () => this.showOtherPlayersRadar,
-                            Set = v =>
-                            {
-                                this.showOtherPlayersRadar = v;
-                                if (!this.showOtherPlayersRadar)
-                                {
-                                    this.RemoveTrackedMarkersByNameContains("p_player_skeleton");
-                                    this.ClearHideAndSeekMorphMarkers();
-                                }
-                                else if (this.isRadarActive)
-                                {
-                                    this.RunRadar();
-                                }
-                            }
-                        },
-                    },
+                    Items = this.BuildUguiRadarMiscBindings(),
                     AfterChanged = this.ApplyUguiRadarStandardGroupTail
                 },
             };
@@ -1092,6 +1189,7 @@ namespace HeartopiaMod
 
             // The eight groups (order = DrawRadarTab's call order, Radar.cs:1253-1259, + Daily).
             int eventGatherStampAtBuild = this.eventGatherUiStamp;
+            int snowPileStampAtBuild = this.snowPileUiStamp;
             UguiRadarGroupSpec[] specs = this.BuildUguiRadarGroupSpecs();
             handle.Groups = new UguiRadarGroupHandle[specs.Length];
             for (int i = 0; i < specs.Length; i++)
@@ -1114,6 +1212,11 @@ namespace HeartopiaMod
             if (eventGatherStampAtBuild == this.eventGatherUiStamp)
             {
                 this.eventGatherUiAppliedStamp = eventGatherStampAtBuild;
+            }
+
+            if (snowPileStampAtBuild == this.snowPileUiStamp)
+            {
+                this.snowPileUiAppliedStamp = snowPileStampAtBuild;
             }
 
             handle.Root = block;
@@ -1224,6 +1327,14 @@ namespace HeartopiaMod
                 if (this.eventGatherUiAppliedStamp != this.eventGatherUiStamp)
                 {
                     this.SyncUguiRadarEventsRows(handle);
+                }
+
+                // Ground snow flips inside WeatherManager after WeatherChangeEvent's cover delay,
+                // so this existing tab tick re-reads IsSnow until that write lands.
+                this.RefreshSnowCoverLying();
+                if (this.snowPileUiAppliedStamp != this.snowPileUiStamp)
+                {
+                    this.SyncUguiRadarMiscRows(handle);
                 }
 
                 // Primary button label (isRadarActive also flips from hotkeys/auto-disable).

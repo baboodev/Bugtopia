@@ -83,6 +83,7 @@ namespace HeartopiaMod
             data.showRepairKitRadar = this.showRepairKitRadar;
             data.showRepairKitAuraRadius = this.showRepairKitAuraRadius;
             data.showPetPoopRadar = this.showPetPoopRadar;
+            data.showSnowPileRadar = this.showSnowPileRadar;
             data.showOtherPlayersRadar = this.showOtherPlayersRadar;
             data.eventGatherRadarEnabledIds = new List<int>();
             foreach (KeyValuePair<int, bool> entry in this.eventGatherRadarEnabled)
@@ -163,6 +164,7 @@ namespace HeartopiaMod
             this.showRepairKitRadar = data.showRepairKitRadar;
             this.showRepairKitAuraRadius = data.showRepairKitAuraRadius;
             this.showPetPoopRadar = data.showPetPoopRadar;
+            this.showSnowPileRadar = data.showSnowPileRadar;
             this.showOtherPlayersRadar = data.showOtherPlayersRadar;
             this.eventGatherRadarEnabled.Clear();
             if (data.eventGatherRadarEnabledIds != null)
@@ -522,6 +524,14 @@ namespace HeartopiaMod
             Add(specificIconKey);
             Add(this.GetRadarIconSpriteKey(canonicalLabel));
 
+            // Snow Pile fallback: the snowball item icon may not be loaded in a town scene, so
+            // the Snow sculpting hobby theme icon (AtlasEnum.Theme sprite ui_theme_icon_160) is
+            // the next candidate — cropped out of its SpriteAtlas like the ui_dynamic_ keys.
+            if (string.Equals((canonicalLabel ?? string.Empty).Trim(), "Snow Pile", StringComparison.Ordinal))
+            {
+                Add("ui_theme_icon_160");
+            }
+
             if (!string.IsNullOrWhiteSpace(specificIconKey))
             {
                 string key = this.NormalizeRadarIconSpriteKey(specificIconKey);
@@ -665,6 +675,10 @@ namespace HeartopiaMod
                 // ui_item_normal_p_dogpoop_dogpoop001 exists in the icon index.
                 case "Dog Poop":
                     return "p_dogpoop_dogpoop001";
+                // Snowball item (staticId 5100, oversea_tables Snowball table): normalPrefabId
+                // p_snowball_ball_1 -> ui_item_normal_p_snowball_ball_1 exists in the icon index.
+                case "Snow Pile":
+                    return "p_snowball_ball_1";
                 // The game's own animal map paw — an atlas sprite, not an item icon, so the loader
                 // crops it out of its SpriteAtlas (TryGetRadarIconFromSpriteAtlas).
                 case "Gift Animal":
@@ -897,11 +911,13 @@ namespace HeartopiaMod
                     return true;
                 }
 
-                // Atlas sprites (ui_dynamic_*) are not item icons: none of the item loaders below can
-                // fetch them, and the loaded-sprite scan would copy the WHOLE atlas page (CopySpriteTexture
-                // copies sprite.texture, which for a packed sprite is the page). Crop them out of their
-                // SpriteAtlas instead, and never fall through to those paths.
-                if (normalizedKey.StartsWith("ui_dynamic_", StringComparison.Ordinal))
+                // Atlas sprites (ui_dynamic_*, ui_theme_icon_*) are not item icons: none of the item
+                // loaders below can fetch them, and the loaded-sprite scan would copy the WHOLE atlas
+                // page (CopySpriteTexture copies sprite.texture, which for a packed sprite is the
+                // page). Crop them out of their SpriteAtlas instead, and never fall through to those
+                // paths.
+                if (normalizedKey.StartsWith("ui_dynamic_", StringComparison.Ordinal)
+                    || normalizedKey.StartsWith("ui_theme_icon_", StringComparison.Ordinal))
                 {
                     if (this.TryGetRadarIconFromSpriteAtlas(normalizedKey, out texture))
                     {
@@ -1937,6 +1953,100 @@ namespace HeartopiaMod
             this.hideAndSeekMorphCollectBuffer.Clear();
         }
 
+        // ── Snow pile markers (scan in SnowSculptureFeature.cs) ────────────────────────────────
+
+        private const string SnowPileTrackedMarkerPrefix = "SnowPileMarker_";
+        private readonly Dictionary<uint, GameObject> trackedSnowPileMarkers = new Dictionary<uint, GameObject>();
+        private readonly HashSet<uint> snowPileSeenScratch = new HashSet<uint>();
+        private readonly List<uint> snowPileScratchIds = new List<uint>();
+
+        // Called from RunRadar every tick. The Misc row follows WeatherManager.IsSnow, not this
+        // scan. Markers exist only while the toggle is on and ground snow is up.
+        private void SyncSnowPileRadarMarkers(Vector3 scanOrigin, Material xRay, Material bg)
+        {
+            if (!this.showSnowPileRadar || !this.snowCoverLying)
+            {
+                if (this.trackedSnowPileMarkers.Count > 0)
+                {
+                    this.ClearSnowPileTrackedMarkers();
+                }
+
+                return;
+            }
+
+            if (!this.TryScanSnowPileEntities(out List<(uint netId, Vector3 pos)> found))
+            {
+                return;
+            }
+
+            this.snowPileSeenScratch.Clear();
+            for (int i = 0; i < found.Count; i++)
+            {
+                uint netId = found[i].netId;
+                this.snowPileSeenScratch.Add(netId);
+                if (this.trackedSnowPileMarkers.TryGetValue(netId, out GameObject existing) && existing != null)
+                {
+                    continue;
+                }
+
+                GameObject marker = this.CreateMarker(found[i].pos, "snowpile", xRay, bg, null);
+                if (marker == null)
+                {
+                    continue;
+                }
+
+                marker.name = SnowPileTrackedMarkerPrefix + netId.ToString();
+                this.trackedSnowPileMarkers[netId] = marker;
+            }
+
+            this.snowPileScratchIds.Clear();
+            foreach (KeyValuePair<uint, GameObject> tracked in this.trackedSnowPileMarkers)
+            {
+                if (tracked.Value == null || !this.snowPileSeenScratch.Contains(tracked.Key))
+                {
+                    this.snowPileScratchIds.Add(tracked.Key);
+                }
+            }
+
+            for (int i = 0; i < this.snowPileScratchIds.Count; i++)
+            {
+                this.RemoveSnowPileTrackedMarker(this.snowPileScratchIds[i]);
+            }
+        }
+
+        private static bool IsSnowPileTrackedMarkerName(string markerName)
+        {
+            return !string.IsNullOrEmpty(markerName)
+                && markerName.StartsWith(SnowPileTrackedMarkerPrefix, StringComparison.Ordinal);
+        }
+
+        private void RemoveSnowPileTrackedMarker(uint netId)
+        {
+            if (this.trackedSnowPileMarkers.TryGetValue(netId, out GameObject marker) && marker != null)
+            {
+                this.RemoveMarkerMetadata(marker);
+                this.RemoveTrackedMarkerMapping(marker);
+                Object.Destroy(marker);
+            }
+
+            this.trackedSnowPileMarkers.Remove(netId);
+        }
+
+        private void ClearSnowPileTrackedMarkers()
+        {
+            foreach (KeyValuePair<uint, GameObject> entry in this.trackedSnowPileMarkers)
+            {
+                if (entry.Value != null)
+                {
+                    this.RemoveMarkerMetadata(entry.Value);
+                    this.RemoveTrackedMarkerMapping(entry.Value);
+                    Object.Destroy(entry.Value);
+                }
+            }
+
+            this.trackedSnowPileMarkers.Clear();
+        }
+
         private bool TryParseHideAndSeekMorphMarkerId(string markerName, out uint markerNetId)
         {
             markerNetId = 0U;
@@ -2003,7 +2113,8 @@ namespace HeartopiaMod
                 || this.showOakOakRadar || this.showFluoriteRadar
                 || this.showBubbleRadar || this.showBirdRadar || this.showInsectRadar || this.showFishShadowRadar || this.showMeteorRadar
                 || this.showRepairKitRadar || this.showRepairKitAuraRadius
-                || this.showOtherPlayersRadar || this.showPetPoopRadar || this.showWildGiftAnimalRadar;
+                || this.showOtherPlayersRadar || this.showPetPoopRadar || this.showWildGiftAnimalRadar
+                || this.showSnowPileRadar;
         }
 
         private bool IsAnyMushroomRadarEnabled()
@@ -2111,7 +2222,8 @@ namespace HeartopiaMod
                             || IsWildGiftAnimalTrackedMarkerName(gameObject.name)
                             || IsRepairKitTrackedMarkerName(gameObject.name)
                             || IsInsectRadarMarkerName(gameObject.name)
-                            || IsBirdRadarMarkerName(gameObject.name);
+                            || IsBirdRadarMarkerName(gameObject.name)
+                            || IsSnowPileTrackedMarkerName(gameObject.name);
                         bool flag5 = !flag4;
                         if (flag5)
                         {
@@ -2212,6 +2324,10 @@ namespace HeartopiaMod
             {
                 this.ClearWildGiftAnimalTrackedMarkers();
             }
+
+            // Snow pile (SnowSculptureFeature.cs): season-entity scan, markers keyed by netId.
+            // The Misc row follows WeatherManager.IsSnow; this sync only places markers.
+            this.SyncSnowPileRadarMarkers(position, material, material2);
 
 
             // Insect markers: InsectComponent via GetComponents, not a scene walk. Showcase / vivarium
@@ -3970,6 +4086,14 @@ namespace HeartopiaMod
                 icon = "?";
                 endColor = new Color(0.72f, 0.52f, 0.3f); // brown
                 bgColor = new Color(0.3f, 0.18f, 0.08f, 0.88f);
+            }
+            // Season snowdrift / replacement watcher (SnowSculptureFeature.cs).
+            if (meshName == "snowpile")
+            {
+                text2 = "Snow Pile";
+                icon = "?";
+                endColor = new Color(0.85f, 0.95f, 1f); // snow white-blue
+                bgColor = new Color(0.15f, 0.32f, 0.52f, 0.88f);
             }
             if (meshName == "repairkit")
             {

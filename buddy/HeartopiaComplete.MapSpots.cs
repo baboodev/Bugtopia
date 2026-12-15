@@ -114,6 +114,11 @@ namespace HeartopiaMod
                 // Honey Mushroom drops only 48007 (MUSH1101-1103). Pinning keeps a neighbour
                 // from writing another icon into the label cache.
                 case "Honey Mushroom": return 48007;
+                // Season snowdrift 520344 (p_snowmanwatcher_snowdrift_1). Not a collectable,
+                // so the atlas gate sends it down Furniture and GetIconName returns
+                // ui_item_normal_p_snowmanwatcher_snowdrift_1. Without a pin the track stays
+                // on the generic gametask flag.
+                case "Snow Pile": return SnowPileMapIconStaticId;
                 default: return 0;
             }
         }
@@ -125,6 +130,9 @@ namespace HeartopiaMod
         // ui_item_normal_p_gather_decadopecten_step00 — the SAME seashell the ESP overlay draws — instead
         // of position-matching to a neighboring collectable (which stole a nearby wakame's icon).
         private const int ContaminatedMapIconStaticId = 22000;
+        // Season row whose prefab is the snowdrift. GetIconName resolves the NormalItem
+        // sprite ui_item_normal_p_snowmanwatcher_snowdrift_1.
+        private const int SnowPileMapIconStaticId = 520344;
         // High tag in the token so our synthetic tokens never collide with real server tokens (netIds).
         private const ulong MapTrackTokenTag = 0x5000000000000000UL;
         private const float MapTrackSyncInterval = 0.4f;
@@ -1111,7 +1119,8 @@ namespace HeartopiaMod
         {
             return string.Equals(label, "Meteor", StringComparison.Ordinal)
                 || string.Equals(label, "Dog Poop", StringComparison.Ordinal)
-                || string.Equals(label, "Honey Mushroom", StringComparison.Ordinal);
+                || string.Equals(label, "Honey Mushroom", StringComparison.Ordinal)
+                || string.Equals(label, "Snow Pile", StringComparison.Ordinal);
         }
 
         // Called when the ESP/Game segmented control changes.

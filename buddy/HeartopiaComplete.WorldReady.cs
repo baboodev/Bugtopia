@@ -449,6 +449,8 @@ namespace HeartopiaMod
             // tables, over the baked fallbacks (HeartopiaComplete.MapSpots.cs).
             this.RegisterWorldReadyCallback("SpeciesTables", this.SyncSpeciesTablesOnWorldReady);
             this.RegisterWorldReadyCallback(EventGatherWorldReadyName, this.OnEventGatherWorldReady);
+            // Snow Pile radar row: WeatherManager.IsSnow (ground cover), not nearby snow-base entities.
+            this.RegisterWorldReadyCallback("SnowCoverLying", this.TryResolveSnowCoverOnWorldReady);
 
             // Diagnostic only: reports whether the two ClassInjector hooks that look like dead code
             // really are (InjectionGateCanary.cs). Counts only ever grow, so one sample per world

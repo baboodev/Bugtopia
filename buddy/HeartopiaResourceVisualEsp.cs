@@ -484,6 +484,9 @@ namespace HeartopiaMod
                 case "Repair Kit":
                 // Visiting wild animal with a gift (WildAnimalVisitGiftFeature.cs).
                 case "Gift Animal":
+                // Season snowdrift / its replacement watcher (SnowSculptureFeature.cs).
+                // CreateMarker builds the anchor; without this case both ESP surfaces drop it.
+                case "Snow Pile":
                     return true;
             }
 
@@ -554,6 +557,7 @@ namespace HeartopiaMod
                 case "Dog Poop": return "DP";
                 case "Repair Kit": return "RK";
                 case "Gift Animal": return "GA";
+                case "Snow Pile": return "SP";
                 case "Flawless Fluorite": return "FL";
                 default: return "RS";
             }
@@ -599,6 +603,8 @@ namespace HeartopiaMod
                 // Same cyan CreateMarker gives the wire marker.
                 case "Repair Kit": return new Color(0.45f, 0.85f, 0.95f);
                 case "Gift Animal": return new Color(1f, 0.6f, 0.78f);
+                // Same white-blue CreateMarker gives the snowpile wire marker.
+                case "Snow Pile": return new Color(0.85f, 0.95f, 1f);
                 case "Flawless Fluorite": return new Color(0.74f, 0.56f, 1f);
                 default: return new Color(0.82f, 0.9f, 1f);
             }

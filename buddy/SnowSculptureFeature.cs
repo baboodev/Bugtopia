@@ -1397,6 +1397,13 @@ namespace HeartopiaMod
             return raw <= int.MaxValue ? (int)raw : 0;
         }
 
+        // p_snowmanwatcher_snowdrift_1, and p_snowmanwatcher_snowmanwatcher_1 which
+        // MapDynamicResource spawns on the same points after the drift is consumed.
+        private static bool IsSnowPileRadarStaticId(int staticId)
+        {
+            return staticId == 520344 || staticId == 520347;
+        }
+
         private unsafe bool IsSnowBaseStaticIdAura(int staticId)
         {
             if (this.snowAuraMonoGetSnowbaseMethod == IntPtr.Zero || auraMonoRuntimeInvoke == null)
@@ -1413,6 +1420,311 @@ namespace HeartopiaMod
             IntPtr snowbaseObj = auraMonoRuntimeInvoke(this.snowAuraMonoGetSnowbaseMethod, IntPtr.Zero, (IntPtr)args, ref exc);
             // Non-null TableSnowbase row => this staticId is a snow base.
             return exc == IntPtr.Zero && snowbaseObj != IntPtr.Zero;
+        }
+
+        // ── Snow Pile radar (Misc category) ─────────────────────────────────────────────────────
+        //
+        // The pile is the season snowdrift (staticId 520344, prefab p_snowmanwatcher_snowdrift_1).
+        // It has no GameObject name. Markers come from Entities.GetComponents<FurnitureBaseComponent>
+        // filtered by get_StaticId: that query returns the same drifts as a loaded-entity walk and
+        // does not pay the graph walk or a per-entity GetEntityResId. 520347 is the watcher the
+        // same map slot spawns after the drift's UgcState flips. Town snow bases (TableSnowbase,
+        // 5200–5299) are a different object and are not marked.
+        //
+        // The Misc row is not tied to those entities or to radar range. Ground snow is
+        // WeatherManager.IsSnow() (_bSnow != 0): LevelWeatherSystem.SetSnow writes it from the
+        // current weather class, the post-snow remain window, and the melt, and
+        // PlayerFootStepComponent uses the same flag. CheckCurrentWeatherIsSnow() is only
+        // "weather class is snow" and is false while leftover snow is still on the ground.
+        // SetSnow is deferred by WeatherConfig.snowCoverDelayTime after WeatherChangeEvent, so the
+        // event hooks refresh immediately and the open radar tab reads IsSnow again on its
+        // existing tick until the delayed write lands.
+
+        private bool showSnowPileRadar;
+        private readonly List<uint> snowPileFurniturePins = new List<uint>(96);
+        private readonly List<(uint netId, Vector3 pos)> snowPileScanFound = new List<(uint netId, Vector3 pos)>(4);
+
+        // WeatherManager.IsSnow(). Unknown until the first successful read; the row stays hidden.
+        private bool snowCoverLying;
+        private bool snowCoverLyingKnown;
+        private int snowCoverEpoch = -1;
+        private bool snowCoverHooksRegistered;
+        private IntPtr snowCoverIsSnowMethod;
+        private AuraMonoObjectCache snowCoverWeatherManager;
+
+        // Stamp-driven Misc-row rebuild (the EventGather events-group pattern): bumped when
+        // ground snow appears or disappears so the UGUI group rebuilds its row list.
+        private int snowPileUiStamp;
+        private int snowPileUiAppliedStamp = -1;
+
+        private bool TryResolveSnowCoverOnWorldReady()
+        {
+            if (!this.snowCoverHooksRegistered)
+            {
+                this.snowCoverHooksRegistered = true;
+                this.RegisterGameEventHook(
+                    "XDTDataAndProtocol.Events.WeatherChangeEvent",
+                    0,
+                    this.OnSnowCoverWeatherEvent);
+                this.RegisterGameEventHook(
+                    "XDTDataAndProtocol.Events.WeatherUpdatedEvent",
+                    0,
+                    this.OnSnowCoverWeatherEvent);
+                this.RegisterGameEventHook(
+                    "XDTDataAndProtocol.Events.SettingShowSnowChangeEvent",
+                    0,
+                    this.OnSnowCoverWeatherEvent);
+            }
+
+            if (!this.EnsureSnowCoverIsSnowMethod())
+            {
+                return false;
+            }
+
+            this.RefreshSnowCoverLying();
+            return this.snowCoverLyingKnown;
+        }
+
+        private void OnSnowCoverWeatherEvent(GameEventSnapshot snapshot)
+        {
+            this.RefreshSnowCoverLying();
+        }
+
+        private bool EnsureSnowCoverIsSnowMethod()
+        {
+            if (this.snowCoverIsSnowMethod != IntPtr.Zero)
+            {
+                return true;
+            }
+
+            if (!this.EnsureAuraMonoApiReady() || !this.AttachAuraMonoThread())
+            {
+                return false;
+            }
+
+            IntPtr weatherManagerClass = this.FindAuraMonoClassByFullName(
+                "XDTLevelAndEntity.GameplaySystem.Weather.WeatherManager");
+            if (weatherManagerClass == IntPtr.Zero)
+            {
+                return false;
+            }
+
+            IntPtr isSnow = this.FindAuraMonoMethodOnHierarchy(weatherManagerClass, "IsSnow", 0);
+            if (isSnow == IntPtr.Zero || !AuraMonoMethodParamCountIs(isSnow, 0))
+            {
+                return false;
+            }
+
+            this.snowCoverIsSnowMethod = isSnow;
+            return true;
+        }
+
+        // Reads WeatherManager.IsSnow into snowCoverLying and bumps the Misc stamp on a change.
+        // A failed read keeps the previous answer. The module object is pinned; the method pointer
+        // is image-stable and is not an object.
+        private void RefreshSnowCoverLying()
+        {
+            if (this.snowCoverEpoch != auraMonoWorldEpoch)
+            {
+                this.snowCoverEpoch = auraMonoWorldEpoch;
+                this.snowCoverLyingKnown = false;
+                this.snowCoverWeatherManager.Clear();
+                if (this.snowCoverLying)
+                {
+                    this.snowCoverLying = false;
+                    this.snowPileUiStamp++;
+                    this.ClearSnowPileTrackedMarkers();
+                }
+            }
+
+            if (this.snowCoverIsSnowMethod == IntPtr.Zero && !this.EnsureSnowCoverIsSnowMethod())
+            {
+                return;
+            }
+
+            if (!this.snowCoverWeatherManager.TryGet(out IntPtr module) || module == IntPtr.Zero)
+            {
+                if (!this.TryResolveAuraMonoModule(
+                        "XDTLevelAndEntity.GameplaySystem.Weather.WeatherManager",
+                        out module)
+                    || module == IntPtr.Zero)
+                {
+                    return;
+                }
+
+                this.snowCoverWeatherManager.Set(module);
+                if (!this.snowCoverWeatherManager.TryGet(out module) || module == IntPtr.Zero)
+                {
+                    return;
+                }
+            }
+
+            IntPtr exc = IntPtr.Zero;
+            IntPtr boxed = auraMonoRuntimeInvoke(this.snowCoverIsSnowMethod, module, IntPtr.Zero, ref exc);
+            if (exc != IntPtr.Zero || boxed == IntPtr.Zero || !this.TryUnboxMonoBoolean(boxed, out bool lying))
+            {
+                return;
+            }
+
+            if (this.snowCoverLyingKnown && this.snowCoverLying == lying)
+            {
+                return;
+            }
+
+            this.snowCoverLyingKnown = true;
+            this.snowCoverLying = lying;
+            this.snowPileUiStamp++;
+            if (!lying)
+            {
+                this.ClearSnowPileTrackedMarkers();
+            }
+        }
+
+        // Fills the auto-collect FurnitureBase handles when that resolve has not run yet. The class
+        // and get_StaticId pointers are image-stable; the radar scan does not keep object pointers.
+        private bool EnsureSnowPileFurnitureClass()
+        {
+            if (this.snowMachineFurnitureClass != IntPtr.Zero
+                && this.snowMachineStaticIdGetter != IntPtr.Zero
+                && AuraMonoMethodParamCountIs(this.snowMachineStaticIdGetter, 0))
+            {
+                return true;
+            }
+
+            if (!this.EnsureAuraMonoApiReady() || !this.AttachAuraMonoThread())
+            {
+                return false;
+            }
+
+            if (this.snowMachineFurnitureClass == IntPtr.Zero)
+            {
+                this.snowMachineFurnitureClass = this.FindAuraMonoClassInImages(
+                    "XDTLevelAndEntity.Gameplay.Component.Homeland",
+                    "FurnitureBaseComponent",
+                    SnowMachineViewImages);
+            }
+
+            if (this.snowMachineFurnitureClass == IntPtr.Zero)
+            {
+                return false;
+            }
+
+            if (this.snowMachineStaticIdGetter == IntPtr.Zero
+                || !AuraMonoMethodParamCountIs(this.snowMachineStaticIdGetter, 0))
+            {
+                this.snowMachineStaticIdGetter = this.FindAuraMonoMethodOnHierarchy(
+                    this.snowMachineFurnitureClass, "get_StaticId", 0);
+            }
+
+            return this.snowMachineStaticIdGetter != IntPtr.Zero
+                && AuraMonoMethodParamCountIs(this.snowMachineStaticIdGetter, 0);
+        }
+
+        // False only when the query could not run; the caller then keeps the markers it already has.
+        // An empty furniture set is a successful scan so those markers are dropped.
+        internal bool TryScanSnowPileEntities(out List<(uint netId, Vector3 pos)> found)
+        {
+            found = null;
+            this.snowPileScanFound.Clear();
+
+            if (!this.EnsureAuraMonoApiReady() || !this.AttachAuraMonoThread())
+            {
+                return false;
+            }
+
+            if (!this.TryGetAuraSnowSelfPlayerPosition(out Vector3 playerPos))
+            {
+                return false;
+            }
+
+            if (!this.TryHomelandFarmIsAuraMonoGetComponentsReady(out _))
+            {
+                return false;
+            }
+
+            if (!this.EnsureSnowPileFurnitureClass())
+            {
+                return false;
+            }
+
+            float maxRange = Mathf.Max(25f, this.radarMaxDistance);
+            float maxRangeSqr = maxRange * maxRange;
+            FreeAuraMonoPins(this.snowPileFurniturePins);
+            try
+            {
+                bool queried = this.TryAuraMonoGetComponentObjects(
+                    this.snowMachineFurnitureClass,
+                    out List<IntPtr> components,
+                    out bool infrastructureOk,
+                    this.snowPileFurniturePins);
+                if (!infrastructureOk)
+                {
+                    return false;
+                }
+
+                if (!queried || components == null)
+                {
+                    found = this.snowPileScanFound;
+                    return true;
+                }
+
+                for (int i = 0; i < components.Count; i++)
+                {
+                    IntPtr componentObj = components[i];
+                    if (componentObj == IntPtr.Zero
+                        || i >= this.snowPileFurniturePins.Count
+                        || this.snowPileFurniturePins[i] == 0U)
+                    {
+                        continue;
+                    }
+
+                    if (!this.TryInvokeAuraMonoFurnitureGetterInt32(componentObj, this.snowMachineStaticIdGetter, out int staticId)
+                        || !IsSnowPileRadarStaticId(staticId))
+                    {
+                        continue;
+                    }
+
+                    if (!this.TryGetMonoObjectMember(componentObj, "entity", out IntPtr entityObj) || entityObj == IntPtr.Zero)
+                    {
+                        continue;
+                    }
+
+                    uint entityPin = AuraMonoPinNew(entityObj);
+                    try
+                    {
+                        if (entityPin == 0U
+                            || !this.TryGetAuraMonoEntityNetId(entityObj, out uint netId)
+                            || netId == 0U
+                            || netId >= SnowAutoCollectLocalNetIdMin)
+                        {
+                            continue;
+                        }
+
+                        if (!this.TryGetAuraMonoEntityPosition(entityObj, out Vector3 pos))
+                        {
+                            continue;
+                        }
+
+                        if ((playerPos - pos).sqrMagnitude > maxRangeSqr)
+                        {
+                            continue;
+                        }
+
+                        this.snowPileScanFound.Add((netId, pos));
+                    }
+                    finally
+                    {
+                        AuraMonoPinFree(entityPin);
+                    }
+                }
+
+                found = this.snowPileScanFound;
+                return true;
+            }
+            finally
+            {
+                FreeAuraMonoPins(this.snowPileFurniturePins);
+            }
         }
 
         private unsafe bool TryGetAuraSnowSelfPlayerPosition(out Vector3 position)
