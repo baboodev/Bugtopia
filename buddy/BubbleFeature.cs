@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using UnityEngine;
 
@@ -23,9 +24,40 @@ namespace HeartopiaMod
         private float nextBubbleFeaturePatchAttemptAt = -999f;
         private const float BubbleFeaturePatchRetryIntervalSeconds = 5f;
 
+        // ActivityEventCreateMode values that may drive CreateActivityBubble / CreateBubble.
+        // SeaFishing is 1 and stays excluded; BubbleParty is 4 and stays excluded.
+        private const int BubbleActivityCreateModeFishTide = 2;
+        private const int BubbleActivityCreateModeGlowwormParty = 3;
+        private const int BubbleActivityCreateModeBirdWatchingParty = 8;
+        private const int BubbleActivityCreateModePollutantCleanup = 9;
+
+        // ActivityStatusType. Skip Ending (3) and anything else.
+        private const int BubbleActivityStatusPreparing = 1;
+        private const int BubbleActivityStatusPlaying = 2;
+
+        private const string BubbleJoinActivityUiTipEventName = "XDTDataAndProtocol.Events.JoinActivityUITipEvent";
+        private const int BubbleJoinActivityUiTipEventBytes = 4;
+        private const string BubbleQuitActivityEventName = "XDTDataAndProtocol.Events.QuitActivityEvent";
+
+        // Cached gate. Only the int and the bools cross frames — never an ActivityEventInfo or table row.
+        private bool bubbleActivityAllowed;
+        private bool bubbleActivityWasInActivity;
+        private int bubbleActivityStaticId;
+        private int bubbleActivityGateEpoch = -1;
+        private bool bubbleActivityJoinHookRegistered;
+        private bool bubbleActivityQuitHookRegistered;
+        private bool bubbleActivitySelfHookRegistered;
+        private bool bubbleActivityGateResolveLogged;
+        private IntPtr bubbleActivityTableDataClass = IntPtr.Zero;
+        private IntPtr bubbleActivityGetEventMethod = IntPtr.Zero;
+        private IntPtr bubbleActivityIsSelfInActivityMethod = IntPtr.Zero;
+        private IntPtr bubbleActivityGetAllInfoMethod = IntPtr.Zero;
+        private IntPtr bubbleActivityCheckPlayerMethod = IntPtr.Zero;
+
         private void InitializeBubbleFeature()
         {
             this.nextBubbleFeaturePatchAttemptAt = -999f;
+            this.RegisterWorldReadyCallback("BubbleActivityGate", this.OnBubbleActivityGateWorldReady);
         }
 
         // Resolve the Mono spawn methods sooner (called when Fast Bubble Gen is toggled on).
@@ -153,6 +185,13 @@ namespace HeartopiaMod
 
         private unsafe void TryProcessBubbleSpawnRateViaMono()
         {
+            // fastBubbleGenEnabled already passed in the caller. Outside an allowed activity, leave
+            // the game's _timeCounter alone and do not send.
+            if (!this.bubbleActivityAllowed)
+            {
+                return;
+            }
+
             float ratePerMinute = Mathf.Clamp(this.bubbleBubblesPerMinute, 0f, 100f);
             if (ratePerMinute <= 0f || this.bubbleMonoCreateActivityBubbleMethodPtr == IntPtr.Zero)
             {
@@ -223,6 +262,11 @@ namespace HeartopiaMod
         /// <summary>Keybind: spawn one bubble at the player.</summary>
         public bool TrySpawnBubbleOnKeybind()
         {
+            if (!this.bubbleActivityAllowed)
+            {
+                return false;
+            }
+
             if (!this.EnsureAuraMonoApiReady() || !this.AttachAuraMonoThread())
             {
                 return false;
@@ -246,6 +290,416 @@ namespace HeartopiaMod
             }
 
             return this.TryInvokeMonoCreateBubbleAt(spawn);
+        }
+
+        // Hooks plus one joined-already read. False only while Mono or pinning is not ready, or a
+        // hook has not been recorded yet, so the gate retries. An empty activity list is a finished
+        // attempt: the cached id stays 0 and the next membership event can retry the walk.
+        private bool OnBubbleActivityGateWorldReady()
+        {
+            int epoch = this.WorldReadyEpoch;
+            if (this.bubbleActivityGateEpoch != epoch)
+            {
+                this.bubbleActivityGateEpoch = epoch;
+                this.ClearBubbleActivityGate();
+            }
+
+            if (!this.EnsureAuraMonoApiReady() || !this.AttachAuraMonoThread()
+                || !AuraMonoPinningAvailable || !AuraMonoGameDataLive)
+            {
+                return false;
+            }
+
+            this.TryResolveBubbleActivityGateMethods();
+            this.EnsureBubbleActivityGateHooks();
+            if (!this.bubbleActivityJoinHookRegistered
+                || !this.bubbleActivityQuitHookRegistered
+                || !this.bubbleActivitySelfHookRegistered)
+            {
+                return false;
+            }
+
+            if (!this.bubbleActivityGateResolveLogged
+                && (this.bubbleActivityIsSelfInActivityMethod == IntPtr.Zero
+                    || this.bubbleActivityGetAllInfoMethod == IntPtr.Zero
+                    || this.bubbleActivityCheckPlayerMethod == IntPtr.Zero
+                    || this.bubbleActivityGetEventMethod == IntPtr.Zero))
+            {
+                this.bubbleActivityGateResolveLogged = true;
+                ModLogger.Msg("[BubbleFeature] Activity gate methods incomplete: IsSelfInActivity="
+                    + (this.bubbleActivityIsSelfInActivityMethod != IntPtr.Zero)
+                    + " GetAllActivityEventInfo=" + (this.bubbleActivityGetAllInfoMethod != IntPtr.Zero)
+                    + " CheckPlayerInActivity=" + (this.bubbleActivityCheckPlayerMethod != IntPtr.Zero)
+                    + " GetActivityEvent=" + (this.bubbleActivityGetEventMethod != IntPtr.Zero));
+            }
+
+            if (this.bubbleActivityStaticId == 0)
+            {
+                try
+                {
+                    this.TryReadJoinedBubbleActivity();
+                }
+                catch (Exception ex)
+                {
+                    ModLogger.Msg("[BubbleFeature] Joined-activity read failed: " + ex.Message);
+                }
+            }
+
+            return true;
+        }
+
+        private void TryResolveBubbleActivityGateMethods()
+        {
+            if (this.activityEventSystemClass == IntPtr.Zero)
+            {
+                this.activityEventSystemClass = this.FindAuraMonoClassByFullName(
+                    "XDTGameSystem.GameplaySystem.ActivityEvent.ActivityEventSystem");
+                if (this.activityEventSystemClass == IntPtr.Zero)
+                {
+                    this.activityEventSystemClass = this.FindAuraMonoClassAcrossLoadedAssemblies(
+                        "XDTGameSystem.GameplaySystem.ActivityEvent",
+                        "ActivityEventSystem");
+                }
+            }
+
+            if (this.activityEventSystemClass != IntPtr.Zero)
+            {
+                if (this.bubbleActivityIsSelfInActivityMethod == IntPtr.Zero)
+                {
+                    this.bubbleActivityIsSelfInActivityMethod = this.FindAuraMonoMethodOnHierarchy(
+                        this.activityEventSystemClass, "IsSelfInActivity", 0);
+                }
+
+                if (this.bubbleActivityGetAllInfoMethod == IntPtr.Zero)
+                {
+                    this.bubbleActivityGetAllInfoMethod = this.FindAuraMonoMethodOnHierarchy(
+                        this.activityEventSystemClass, "GetAllActivityEventInfo", 0);
+                }
+
+                if (this.bubbleActivityCheckPlayerMethod == IntPtr.Zero)
+                {
+                    this.bubbleActivityCheckPlayerMethod = this.FindAuraMonoMethodOnHierarchy(
+                        this.activityEventSystemClass, "CheckPlayerInActivity", 2);
+                }
+            }
+
+            if (this.bubbleActivityGetEventMethod == IntPtr.Zero)
+            {
+                if (this.bubbleActivityTableDataClass == IntPtr.Zero)
+                {
+                    this.bubbleActivityTableDataClass = this.FindAuraMonoTableDataClass();
+                    if (this.bubbleActivityTableDataClass == IntPtr.Zero)
+                    {
+                        this.bubbleActivityTableDataClass = this.FindAuraMonoClassAcrossLoadedAssemblies(
+                            string.Empty, "TableData");
+                    }
+                }
+
+                if (this.bubbleActivityTableDataClass != IntPtr.Zero)
+                {
+                    this.bubbleActivityGetEventMethod = this.FindAuraMonoMethodOnHierarchy(
+                        this.bubbleActivityTableDataClass, "GetActivityEvent", 2);
+                }
+            }
+        }
+
+        private void EnsureBubbleActivityGateHooks()
+        {
+            if (!this.bubbleActivityJoinHookRegistered)
+            {
+                this.bubbleActivityJoinHookRegistered = this.RegisterGameEventHook(
+                    BubbleJoinActivityUiTipEventName,
+                    BubbleJoinActivityUiTipEventBytes,
+                    this.OnBubbleActivityJoinTip);
+            }
+
+            if (!this.bubbleActivityQuitHookRegistered)
+            {
+                this.bubbleActivityQuitHookRegistered = this.RegisterGameEventHook(
+                    BubbleQuitActivityEventName,
+                    0,
+                    this.OnBubbleActivityQuit);
+            }
+
+            // Append. Auto-decline owns this event at 0 bytes and reward auto-claim at 64.
+            // Re-registering at 64 grows the shared snapshot and does not replace their handlers.
+            if (!this.bubbleActivitySelfHookRegistered)
+            {
+                this.bubbleActivitySelfHookRegistered = this.RegisterGameEventHook(
+                    ActivitySelfChangedEventName,
+                    ActivityRewardSelfChangedPayloadBytes,
+                    this.OnBubbleActivitySelfChanged);
+            }
+        }
+
+        private void ClearBubbleActivityGate()
+        {
+            this.bubbleActivityStaticId = 0;
+            this.bubbleActivityAllowed = false;
+            this.bubbleActivityWasInActivity = false;
+        }
+
+        private void OnBubbleActivityJoinTip(GameEventSnapshot e)
+        {
+            int staticId = e.ReadInt32(0);
+            this.ApplyBubbleActivityStaticId(staticId);
+        }
+
+        private void OnBubbleActivityQuit(GameEventSnapshot e)
+        {
+            // The event itself is the leave edge. ActivityEventInfo on the payload is not read.
+            this.ClearBubbleActivityGate();
+        }
+
+        // hasValue sits at payload offset 0 (corefx Nullable). Non-zero means the activity ended.
+        // A zero payload can be dispatched before IsSelfInActivity is published, and the join tip
+        // may already have stored the id in that same dispatch. A bare false does not clear.
+        private void OnBubbleActivitySelfChanged(GameEventSnapshot e)
+        {
+            if (e.ReadByte(0) != 0)
+            {
+                this.ClearBubbleActivityGate();
+                return;
+            }
+
+            if (!this.TryReadBubbleActivityIsSelfInActivity(out bool inActivity))
+            {
+                return;
+            }
+
+            if (inActivity)
+            {
+                this.bubbleActivityWasInActivity = true;
+                if (this.bubbleActivityStaticId == 0)
+                {
+                    this.TryReadJoinedBubbleActivity();
+                }
+
+                return;
+            }
+
+            if (this.bubbleActivityWasInActivity)
+            {
+                this.ClearBubbleActivityGate();
+            }
+        }
+
+        private bool TryReadBubbleActivityIsSelfInActivity(out bool inActivity)
+        {
+            inActivity = false;
+            this.TryResolveBubbleActivityGateMethods();
+            if (this.bubbleActivityIsSelfInActivityMethod == IntPtr.Zero
+                || this.activityEventSystemClass == IntPtr.Zero
+                || !this.EnsureAuraMonoApiReady()
+                || !this.AttachAuraMonoThread()
+                || !AuraMonoPinningAvailable
+                || auraMonoRuntimeInvoke == null)
+            {
+                return false;
+            }
+
+            IntPtr instance = this.TryGetAuraMonoDataModuleInstance(this.activityEventSystemClass);
+            if (instance == IntPtr.Zero)
+            {
+                return false;
+            }
+
+            uint pin = AuraMonoPinNew(instance);
+            try
+            {
+                if (pin == 0U)
+                {
+                    return false;
+                }
+
+                return this.TryInvokePartySystemBool(
+                    instance, this.bubbleActivityIsSelfInActivityMethod, out inActivity);
+            }
+            finally
+            {
+                AuraMonoPinFree(pin);
+            }
+        }
+
+        private void TryReadJoinedBubbleActivity()
+        {
+            this.TryResolveBubbleActivityGateMethods();
+            if (this.bubbleActivityGetAllInfoMethod == IntPtr.Zero
+                || this.bubbleActivityCheckPlayerMethod == IntPtr.Zero
+                || this.activityEventSystemClass == IntPtr.Zero
+                || !this.EnsureAuraMonoApiReady()
+                || !this.AttachAuraMonoThread()
+                || !AuraMonoPinningAvailable
+                || auraMonoRuntimeInvoke == null)
+            {
+                return;
+            }
+
+            if (!this.TryResolveSelfPlayerNetId(out uint selfNetId) || selfNetId == 0U)
+            {
+                return;
+            }
+
+            IntPtr instance = this.TryGetAuraMonoDataModuleInstance(this.activityEventSystemClass);
+            if (instance == IntPtr.Zero)
+            {
+                return;
+            }
+
+            int chosenStaticId = 0;
+            uint instancePin = AuraMonoPinNew(instance);
+            try
+            {
+                if (instancePin == 0U)
+                {
+                    return;
+                }
+
+                if (!TryAuraInvoke(
+                        this.bubbleActivityGetAllInfoMethod, instance, IntPtr.Zero, out IntPtr listObj, out _)
+                    || listObj == IntPtr.Zero)
+                {
+                    return;
+                }
+
+                List<IntPtr> items = new List<IntPtr>();
+                List<uint> pins = new List<uint>();
+                pins.Add(AuraMonoPinNew(listObj));
+                try
+                {
+                    if (pins[0] == 0U
+                        || !this.TryEnumerateAuraMonoCollectionItems(listObj, items, pins)
+                        || items.Count == 0)
+                    {
+                        return;
+                    }
+
+                    chosenStaticId = this.SelectJoinedBubbleActivityStaticId(instance, items, selfNetId);
+                }
+                finally
+                {
+                    FreeAuraMonoPins(pins);
+                }
+            }
+            finally
+            {
+                AuraMonoPinFree(instancePin);
+            }
+
+            if (chosenStaticId != 0)
+            {
+                this.ApplyBubbleActivityStaticId(chosenStaticId);
+            }
+        }
+
+        private int SelectJoinedBubbleActivityStaticId(IntPtr instance, List<IntPtr> items, uint selfNetId)
+        {
+            int chosenStaticId = 0;
+            bool chosenPlaying = false;
+            for (int i = 0; i < items.Count; i++)
+            {
+                IntPtr item = items[i];
+                if (item == IntPtr.Zero
+                    || !this.TryGetMonoUInt32Member(item, "NetId", out uint netId) || netId == 0U
+                    || !this.TryGetMonoInt32Member(item, "StaticId", out int staticId) || staticId == 0
+                    || !this.TryGetMonoInt32Member(item, "StatusType", out int status))
+                {
+                    continue;
+                }
+
+                if (status != BubbleActivityStatusPreparing && status != BubbleActivityStatusPlaying)
+                {
+                    continue;
+                }
+
+                bool playing = status == BubbleActivityStatusPlaying;
+                if (chosenPlaying || (!playing && chosenStaticId != 0))
+                {
+                    continue;
+                }
+
+                if (!this.TryActivityRewardBool2Uint(
+                        instance, this.bubbleActivityCheckPlayerMethod, netId, selfNetId, out bool inIt)
+                    || !inIt)
+                {
+                    continue;
+                }
+
+                chosenStaticId = staticId;
+                chosenPlaying = playing;
+            }
+
+            return chosenStaticId;
+        }
+
+        private void ApplyBubbleActivityStaticId(int staticId)
+        {
+            this.bubbleActivityStaticId = staticId;
+            this.bubbleActivityAllowed = false;
+            if (staticId == 0)
+            {
+                return;
+            }
+
+            if (this.TryReadBubbleActivityCreateMode(staticId, out int createMode)
+                && IsBubbleActivityCreateModeAllowed(createMode))
+            {
+                this.bubbleActivityAllowed = true;
+            }
+        }
+
+        private static bool IsBubbleActivityCreateModeAllowed(int createMode)
+        {
+            return createMode == BubbleActivityCreateModeFishTide
+                || createMode == BubbleActivityCreateModeGlowwormParty
+                || createMode == BubbleActivityCreateModeBirdWatchingParty
+                || createMode == BubbleActivityCreateModePollutantCleanup;
+        }
+
+        // TableData.GetActivityEvent(int id, bool needException). The row is pinned for the field
+        // read and released before return.
+        private unsafe bool TryReadBubbleActivityCreateMode(int staticId, out int createMode)
+        {
+            createMode = 0;
+            if (staticId == 0)
+            {
+                return false;
+            }
+
+            this.TryResolveBubbleActivityGateMethods();
+            if (this.bubbleActivityGetEventMethod == IntPtr.Zero
+                || !this.EnsureAuraMonoApiReady()
+                || !this.AttachAuraMonoThread()
+                || !AuraMonoPinningAvailable)
+            {
+                return false;
+            }
+
+            int id = staticId;
+            byte needException = 0;
+            IntPtr* args = stackalloc IntPtr[2];
+            args[0] = (IntPtr)(&id);
+            args[1] = (IntPtr)(&needException);
+            if (!TryAuraInvoke(this.bubbleActivityGetEventMethod, IntPtr.Zero, (IntPtr)args, out IntPtr row, out _)
+                || row == IntPtr.Zero)
+            {
+                return false;
+            }
+
+            uint pin = AuraMonoPinNew(row);
+            try
+            {
+                if (pin == 0U)
+                {
+                    return false;
+                }
+
+                return this.TryGetMonoInt32Member(row, "createMode", out createMode);
+            }
+            finally
+            {
+                AuraMonoPinFree(pin);
+            }
         }
 
         // Player spawn position (always — there is no longer a "spawn at player" toggle; Fast Bubble Gen
