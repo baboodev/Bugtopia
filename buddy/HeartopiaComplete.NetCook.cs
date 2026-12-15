@@ -808,6 +808,18 @@ namespace HeartopiaMod
                         continue;
                     }
 
+                    // lo-cache Idle is not enough: the view event can still say the stove has food
+                    // (the server then answers OnPrepareFail, tip 10140). Mirror that onto the lo
+                    // entry and attend instead of sending another prepare.
+                    if (this.TryRedirectNetCookPrepareToEventCache(i, target, now, ref readyTargets))
+                    {
+                        if (processedTargets >= NetCookMaxActionsPerTick)
+                        {
+                            break;
+                        }
+                        continue;
+                    }
+
                     if (!this.TryBuildNetCookMaterials(this.netCookRecipeId, out List<uint> freshMaterials, out string materialStatus))
                     {
                         this.BeginNetCookDrain(this.FormatNetCookIngredientDrainReason(materialStatus));
@@ -2282,8 +2294,12 @@ namespace HeartopiaMod
                     entry.FoodItemId = foodItemIdRaw;
                     entry.UpdatedAt = Time.unscaledTime;
                     this.netCookStatusCache[cookNetId] = entry;
-                    this.WakeNetCookTargetsForUrgentStatus(levelObjectNetId, statusValue, Time.unscaledTime);
-                    this.WakeNetCookAssistTargetsForUrgentStatus(levelObjectNetId, statusValue, Time.unscaledTime);
+                    // The poll reads netCookStatusByLevelObject first and never consults this view
+                    // cache. A Failed/Danger that only arrived here used to leave the lo entry at
+                    // Preparing, so the collect/relief branch never ran.
+                    this.OfferNetCookLevelObjectStatus(levelObjectNetId, statusValue, foodQualityRaw, foodItemIdRaw, entry.UpdatedAt);
+                    this.WakeNetCookTargetsForUrgentStatus(levelObjectNetId, statusValue, entry.UpdatedAt);
+                    this.WakeNetCookAssistTargetsForUrgentStatus(levelObjectNetId, statusValue, entry.UpdatedAt);
                     if (this.netCookStatusDiagEnabled
                         && tracked
                         && (!hadPrevious || previous.Status != statusValue))
@@ -2693,7 +2709,7 @@ namespace HeartopiaMod
             }
         }
 
-        // Anonymous OnPrepareFail (tip 10140): no stove id — do not reset in-flight dishes onto prepare.
+        // Anonymous OnPrepareFail (tip 10140): no stove id. Release one unconfirmed send per signal.
         private void ProcessNetCookPrepareFailSignals()
         {
             if (this.netCookPrepareFailSeen == netCookPrepareFailCount)
@@ -2701,12 +2717,143 @@ namespace HeartopiaMod
                 return;
             }
 
-            this.netCookPrepareFailSeen = netCookPrepareFailCount;
+            int failCount = netCookPrepareFailCount;
+            int delta = failCount - this.netCookPrepareFailSeen;
+            if (delta < 0)
+            {
+                this.netCookPrepareFailSeen = failCount;
+                return;
+            }
+
+            this.netCookPrepareFailSeen = failCount;
             if (!this.netCookPrepareFailAnonymousLogged)
             {
                 this.netCookPrepareFailAnonymousLogged = true;
-                this.NetCookLog("OnPrepareFail signal has no stove id; not applying prepare-fail reset to targets.");
+                this.NetCookLog("OnPrepareFail signal has no stove id; releasing one unconfirmed prepare per signal.");
             }
+
+            float now = Time.unscaledTime;
+            int releases = delta;
+            if (releases > this.netCookTargets.Count)
+            {
+                releases = this.netCookTargets.Count;
+            }
+
+            for (int n = 0; n < releases; n++)
+            {
+                if (!this.ReleaseNewestUnconfirmedNetCookPrepare(now))
+                {
+                    break;
+                }
+            }
+        }
+
+        // The fail signal names no stove. Drop only the newest send that the server has not
+        // confirmed, so a rejected prepare does not stay in phase 1/2 until the run is stopped.
+        private bool ReleaseNewestUnconfirmedNetCookPrepare(float now)
+        {
+            int bestIndex = -1;
+            float bestSentAt = float.NegativeInfinity;
+            for (int i = 0; i < this.netCookTargets.Count; i++)
+            {
+                NetCookTargetContext target = this.netCookTargets[i];
+                if (target == null || target.PrepareConfirmed || !target.PrepareInFlight)
+                {
+                    continue;
+                }
+
+                if (target.LastCookCommandAt < bestSentAt)
+                {
+                    continue;
+                }
+
+                bestSentAt = target.LastCookCommandAt;
+                bestIndex = i;
+            }
+
+            if (bestIndex < 0)
+            {
+                return false;
+            }
+
+            NetCookTargetContext released = this.netCookTargets[bestIndex];
+            released.Phase = 0;
+            released.PrepareInFlight = false;
+            released.LastStatus = -1;
+            released.UrgentStatus = 0;
+            released.NextActionAt = now + 1.25f;
+            this.netCookTargets[bestIndex] = released;
+            this.NetCookLog("OnPrepareFail released unconfirmed stove=" + released.CookerNetId + ".");
+            return true;
+        }
+
+        // View-event status joins the lo cache the poll actually reads. A same-frame detour value
+        // is kept unless this event is a terminal status (Danger/Relief/Succeed/Failed) replacing
+        // a pre-terminal one — that is the Failed the lo entry was still calling Preparing.
+        private void OfferNetCookLevelObjectStatus(ulong levelObjectNetId, int statusValue, int foodQuality, int foodItemId, float now)
+        {
+            if (levelObjectNetId == 0UL || statusValue < 0 || statusValue > 6)
+            {
+                return;
+            }
+
+            bool hadPrevious = this.netCookStatusByLevelObject.TryGetValue(levelObjectNetId, out NetCookStatusCacheEntry previous);
+            if (hadPrevious)
+            {
+                bool upgradeToTerminal = statusValue >= 3 && previous.Status <= 2;
+                bool detourIsOlder = previous.UpdatedAt < now - 0.0001f;
+                if (!upgradeToTerminal && !detourIsOlder)
+                {
+                    return;
+                }
+            }
+
+            NetCookStatusCacheEntry entry;
+            entry.Status = statusValue;
+            entry.FoodQuality = foodQuality;
+            entry.FoodItemId = foodItemId;
+            entry.UpdatedAt = now;
+            this.netCookStatusByLevelObject[levelObjectNetId] = entry;
+        }
+
+        // True when the view-event cache says this stove is not idle and that reading is not older
+        // than the lo Idle the poll just trusted. Copies the event onto the lo entry and attends
+        // (collect / relief / watch) instead of PrepareCooking.
+        private bool TryRedirectNetCookPrepareToEventCache(int targetIndex, NetCookTargetContext target, float now, ref int readyTargets)
+        {
+            if (target == null || target.CookerNetId == 0U)
+            {
+                return false;
+            }
+
+            if (!this.netCookStatusCache.TryGetValue(target.CookerNetId, out NetCookStatusCacheEntry cached)
+                || cached.Status < 1
+                || cached.Status > 6)
+            {
+                return false;
+            }
+
+            if (target.LevelObjectNetId != 0UL
+                && this.netCookStatusByLevelObject.TryGetValue(target.LevelObjectNetId, out NetCookStatusCacheEntry lo)
+                && lo.Status == 0
+                && lo.UpdatedAt > cached.UpdatedAt)
+            {
+                return false;
+            }
+
+            if (target.LevelObjectNetId != 0UL)
+            {
+                NetCookStatusCacheEntry mirrored;
+                mirrored.Status = cached.Status;
+                mirrored.FoodQuality = cached.FoodQuality;
+                mirrored.FoodItemId = cached.FoodItemId;
+                mirrored.UpdatedAt = now;
+                this.netCookStatusByLevelObject[target.LevelObjectNetId] = mirrored;
+                this.WakeNetCookTargetsForUrgentStatus(target.LevelObjectNetId, cached.Status, now);
+            }
+
+            this.TryAttendNetCookInFlightDish(targetIndex, target, now, ref readyTargets);
+            return true;
         }
 
         // Urgent statuses must not wait out the ~0.75s poll pause: Danger needs the relief
@@ -3284,6 +3431,31 @@ namespace HeartopiaMod
                 + " interaction=" + interaction);
         }
 
+        private bool NetCookListHasUnsentUrgentRelief(List<NetCookTargetContext> targets)
+        {
+            if (targets == null)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < targets.Count; i++)
+            {
+                NetCookTargetContext target = targets[i];
+                if (target == null)
+                {
+                    continue;
+                }
+
+                if ((target.UrgentStatus == 3 || target.UrgentStatus == 4)
+                    && !NetCookReliefAlreadySent(target))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         private void ProcessNetCookStatusDiagnostics(float now)
         {
             if (!this.netCookStatusDiagEnabled || this.netCookTargets.Count <= 0)
@@ -3291,10 +3463,43 @@ namespace HeartopiaMod
                 return;
             }
 
-            this.EnsureNetCookStatusDiagHooks();
-            for (int i = 0; i < this.netCookTargets.Count; i++)
+            // An open danger window spends the frame on relief, not on probes.
+            if (this.NetCookListHasUnsentUrgentRelief(this.netCookTargets)
+                || this.NetCookListHasUnsentUrgentRelief(this.netCookAssistTargets))
             {
-                this.MaybeLogNetCookStatusDiagnostics(this.netCookTargets[i], now);
+                return;
+            }
+
+            this.EnsureNetCookStatusDiagHooks();
+            this.ProbeNetCookTrackingUi(out int trackingDangerButtons, out int trackingInteractButtons, out string trackingDetail);
+
+            int count = this.netCookTargets.Count;
+            if (this.netCookStatusDiagProbeCursor < 0 || this.netCookStatusDiagProbeCursor >= count)
+            {
+                this.netCookStatusDiagProbeCursor = 0;
+            }
+
+            int probed = 0;
+            int scanned = 0;
+            while (scanned < count && probed < NetCookStatusDiagProbesPerFrame)
+            {
+                int index = this.netCookStatusDiagProbeCursor;
+                this.netCookStatusDiagProbeCursor = index + 1;
+                if (this.netCookStatusDiagProbeCursor >= count)
+                {
+                    this.netCookStatusDiagProbeCursor = 0;
+                }
+
+                scanned++;
+                if (this.MaybeLogNetCookStatusDiagnostics(
+                    this.netCookTargets[index],
+                    now,
+                    trackingDangerButtons,
+                    trackingInteractButtons,
+                    trackingDetail))
+                {
+                    probed++;
+                }
             }
         }
 
@@ -3350,24 +3555,27 @@ namespace HeartopiaMod
             }
         }
 
-        private void MaybeLogNetCookStatusDiagnostics(NetCookTargetContext target, float now)
+        private bool MaybeLogNetCookStatusDiagnostics(
+            NetCookTargetContext target,
+            float now,
+            int trackingDangerButtons,
+            int trackingInteractButtons,
+            string trackingDetail)
         {
             if (target == null || target.CookerNetId == 0U)
             {
-                return;
+                return false;
             }
 
             if (this.netCookStatusDiagLastLogAt.TryGetValue(target.CookerNetId, out float lastLogAt)
                 && now - lastLogAt < NetCookStatusDiagLogIntervalSeconds)
             {
-                return;
+                return false;
             }
 
             this.netCookStatusDiagLastLogAt[target.CookerNetId] = now;
 
             NetCookStatusProbeSnapshot eventProbe = this.ProbeNetCookStatusFromEventCache(target.CookerNetId, now);
-            NetCookStatusProbeSnapshot auraProbe = this.ProbeNetCookStatusFromAuraMono(target);
-            this.ProbeNetCookTrackingUi(out int trackingDangerButtons, out int trackingInteractButtons, out string trackingDetail);
 
             string distanceText = "?";
             if (this.TryGetNetCookScanOrigin(out Vector3 scanOrigin, out _))
@@ -3396,7 +3604,6 @@ namespace HeartopiaMod
                 + " phase=" + target.Phase
                 + " dist=" + distanceText
                 + " | event: " + FormatNetCookStatusProbe(eventProbe)
-                + " | aura: " + FormatNetCookStatusProbe(auraProbe)
                 + " | tracking: dangerBtns=" + trackingDangerButtons
                 + " interactBtns=" + trackingInteractButtons
                 + (string.IsNullOrWhiteSpace(trackingDetail) ? string.Empty : " (" + trackingDetail + ")")
@@ -3408,6 +3615,7 @@ namespace HeartopiaMod
                 + " CookingStatus=" + this.netCookStatusDiagCookingStatusEvents
                 + " EntityRemove=" + this.netCookStatusDiagEntityRemoveEvents
                 + " EntityCreate=" + this.netCookStatusDiagEntityCreateEvents);
+            return true;
         }
 
         private static string FormatNetCookStatusProbe(NetCookStatusProbeSnapshot probe)
@@ -4142,7 +4350,6 @@ namespace HeartopiaMod
             // lo-keyed status cache is fed even with Status Diagnostics off — this is what makes
             // remote QTE work. One pump feeds whichever loop is about to send.
             this.PumpNetCookCookStatusDetour();
-            this.ProcessNetCookStatusDiagnostics(Time.unscaledTime);
 
             if (massCook && this.netCookTargets.Count > 0)
             {
@@ -4157,6 +4364,10 @@ namespace HeartopiaMod
             {
                 this.ProcessNetCookAutoAssistTargets(Time.unscaledTime);
             }
+
+            // After relief. The diag walk used to run first and, with a full stove set, held the
+            // frame long enough for Danger to expire into Failed before any interact was sent.
+            this.ProcessNetCookStatusDiagnostics(Time.unscaledTime);
         }
 
         private bool TryCaptureNetCookFromCurrentTarget()

@@ -4529,6 +4529,7 @@ namespace HeartopiaMod
         private const float NetCookMaxScanRadiusMeters = 30f;
         private const float NetCookCaptureCooldownSeconds = 3f;
         private const float NetCookStatusDiagLogIntervalSeconds = 2f;
+        private const int NetCookStatusDiagProbesPerFrame = 2;
         private const float NetCookStatusCacheStaleSeconds = 2.5f;
         private const float NetCookRemoteActiveCookGuardSeconds = 45f;
         private const float NetCookBroadRefreshCooldownSeconds = 15f;
@@ -4598,6 +4599,7 @@ namespace HeartopiaMod
         private int netCookStatusDiagCookingStatusEvents = 0;
         private bool netCookStatusDiagSessionAnnounced = false;
         private float nextNetCookDiagHeartbeatAt = 0f;
+        private int netCookStatusDiagProbeCursor = 0;
         private bool netCookMoveIngredients = false;
         private bool netCookUseAllIngredients = false;
         // Use Universal Ingredient: top up the material slots the game's AutoFill could not fill from
