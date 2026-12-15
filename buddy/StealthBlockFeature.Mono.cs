@@ -81,24 +81,7 @@ namespace HeartopiaMod
                     }
                 }
 
-                if (this.stealthBlockFriendLevelMethod == IntPtr.Zero)
-                {
-                    IntPtr friendProtocol = this.FindAuraMonoClassInImages(
-                        "XDTDataAndProtocol.ProtocolService.Social", "FriendProtocolManager", StealthBlockProtocolImages);
-                    if (friendProtocol == IntPtr.Zero)
-                    {
-                        friendProtocol = this.FindAuraMonoClassByFullName("XDTDataAndProtocol.ProtocolService.Social.FriendProtocolManager");
-                    }
-                    if (friendProtocol != IntPtr.Zero)
-                    {
-                        // bool TryGetFriendLevelByCache(uint playerNetId, out int level) — the only
-                        // friend test with an all-scalar signature. TryGetFriend*/TryGetFriendByNetId
-                        // hand back a FriendComponent by out, a struct far wider than a pointer:
-                        // passing an out slot for that corrupts the stack (memory:
-                        // auramono-invoke-out-params).
-                        this.stealthBlockFriendLevelMethod = this.FindAuraMonoMethodOnHierarchy(friendProtocol, "TryGetFriendLevelByCache", 2);
-                    }
-                }
+                this.TryEnsureStealthBlockFriendLevelBinding();
 
                 if (this.stealthBlockIsBlockedMethod == IntPtr.Zero)
                 {
@@ -349,6 +332,50 @@ namespace HeartopiaMod
 
             shortId = resolved;
             return shortId != 0L;
+        }
+
+        // Resolves the static binding for TryGetFriendLevelByCache independently of the full
+        // Stealth Block arming chain — NetCook's friends-only assist gate reuses the friend test
+        // without Stealth Block ever being armed. Cheap once resolved (the IntPtr is image-lifetime
+        // cached); before that it is a one-shot class+method resolve, safe to call lazily on the
+        // first gated decision rather than per frame.
+        internal bool TryEnsureStealthBlockFriendLevelBinding()
+        {
+            if (this.stealthBlockFriendLevelMethod != IntPtr.Zero)
+            {
+                return true;
+            }
+
+            if (!this.EnsureAuraMonoApiReady() || !this.AttachAuraMonoThread() || auraMonoRuntimeInvoke == null)
+            {
+                return false;
+            }
+
+            try
+            {
+                IntPtr friendProtocol = this.FindAuraMonoClassInImages(
+                    "XDTDataAndProtocol.ProtocolService.Social", "FriendProtocolManager", StealthBlockProtocolImages);
+                if (friendProtocol == IntPtr.Zero)
+                {
+                    friendProtocol = this.FindAuraMonoClassByFullName("XDTDataAndProtocol.ProtocolService.Social.FriendProtocolManager");
+                }
+                if (friendProtocol == IntPtr.Zero)
+                {
+                    return false;
+                }
+
+                // bool TryGetFriendLevelByCache(uint playerNetId, out int level) — the only
+                // friend test with an all-scalar signature. TryGetFriend*/TryGetFriendByNetId
+                // hand back a FriendComponent by out, a struct far wider than a pointer:
+                // passing an out slot for that corrupts the stack (memory:
+                // auramono-invoke-out-params).
+                this.stealthBlockFriendLevelMethod = this.FindAuraMonoMethodOnHierarchy(friendProtocol, "TryGetFriendLevelByCache", 2);
+                return this.stealthBlockFriendLevelMethod != IntPtr.Zero;
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         // static bool TryGetFriendLevelByCache(uint playerNetId, out int level). Returning false is

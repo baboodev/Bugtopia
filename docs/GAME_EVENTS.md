@@ -348,6 +348,8 @@ All dispatch via `EventCenter.DispatchEvent(in @event)` (global). Consumer: [`He
 
 `UpdateCookingStatusEvent` is exactly 64 bytes = `EventPayloadCap` — if a patch adds fields to `CookingComponentData` the tail truncates; bump `EventPayloadCap`. The NetCook handler guards `Status ∈ [0,6]` and skips caching otherwise (catches a layout/offset drift without crashing).
 
+**`data.OwnerNetId` @60 is the cook player's netId** (who is cooking on the stove) — despite the name it is NOT the stove-entity owner. `OnUpdateCookingStatusEvent` stamps it onto matching NetCook target contexts as the known cook, and the friends-only assist gate (`netCookAssistFriendsOnly`) acts only when that cook is the local player or a friend; a value of 0 (component-removed reset) clears the stored cook so the stove reads unknown.
+
 #### Party events (all global)
 
 Consumer: [`PartyAutoDeclineFeature`](../buddy/PartyAutoDeclineFeature.cs) — the two invite events

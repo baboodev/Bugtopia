@@ -4574,6 +4574,11 @@ namespace HeartopiaMod
         // preparing or starting a dish. Mass cook may run at the same time; the two loops arbitrate by
         // stove ownership (HeartopiaComplete.NetCook.cs — ProcessNetCookLoop).
         private bool netCookAutoAssist = false;
+        // Friends-only assist: while on (default), auto assist acts only on stoves whose cook the
+        // UpdateCookingStatusEvent identified as the local player or a friend (data.OwnerNetId @60,
+        // stamped by OnUpdateCookingStatusEvent). The stove/plot owner is never consulted. A failed
+        // friend-binding resolve skips every target; an unknown cook (no event yet) skips too.
+        private bool netCookAssistFriendsOnly = true;
         // Permanent Stove Memory: keep the captured stove set and reuse it on every mass-cook start
         // without re-scanning, bypassing the distance/position culls so remote re-cooks use ALL
         // remembered stoves (not just the last one). The registry (netCookRegisteredTargets) is the

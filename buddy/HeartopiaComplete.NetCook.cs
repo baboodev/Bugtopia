@@ -1102,6 +1102,13 @@ namespace HeartopiaMod
             int actionsTaken = 0;
             int processedTargets = 0;
 
+            // Friends-only assist gate state, resolved lazily on the FIRST gated decision of this
+            // pass (not per frame, not per target): the friend binding, and — only when it resolved —
+            // the self netId once per pass.
+            bool assistGateBindingChecked = false;
+            bool assistGateBindingReady = false;
+            uint assistGateSelfNetId = 0U;
+
             // Assist sends mutate the SHARED cooker context (TryInvokeNetCook* read
             // netCookCookerNetId/netCookLevelObjectNetId), and the watch list is the mixed-kind
             // snapshot: an apply-per-target flipped netCookCookerStaticId/Type every frame, which
@@ -1152,6 +1159,38 @@ namespace HeartopiaMod
                         break;
                     }
                     continue;
+                }
+
+                // Friends-only assist gate (netCookAssistFriendsOnly): act only on stoves whose cook
+                // UpdateCookingStatusEvent identified as self or a friend. The stove/plot owner is
+                // never consulted. A failed friend-binding resolve skips EVERY target (nobody
+                // assisted, self included); an unknown cook (KnownCookNetId == 0) skips too. Same
+                // NextActionAt backoff as the mass-cook ownership skip.
+                if (this.netCookAssistFriendsOnly)
+                {
+                    if (!assistGateBindingChecked)
+                    {
+                        assistGateBindingChecked = true;
+                        assistGateBindingReady = this.TryEnsureStealthBlockFriendLevelBinding();
+                        if (assistGateBindingReady)
+                        {
+                            this.TryResolveSelfPlayerNetId(out assistGateSelfNetId);
+                        }
+                    }
+
+                    bool cookAllowed = assistGateBindingReady
+                        && target.KnownCookNetId != 0U
+                        && (target.KnownCookNetId == assistGateSelfNetId || this.TryStealthBlockIsFriend(target.KnownCookNetId));
+                    if (!cookAllowed)
+                    {
+                        target.NextActionAt = now + this.GetNetCookStatusPollDelay(target);
+                        this.netCookAssistTargets[i] = target;
+                        if (processedTargets >= NetCookMaxActionsPerTick)
+                        {
+                            break;
+                        }
+                        continue;
+                    }
                 }
 
                 if (target.Phase == 3)
@@ -2230,6 +2269,11 @@ namespace HeartopiaMod
             int foodQualityRaw = e.ReadInt32(44);
             int foodItemIdRaw = e.ReadInt32(56);
             uint ownerNetId = ExtractNetCookOwnerNetId(levelObjectNetId);
+            // data.OwnerNetId @60 — the netId of the player COOKING on this stove (distinct from
+            // ownerNetId, which is the stove-entity owner derived from the level object). Feeds the
+            // friends-only assist gate; a 0 is the component-removed reset (cook identity cleared).
+            uint dataOwnerNetId = e.ReadUInt32(60);
+            this.StampNetCookKnownCook(levelObjectNetId, dataOwnerNetId, Time.unscaledTime);
             bool trackedCooker = this.IsNetCookDiagTrackedCooker(cookNetId);
             bool trackedLevelObject = this.IsNetCookDiagTrackedLevelObject(levelObjectNetId);
             bool trackedOwner = this.IsNetCookDiagTrackedOwnerNetId(ownerNetId);
@@ -2340,6 +2384,37 @@ namespace HeartopiaMod
             // Harmony hook; only POPULATES the registry — Capture distance-culls via
             // RemoveOutOfRangeNetCookTargets, so no distance check here.
             this.TryRegisterNetCookWorldCookerFromCookingEvent(levelObjectNetId);
+        }
+
+        // Stamps the cook identity (data.OwnerNetId @60 — the COOK player, not the stove owner) onto
+        // every NetCookTargetContext whose LevelObjectNetId matches the event: the registry entries
+        // (netCookRegisteredTargets) and the assist watch list. A zero value is the component-removed
+        // reset — it clears KnownCookNetId so the stove reads as unknown to the friends-only gate.
+        private void StampNetCookKnownCook(ulong levelObjectNetId, uint dataOwnerNetId, float now)
+        {
+            if (levelObjectNetId == 0UL)
+            {
+                return;
+            }
+
+            foreach (NetCookTargetContext registered in this.netCookRegisteredTargets.Values)
+            {
+                if (registered != null && registered.LevelObjectNetId == levelObjectNetId)
+                {
+                    registered.KnownCookNetId = dataOwnerNetId;
+                    registered.KnownCookAt = dataOwnerNetId != 0U ? now : -999f;
+                }
+            }
+
+            for (int i = 0; i < this.netCookAssistTargets.Count; i++)
+            {
+                NetCookTargetContext target = this.netCookAssistTargets[i];
+                if (target != null && target.LevelObjectNetId == levelObjectNetId)
+                {
+                    target.KnownCookNetId = dataOwnerNetId;
+                    target.KnownCookAt = dataOwnerNetId != 0U ? now : -999f;
+                }
+            }
         }
 
         // Resolve the owner (CookBuild) from the event's levelObjectNetId and register it (once) with
@@ -2960,6 +3035,10 @@ namespace HeartopiaMod
                 created.DangerSeenAt = -999f;
                 created.ReliefSentAt = -999f;
                 created.TrustedCollected = false;
+                // Fresh assist objects start with an unknown cook; the friends-only gate skips it
+                // until an UpdateCookingStatusEvent stamps it.
+                created.KnownCookNetId = 0U;
+                created.KnownCookAt = -999f;
                 this.netCookAssistTargets.Add(created);
             }
         }
@@ -8003,7 +8082,11 @@ namespace HeartopiaMod
                 // Carry the poll-failure streak over so the clone's first status failure is not logged
                 // again as a fresh one.
                 StatusPollFailStreak = source.StatusPollFailStreak,
-                LastStatusPollFailDetails = source.LastStatusPollFailDetails
+                LastStatusPollFailDetails = source.LastStatusPollFailDetails,
+                // The cook identity is event-derived, not capture-derived: carry what the source
+                // knows (registry copies), fresh assist objects reset it (SyncNetCookAssistWatchList).
+                KnownCookNetId = source.KnownCookNetId,
+                KnownCookAt = source.KnownCookAt
             };
         }
 
@@ -12127,6 +12210,12 @@ namespace HeartopiaMod
             // successful status read by the TryGetNetCookTargetCookingStatus wrapper.
             public int StatusPollFailStreak;
             public string LastStatusPollFailDetails;
+            // Friends-only assist gate (netCookAssistFriendsOnly): the netId of the player cooking on
+            // this stove, as identified by UpdateCookingStatusEvent (data.OwnerNetId @60 — the COOK,
+            // NOT the stove/plot owner). 0 = unknown (no event seen yet, or the component-removed
+            // reset cleared it) and the assist gate skips the stove. KnownCookAt is the stamp time.
+            public uint KnownCookNetId;
+            public float KnownCookAt = -999f;
         }
 
         private sealed class NetCookRegisteredWorldCooker

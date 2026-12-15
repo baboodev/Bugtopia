@@ -398,6 +398,7 @@ namespace HeartopiaMod
             // netCookInterval not saved anymore (COOK DELAY slider removed 2026-11-01).
             data.netCookScanRadiusMeters = this.netCookScanRadiusMeters;
             data.netCookAutoAssist = this.netCookAutoAssist;
+            data.netCookAssistFriendsOnly = this.netCookAssistFriendsOnly;
             data.netCookMiniGameOnly = false; // legacy key — write false so a stale true never re-migrates
             data.netCookMoveIngredients = this.netCookMoveIngredients;
             data.netCookRememberStoves = this.netCookRememberStoves;
@@ -882,6 +883,7 @@ namespace HeartopiaMod
             // netCookInterval key is ignored on load (COOK DELAY slider removed 2026-11-01).
             this.netCookScanRadiusMeters = Mathf.Clamp(data.netCookScanRadiusMeters > 0f ? data.netCookScanRadiusMeters : NetCookDefaultScanRadiusMeters, NetCookMinScanRadiusMeters, NetCookMaxScanRadiusMeters);
             this.netCookAutoAssist = data.netCookAutoAssist || data.netCookMiniGameOnly; // legacy key migrates in
+            this.netCookAssistFriendsOnly = data.netCookAssistFriendsOnly; // missing element keeps the ConfigTypes default (true)
             this.netCookMoveIngredients = data.netCookMoveIngredients;
             this.netCookRememberStoves = data.netCookRememberStoves;
             this.netCookSlotManualMode = data.netCookSlotManualMode;
@@ -1302,6 +1304,8 @@ namespace HeartopiaMod
                     this.netCookAutoAssist = true;
                 }
             }
+            // A missing key leaves the field at its default (true) — friends-only assist is ON unless saved off.
+            else if (line.Contains("netCookAssistFriendsOnly")) this.netCookAssistFriendsOnly = line.IndexOf("true", StringComparison.OrdinalIgnoreCase) >= 0 || GetJsonInt(line, "\"netCookAssistFriendsOnly\":") != 0;
             else if (line.Contains("netCookMoveIngredients")) this.netCookMoveIngredients = line.IndexOf("true", StringComparison.OrdinalIgnoreCase) >= 0 || GetJsonInt(line, "\"netCookMoveIngredients\":") != 0;
             else if (line.Contains("netCookRememberStoves")) this.netCookRememberStoves = line.IndexOf("true", StringComparison.OrdinalIgnoreCase) >= 0 || GetJsonInt(line, "\"netCookRememberStoves\":") != 0;
             else if (line.Contains("netCookCaptureOwnOnly")) this.netCookCaptureOwnOnly = line.IndexOf("true", StringComparison.OrdinalIgnoreCase) >= 0 || GetJsonInt(line, "\"netCookCaptureOwnOnly\":") != 0;

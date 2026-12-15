@@ -417,6 +417,9 @@ namespace HeartopiaMod
             // netCookAutoAssist; this key is always written back as false (see HeartopiaComplete.Config.cs).
             public bool netCookMiniGameOnly;
             public bool netCookAutoAssist;
+            // Friends-only assist gate. Defaults true: a config saved before the key existed (the
+            // element is missing) loads as ON — assist helps friends only.
+            public bool netCookAssistFriendsOnly = true;
             public bool netCookMoveIngredients;
             public bool netCookRememberStoves;
             public bool netCookSlotManualMode;

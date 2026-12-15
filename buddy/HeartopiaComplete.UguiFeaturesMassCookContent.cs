@@ -183,6 +183,7 @@ namespace HeartopiaMod
             public GameObject CleanupButton;      // busy-gated on the cleanup coroutine
 
             public Toggle AutoAssistToggle;
+            public Toggle AssistFriendsOnlyToggle; // half pair with Auto Cook Assist (:208 row) — friends-only assist gate
             public Toggle RememberStovesToggle;
             public Toggle CaptureOwnToggle;
             public Toggle CaptureRadiusToggle;
@@ -530,10 +531,16 @@ namespace HeartopiaMod
             PlaceUguiTopLeft(handle.CleanupButton, rowX, 158f, rowW, 36f);
 
             // -------- The five toggles (:135-208) — DrawSwitchToggle localizes, so L() here --------
+            // The Auto Cook Assist row is a half pair: the friends-only assist gate toggle sits
+            // beside it, so the Y cursor and every row below stay where they were.
             handle.AutoAssistToggle = this.CreateUguiCheckbox(scrollContent, "AutoAssistToggle",
                 this.L("Auto Cook Assist"), this.netCookAutoAssist,
                 new System.Action<bool>(this.OnUguiFeaturesMassCookAutoAssistToggled));
-            PlaceUguiTopLeft(handle.AutoAssistToggle.gameObject, rowX, 208f, rowW, 24f);
+            PlaceUguiTopLeft(handle.AutoAssistToggle.gameObject, rowX, 208f, halfW, 24f);
+            handle.AssistFriendsOnlyToggle = this.CreateUguiCheckbox(scrollContent, "AssistFriendsOnlyToggle",
+                this.L("Friends Only"), this.netCookAssistFriendsOnly,
+                new System.Action<bool>(this.OnUguiFeaturesMassCookAssistFriendsOnlyToggled));
+            PlaceUguiTopLeft(handle.AssistFriendsOnlyToggle.gameObject, rowX + halfW + 10f, 208f, halfW, 24f);
             handle.RememberStovesToggle = this.CreateUguiCheckbox(scrollContent, "RememberStovesToggle",
                 this.L("Remember Stoves"), this.netCookRememberStoves,
                 new System.Action<bool>(this.OnUguiFeaturesMassCookRememberStovesToggled));
@@ -1860,6 +1867,7 @@ namespace HeartopiaMod
 
                 // Toggle re-syncs (external IMGUI edits) — WithoutNotify only.
                 this.SyncUguiToggleFromField(handle.AutoAssistToggle, this.netCookAutoAssist);
+                this.SyncUguiToggleFromField(handle.AssistFriendsOnlyToggle, this.netCookAssistFriendsOnly);
                 this.SyncUguiToggleFromField(handle.RememberStovesToggle, this.netCookRememberStoves);
                 this.SyncUguiToggleFromField(handle.CaptureOwnToggle, this.netCookCaptureOwnOnly);
                 this.SyncUguiToggleFromField(handle.CaptureRadiusToggle, this.netCookCaptureRadiusOnly);
@@ -2178,6 +2186,21 @@ namespace HeartopiaMod
             {
                 this.RefreshUguiFeaturesMassCookLayout(handle); // the cascade-closed dropdowns are layout inputs
             }
+        }
+
+        // Friends-only assist gate toggle. A pure policy flag read by ProcessNetCookAutoAssistTargets
+        // — it never starts/stops anything and never touches the watch list, so flipping it mid-watch
+        // only changes which stoves the next assist pass may act on. Equal-guard mirrors the sibling
+        // handlers (the UGUI analog of IMGUI's prev-vs-new check).
+        private void OnUguiFeaturesMassCookAssistFriendsOnlyToggled(bool value)
+        {
+            if (value == this.netCookAssistFriendsOnly)
+            {
+                return;
+            }
+
+            this.netCookAssistFriendsOnly = value;
+            try { this.SaveKeybinds(false); } catch { }
         }
 
         // :148-158.
