@@ -195,7 +195,8 @@ namespace HeartopiaMod
             // haul. Land only; underwater summons are rejected by the server.
             public bool farmWalkUseVehicleEnabled;
             public bool farmWalkVehicleFixEnabled;
-            public float farmWalkVehicleMinDistance;
+            // 0 is legal now (floor = 0). -1 = absent from older configs (load falls back to 50).
+            public float farmWalkVehicleMinDistance = -1f;
             // Distance from the destination at which the driver gets out. 0 = never (proximity).
             // -1 = absent from older configs (load falls back to 10).
             public float farmWalkVehicleDismountDistance = -1f;

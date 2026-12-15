@@ -785,11 +785,10 @@ namespace HeartopiaMod
         // Farm stops. See FarmWalkVehicleFeature.ApplyFarmWalkVehicleMovementFix.
         internal bool farmWalkVehicleFixEnabled;
 
-        // Straight-line distance past which the vehicle is worth summoning. Slider bounds, not
-        // behaviour limits: below the floor the summon costs more time than it saves, and the
-        // ceiling is past the widest gap between farm areas on this map (~390 m observed).
-        internal const float FarmWalkVehicleMinDistanceFloor = 10f;
-        internal const float FarmWalkVehicleMinDistanceCeiling = 1000f;
+        // Straight-line distance past which the vehicle is worth summoning. Slider bounds (user
+        // request 2026-12-16): 0 = summon anywhere the vehicle toggle is on, 50 = the old default.
+        internal const float FarmWalkVehicleMinDistanceFloor = 0f;
+        internal const float FarmWalkVehicleMinDistanceCeiling = 50f;
         internal float farmWalkVehicleMinDistance = 50f;
 
         // "Vehicle Delay": walk the first N seconds of a haul on foot and summon the vehicle only

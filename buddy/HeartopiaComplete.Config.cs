@@ -645,10 +645,9 @@ namespace HeartopiaMod
             this.farmWalkKeepFinalNode = data.farmWalkKeepFinalNode;
             this.farmWalkUseVehicleEnabled = data.farmWalkUseVehicleEnabled;
             this.farmWalkVehicleFixEnabled = data.farmWalkVehicleFixEnabled;
-            // A pre-existing Config.xml has no entry for this — a raw 0 would put the slider under
-            // its own floor, so an unset value falls back to the default rather than being clamped
-            // to 10 m and silently changing what "long haul" means.
-            this.farmWalkVehicleMinDistance = data.farmWalkVehicleMinDistance <= 0f
+            // Absent from a pre-existing Config.xml = the field's -1 initializer; fall back to the
+            // default instead of the floor. 0 is a legal value (floor = 0).
+            this.farmWalkVehicleMinDistance = data.farmWalkVehicleMinDistance < 0f
                 ? 50f
                 : Mathf.Clamp(data.farmWalkVehicleMinDistance,
                     FarmWalkVehicleMinDistanceFloor, FarmWalkVehicleMinDistanceCeiling);
