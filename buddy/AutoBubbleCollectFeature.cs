@@ -31,7 +31,12 @@ namespace HeartopiaMod
     {
         // -- config (persisted; GUI in the Automation tab bubble block) --
         private bool autoBubbleCollectEnabled = false;
-        private float autoBubbleCollectRadius = 10f; // meters; 0 = unlimited, default 10m
+        // Fixed. The old slider (0 = unlimited, up to 100 m) sat past CollectAntiCheating's 2 m
+        // range. Saved autoBubbleCollectRadius values are ignored on load.
+        internal const float AutoBubbleCollectRadiusMeters = 3f;
+        // Deferred: detect an active Sea Fishing activity and collect bubbles on the ship.
+        // TryGetLocalPlayerPosition is the land anchor; transform.root is the ship during sea
+        // fishing, so a ship pass needs its own anchor. Not implemented.
 
         // -- shared compile helper for the bubble detour pair (A + B) --
         private delegate IntPtr BubbleDetourCompileMethodDelegate(IntPtr method);
@@ -312,8 +317,8 @@ namespace HeartopiaMod
                 }
             }
 
-            float radius = this.autoBubbleCollectRadius;
-            float maxDistSqr = radius <= 0.01f ? float.MaxValue : radius * radius;
+            float radius = AutoBubbleCollectRadiusMeters;
+            float maxDistSqr = radius * radius;
 
             this.bubbleSweepCandidateBuffer.Clear();
             bool scanOk;
@@ -554,12 +559,11 @@ namespace HeartopiaMod
                 return; // stale (e.g. queued right before a world switch)
             }
 
-            // Radius gate (0 = unlimited). Skeleton-first player position — transform.root is
-            // the SHIP while sea-fishing, so never use the root for distance checks.
-            if (this.autoBubbleCollectRadius > 0.01f
-                && this.TryGetLocalPlayerPosition(out Vector3 playerPos))
+            // Fixed 3 m gate. Skeleton-first player position — transform.root is the SHIP while
+            // sea-fishing, so never use the root for distance checks. Ship collection is deferred.
+            if (this.TryGetLocalPlayerPosition(out Vector3 playerPos))
             {
-                float r = this.autoBubbleCollectRadius;
+                float r = AutoBubbleCollectRadiusMeters;
                 if ((claim.Position - playerPos).sqrMagnitude > r * r)
                 {
                     return; // too far — skip this bubble entirely

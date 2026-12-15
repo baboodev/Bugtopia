@@ -101,11 +101,13 @@ Inventory scan / sort / filter rules for these (and Auto Sell, Bag transfer, pet
 ### Risk marks
 
 A red **!** next to a row flags a setting with a high detection risk (see the menu risk review).
-Conditional: Auto Collect Bubbles (on, with a collect radius above 3 m or unlimited), Insects →
-Teleport (on), Noclip (speed × boost above 4.3 m/s,
+Conditional: Insects →
+Teleport (on), Noclip (speed above 4.3 m/s,
 the server's on-foot threshold), Custom Jump (on), Game Speed (above 1x), Stealth Foraging (on),
-Walk to Nodes (off), Auto Sell Interval (under 60 s), Homeland Farm Privacy Pause (under 10 m),
-Sea Clean radius (above 7 m). Kit helpers: `CreateUguiRiskMark` (checkbox gutter) and
+Walk to Nodes (off), Auto Sell Interval (under 60 s; slider minimum is 30 s), Homeland Farm Privacy Pause (under 10 m),
+Sea Clean radius (above 7 m; slider maximum is 7 m). Auto Collect Bubbles radius is fixed at 3 m.
+Later: when a Sea Fishing activity is active, collect bubbles on the ship (own anchor; not implemented).
+Kit helpers: `CreateUguiRiskMark` (checkbox gutter) and
 `CreateUguiRiskMarkAfterLabel` (trails a slider caption), both in `HeartopiaComplete.UguiKit.cs`.
 
 ### Game speed
@@ -210,8 +212,8 @@ mode**, so the mod's Pad Confirm / Cancel / Rotate / Move / Delete only doubled 
 - On foot: drives the game's own `PlayerMoveComponent` every frame through AuraMono (no Harmony
   patch — see [TECHNICAL.md](TECHNICAL.md) "anti-cheat surface cleanup"); `entity.position` feeds
   `TrySendSelfTransform`, so the server sees it like normal movement.
-- Movement: WASD, Space/Ctrl vertical, Shift = speed boost multiplier.
-- Speed and boost configurable; persisted in config.
+- Movement: WASD, Space/Ctrl vertical. Speed is the slider only.
+- Speed configurable; persisted in config.
 - Blocks normal character controller motion while active.
 - **Sync Position To Server** (toggle directly under Noclip, persisted, default **on**) — posts the
   driven transform at the game's own 20 Hz movement tick (`VehicleConst.VehicleMotionParam.MovementTickInterval`)
@@ -225,8 +227,7 @@ mode**, so the mod's Pad Confirm / Cancel / Rotate / Move / Delete only doubled 
     sender (`BasePlayerComponent.TrySendSelfTransform(false)`) — it posts only on a real change, so
     there are no duplicate packets when the player tick already sent this frame, plus one forced post
     on release. Note the server's on-foot threshold is `SpeedThresholdWalk` (**4.3**). The speed
-    slider goes down to 3, and the Noclip row shows a red **!** while speed × boost is above 4.3
-    (the boost multiplier applies while Shift / a gamepad shoulder button is held).
+    slider goes down to 3, and the Noclip row shows a red **!** while speed is above 4.3.
   - Off = the mod posts nothing extra while noclip drives. On foot the game's own poster still
     sends the driven position, so the server sees the flight either way; only in a vehicle is the
     poster parked, and there the position arrives as one jump on release.

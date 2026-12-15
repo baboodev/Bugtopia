@@ -1047,8 +1047,6 @@ namespace HeartopiaMod
 
         private const ushort XInputButtonA = 0x1000;
         private const ushort XInputButtonB = 0x2000;
-        private const ushort XInputButtonLeftShoulder = 0x0100;
-        private const ushort XInputButtonRightShoulder = 0x0200;
         private const byte XInputTriggerPressThreshold = 30;
 
         private Vector3 BuildNoclipMoveDirection()
@@ -1101,25 +1099,9 @@ namespace HeartopiaMod
             return moveDirection;
         }
 
-        private bool IsNoclipBoostInputHeld()
-        {
-            if (Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift))
-            {
-                return true;
-            }
-
-            return TryReadXInputGamepad(out XINPUT_GAMEPAD gamepad)
-                && ((gamepad.wButtons & XInputButtonLeftShoulder) != 0
-                    || (gamepad.wButtons & XInputButtonRightShoulder) != 0);
-        }
-
         private float GetNoclipSpeed(bool onVehicle)
         {
             float currentSpeed = this.noclipSpeed;
-            if (this.IsNoclipBoostInputHeld())
-            {
-                currentSpeed *= this.noclipBoostMultiplier;
-            }
 
             if (onVehicle)
             {

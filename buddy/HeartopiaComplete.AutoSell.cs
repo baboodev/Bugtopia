@@ -293,7 +293,8 @@ namespace HeartopiaMod
                 return;
             }
 
-            this.nextAutoSellAt = Time.unscaledTime + Mathf.Clamp(this.autoSellInterval, 1f, 120f);
+            this.nextAutoSellAt = Time.unscaledTime + Mathf.Clamp(
+                this.autoSellInterval, AutoSellIntervalMinSeconds, AutoSellIntervalMaxSeconds);
 
             // If the hook is live and nothing was added/changed in the backpack since the last scan,
             // there is nothing new to sell — skip the scan/sell entirely. Fall back to always-scan

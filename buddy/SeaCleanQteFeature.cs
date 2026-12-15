@@ -65,10 +65,10 @@ namespace HeartopiaMod
         private const float SeaCleanAutoScanInterval = 0.5f;
         private const float SeaCleanAutoEquipRetryInterval = 3f;
 
-        // User-tunable via tab sliders (persisted in the unified config). Radius stays under the
-        // game's own aim-select DetectMaxDistance (~20m) so every kill is plausibly reachable.
+        // User-tunable via the tab slider (persisted). Cap is 7 m: the menu risk mark treats
+        // anything above that as out of collect range. Load clamps a saved larger value down.
         private const float SeaCleanAutoRadiusMin = 1f;
-        private const float SeaCleanAutoRadiusMax = 20f;
+        private const float SeaCleanAutoRadiusMax = 7f;
         private const float SeaCleanAutoRadiusDefault = 7f;
         // Out-of-world guard: a game bug spawns pollutants far below the playable sea floor (valid
         // sea points sit at Y ~ -23..-65). The radar ignores any pollutant below this Y so the ESP /

@@ -444,7 +444,7 @@ namespace HeartopiaMod
             // A headless sell loop faster than once a minute is an easy pattern to spot.
             handle.IntervalRiskMark = this.CreateUguiRiskMarkAfterLabel(handle.IntervalLabel);
             handle.IntervalSlider = this.CreateUguiSlider(setCard.transform, "IntervalSlider",
-                1f, 120f, this.autoSellInterval, false,
+                AutoSellIntervalMinSeconds, AutoSellIntervalMaxSeconds, this.autoSellInterval, false,
                 new System.Action<float>(this.OnUguiFeaturesAutoSellIntervalChanged));
             PlaceUguiTopLeft(handle.IntervalSlider.gameObject, 12f, 109f, colW, 20f);
 
@@ -1381,7 +1381,7 @@ namespace HeartopiaMod
         private void OnUguiFeaturesAutoSellIntervalChanged(float value)
         {
             float prev = this.autoSellInterval;
-            this.autoSellInterval = Mathf.Clamp(value, 1f, 120f);
+            this.autoSellInterval = Mathf.Clamp(value, AutoSellIntervalMinSeconds, AutoSellIntervalMaxSeconds);
             if (Math.Abs(this.autoSellInterval - prev) > 0.001f)
             {
                 try { this.SaveKeybinds(false); } catch { }

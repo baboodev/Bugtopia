@@ -34,7 +34,7 @@ namespace HeartopiaMod
     //    (NOT Extra's 1,0.5,0.4 red), and the toast strings are UNLOCALIZED interpolations.
     //  - RADIUS SLIDER (:926-933): snaps to the NEAREST 0.5 — Mathf.Round(value * 2f) / 2f
     //    (not Ice Skating's nearest-50, not tenths) — over [SeaCleanAutoRadiusMin=1,
-    //    SeaCleanAutoRadiusMax=20]; SaveKeybinds(false) fires only when the snapped value
+    //    SeaCleanAutoRadiusMax=7]; SaveKeybinds(false) fires only when the snapped value
     //    differs from the stored one by > 0.0001f (the source's exact epsilon). Value label
     //    LF("Clean radius: {0:F1}m") sits LEFT of the slider on the same row (label 230 wide at
     //    left, slider 200x20 at left+240, y+2). The UGUI handler stores the snapped float; the

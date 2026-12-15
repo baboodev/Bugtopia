@@ -195,7 +195,6 @@ namespace HeartopiaMod
             data.keyFurnitureLightsOn = (int)this.keyFurnitureLightsOn;
             data.keyFurnitureLightsOff = (int)this.keyFurnitureLightsOff;
             data.noclipSpeed = this.noclipSpeed;
-            data.noclipBoostMultiplier = this.noclipBoostMultiplier;
             data.areaLoadDelay = this.areaLoadDelay;
             data.auraCollectWaitTimeout = this.auraCollectWaitTimeout;
             data.foragingTeleportDelaySeconds = this.foragingTeleportDelaySeconds;
@@ -392,7 +391,7 @@ namespace HeartopiaMod
             data.bubbleBubblesPerMinute = this.bubbleBubblesPerMinute;
             data.bubbleSpawnAtPlayerEnabled = this.bubbleSpawnAtPlayerEnabled;
             data.autoBubbleCollectEnabled = this.autoBubbleCollectEnabled;
-            data.autoBubbleCollectRadius = this.autoBubbleCollectRadius;
+            data.autoBubbleCollectRadius = AutoBubbleCollectRadiusMeters;
             data.petFeedScanRadiusMeters = this.petFeedScanRadiusMeters;
             data.petFeedSkipRareFood = this.petFeedSkipRareFood;
             data.petFeedFoodByPet = this.SerializePetFeedFoodPrefs();
@@ -632,7 +631,6 @@ namespace HeartopiaMod
             this.keyFurnitureLightsOn = (KeyCode)data.keyFurnitureLightsOn;
             this.keyFurnitureLightsOff = (KeyCode)data.keyFurnitureLightsOff;
             this.noclipSpeed = data.noclipSpeed;
-            this.noclipBoostMultiplier = data.noclipBoostMultiplier;
             this.areaLoadDelay = data.areaLoadDelay;
             this.auraCollectWaitTimeout = Mathf.Clamp(
                 data.auraCollectWaitTimeout > 0f ? data.auraCollectWaitTimeout : 12f,
@@ -878,7 +876,7 @@ namespace HeartopiaMod
             this.bubbleBubblesPerMinute = Mathf.Clamp(data.bubbleBubblesPerMinute, 0f, 100f);
             this.bubbleSpawnAtPlayerEnabled = data.bubbleSpawnAtPlayerEnabled;
             this.autoBubbleCollectEnabled = data.autoBubbleCollectEnabled;
-            this.autoBubbleCollectRadius = Mathf.Clamp(data.autoBubbleCollectRadius, 0f, 100f);
+            // autoBubbleCollectRadius is fixed at AutoBubbleCollectRadiusMeters. The saved element is ignored.
             this.petFeedScanRadiusMeters = Mathf.Clamp(data.petFeedScanRadiusMeters > 0f ? data.petFeedScanRadiusMeters : PetFeedDefaultScanRadiusMeters, PetFeedMinScanRadiusMeters, PetFeedMaxScanRadiusMeters);
             this.petFeedSkipRareFood = data.petFeedSkipRareFood;
             this.DeserializePetFeedFoodPrefs(data.petFeedFoodByPet);
@@ -1094,7 +1092,10 @@ namespace HeartopiaMod
             this.autoSellStarMax = (data.autoSellStarMax >= 1 && data.autoSellStarMax <= 5)
                 ? data.autoSellStarMax
                 : 5;
-            this.autoSellInterval = Mathf.Clamp(data.autoSellInterval > 0f ? data.autoSellInterval : 5f, 1f, 120f);
+            this.autoSellInterval = Mathf.Clamp(
+                data.autoSellInterval > 0f ? data.autoSellInterval : AutoSellIntervalMinSeconds,
+                AutoSellIntervalMinSeconds,
+                AutoSellIntervalMaxSeconds);
             this.autoSellScanSource = Mathf.Clamp(data.autoSellScanSource, 0, 2);
             this.autoSellFestivalTokensEnabled = data.autoSellFestivalTokensEnabled;
         }
@@ -1229,7 +1230,7 @@ namespace HeartopiaMod
                         else if (line.Contains("keyAutoIceSkating")) this.keyAutoIceSkating = (KeyCode)GetJsonInt(line, "\"keyAutoIceSkating\":");
                         else if (line.Contains("keyNoclip")) this.keyNoclip = (KeyCode)GetJsonInt(line, "\"keyNoclip\":");
                         else if (line.Contains("noclipSpeed")) this.noclipSpeed = GetJsonFloat(line, "\"noclipSpeed\":");
-                        else if (line.Contains("noclipBoostMultiplier")) this.noclipBoostMultiplier = GetJsonFloat(line, "\"noclipBoostMultiplier\":");
+                        // legacy noclipBoostMultiplier is ignored (boost slider removed)
                         else if (line.Contains("areaLoadDelay")) this.areaLoadDelay = GetJsonInt(line, "\"areaLoadDelay\":");
                         else if (line.Contains("auraCollectWaitTimeout")) this.auraCollectWaitTimeout = Mathf.Clamp(GetJsonFloat(line, "\"auraCollectWaitTimeout\":"), 4f, 30f);
                         else if (line.Contains("foragingTeleportDelaySeconds")) this.foragingTeleportDelaySeconds = Mathf.Clamp(GetJsonFloat(line, "\"foragingTeleportDelaySeconds\":"), 0f, 10f);
@@ -1281,7 +1282,7 @@ namespace HeartopiaMod
                         else if (line.Contains("snowMachineScanRadius")) this.snowMachineScanRadius = Mathf.Clamp(GetJsonFloat(line, "\"snowMachineScanRadius\":"), SnowMachineRadiusMin, SnowMachineRadiusMax);
                         else if (line.Contains("bubbleSpawnAtPlayerEnabled")) this.bubbleSpawnAtPlayerEnabled = GetJsonInt(line, "\"bubbleSpawnAtPlayerEnabled\":") != 0;
                         else if (line.Contains("autoBubbleCollectEnabled")) this.autoBubbleCollectEnabled = GetJsonInt(line, "\"autoBubbleCollectEnabled\":") != 0;
-                        else if (line.Contains("autoBubbleCollectRadius")) this.autoBubbleCollectRadius = Mathf.Clamp(GetJsonFloat(line, "\"autoBubbleCollectRadius\":"), 0f, 100f);
+                        // legacy autoBubbleCollectRadius is ignored (fixed at AutoBubbleCollectRadiusMeters)
             else if (line.Contains("petFeedFoodByPet")) this.DeserializePetFeedFoodPrefs(GetJsonString(line, "\"petFeedFoodByPet\":"));
             else if (line.Contains("petFeedSkipRareFood")) this.petFeedSkipRareFood = line.IndexOf("true", StringComparison.OrdinalIgnoreCase) >= 0 || GetJsonInt(line, "\"petFeedSkipRareFood\":") != 0;
             else if (line.Contains("petFeedScanRadiusMeters")) this.petFeedScanRadiusMeters = Mathf.Clamp(GetJsonFloat(line, "\"petFeedScanRadiusMeters\":"), PetFeedMinScanRadiusMeters, PetFeedMaxScanRadiusMeters);

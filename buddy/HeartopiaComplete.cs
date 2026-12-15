@@ -1094,7 +1094,6 @@ namespace HeartopiaMod
                     this.noclipEnabled = false;
                     this.UpdateMouseLookState();
                     this.ClearNoclipVehicleOverride();
-                    this.noclipBoostMultiplier = 2f;
                     this.SetGameSpeed(1f);
                     this.fpsBypassEnabled = false;
                     this.ApplyFpsBypass(false);
@@ -4783,7 +4782,9 @@ namespace HeartopiaMod
         private static string autoSellAuraMonoSearchClass;
         private static string autoSellAuraMonoSearchNamespace;
         private static IntPtr autoSellAuraMonoSearchResult;
-        private float autoSellInterval = 5f;
+        private const float AutoSellIntervalMinSeconds = 30f;
+        private const float AutoSellIntervalMaxSeconds = 120f;
+        private float autoSellInterval = AutoSellIntervalMinSeconds;
         private int autoSellScanSource = 0; // 0 = Bag, 1 = Warehouse, 2 = Both
         private readonly string[] autoSellScanSourceLabels = new string[] { "Bag", "Warehouse", "Both" };
         private float nextAutoSellAt = 0f;
@@ -4835,7 +4836,6 @@ namespace HeartopiaMod
         // Noclip/Flying Variables
         private bool noclipEnabled = false;
         private float noclipSpeed = 10f;
-        private float noclipBoostMultiplier = 2f;
         // Persisted slider backups for cross-instance load
         private float saved_autoFishScanTimeout = -1f;
         private float saved_autoFishTeleportDelay = -1f;

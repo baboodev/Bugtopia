@@ -170,7 +170,6 @@ namespace HeartopiaMod
             public int keyFurnitureLightsOn;
             public int keyFurnitureLightsOff;
             public float noclipSpeed;
-            public float noclipBoostMultiplier;
             public float areaLoadDelay;
             public float auraCollectWaitTimeout;
             // Foraging: min real-time seconds between Aura Farm teleports (0-10, 0 = off).
@@ -407,7 +406,7 @@ namespace HeartopiaMod
             public float bubbleBubblesPerMinute;
             public bool bubbleSpawnAtPlayerEnabled;
             public bool autoBubbleCollectEnabled;
-            public float autoBubbleCollectRadius = 10f; // 0 = unlimited, default 10m
+            public float autoBubbleCollectRadius = 3f; // fixed at AutoBubbleCollectRadiusMeters; load ignores the saved value
             public float petFeedScanRadiusMeters;
             public bool petFeedSkipRareFood = true;
             public string petFeedFoodByPet;

@@ -88,12 +88,6 @@ namespace HeartopiaMod
 
             public Toggle BubbleSpawnAtPlayerToggle;
             public Toggle AutoBubbleCollectToggle;
-            public GameObject AutoBubbleCollectRiskMark; // on + radius > 3 m (or unlimited); unmasked, hidden while scrolled out
-            public float AutoBubbleCollectRowY;         // content-space top of the row (set by the relayout)
-
-            public GameObject CollectRadiusLabel; // conditional row (autoBubbleCollectEnabled)
-            public string CollectRadiusShown;
-            public Slider CollectRadiusSlider;
 
             // Moved here from Radar -> Settings, where ONE segmented "Player Avatars (all)" row drove both
             // detour groups; split into two independent checkboxes. Backing fields still live in
@@ -147,27 +141,9 @@ namespace HeartopiaMod
             return string.Format("Bubbles per minute: {0:F0}", this.bubbleBubblesPerMinute);
         }
 
-        // The Auto Collect Bubbles "!": on, and claiming from further than 3 m — 0 is unlimited.
-        // Compared against the value the radius label shows (F0), so "3 m" never carries the mark.
-        private bool IsAutoBubbleCollectRadiusRisky()
-        {
-            return this.autoBubbleCollectEnabled
-                && (this.autoBubbleCollectRadius <= 0.01f || this.autoBubbleCollectRadius >= 3.5f);
-        }
-
-        private string BuildUguiFeaturesMainCollectRadiusText()
-        {
-            // Gui.cs:539-542 — the LITERAL STRING "unlimited" at <= 0.01f, else "{0:F0} m".
-            string collectRadiusText = this.autoBubbleCollectRadius <= 0.01f
-                ? "unlimited"
-                : string.Format("{0:F0} m", this.autoBubbleCollectRadius);
-            return "Collect radius: " + collectRadiusText;
-        }
-
         private int ComputeUguiFeaturesMainLayoutSignature()
         {
-            return (this.fastBubbleGenEnabled ? 1 : 0)
-                 | (this.autoBubbleCollectEnabled ? 2 : 0);
+            return this.fastBubbleGenEnabled ? 1 : 0;
         }
 
         // ----------------------------------------------------------------------------------------
@@ -250,15 +226,6 @@ namespace HeartopiaMod
             handle.AutoBubbleCollectToggle = this.CreateUguiCheckbox(scrollContent, "AutoBubbleCollectToggle",
                 this.L("Auto Collect Bubbles"), this.autoBubbleCollectEnabled,
                 new System.Action<bool>(this.OnUguiFeaturesMainAutoBubbleCollectToggled));
-            handle.AutoBubbleCollectRiskMark = this.CreateUguiRiskMark(handle.AutoBubbleCollectToggle);
-            SyncUguiRiskMark(handle.AutoBubbleCollectRiskMark, null, 0f, 0f, this.IsAutoBubbleCollectRadiusRisky());
-
-            handle.CollectRadiusShown = this.BuildUguiFeaturesMainCollectRadiusText();
-            handle.CollectRadiusLabel = this.CreateUguiBodyLabel(scrollContent, "CollectRadiusLabel",
-                handle.CollectRadiusShown, 13f);
-            handle.CollectRadiusSlider = this.CreateUguiSlider(scrollContent, "CollectRadiusSlider",
-                0f, 100f, this.autoBubbleCollectRadius, false,
-                new System.Action<float>(this.OnUguiFeaturesMainCollectRadiusChanged));
 
             handle.PlayerAvatarsToggle = this.CreateUguiCheckbox(scrollContent, "PlayerAvatarsToggle",
                 this.L("Player Avatars (all)"), this.radarPlayerAvatarsAll,
@@ -290,7 +257,6 @@ namespace HeartopiaMod
         private void RelayoutUguiShellFeaturesMain(UguiShellFeaturesMainHandle handle)
         {
             bool fastBubbleGen = this.fastBubbleGenEnabled;
-            bool autoBubbleCollect = this.autoBubbleCollectEnabled;
 
             const float rowX = 8f;
             const float labelW = 200f;
@@ -359,23 +325,7 @@ namespace HeartopiaMod
             {
                 PlaceUguiTopLeft(handle.AutoBubbleCollectToggle.gameObject, rowX, yCur, rowW, 24f);
             }
-            handle.AutoBubbleCollectRowY = yCur;
             yCur += 30f;
-
-            SetUguiGoActive(handle.CollectRadiusLabel, autoBubbleCollect);
-            SetUguiGoActive(handle.CollectRadiusSlider != null ? handle.CollectRadiusSlider.gameObject : null, autoBubbleCollect);
-            if (autoBubbleCollect)
-            {
-                if (handle.CollectRadiusLabel != null)
-                {
-                    PlaceUguiTopLeft(handle.CollectRadiusLabel, rowX, yCur + 2f, labelW, 20f);
-                }
-                if (handle.CollectRadiusSlider != null)
-                {
-                    PlaceUguiTopLeft(handle.CollectRadiusSlider.gameObject, sliderX, yCur + 3f, sliderW, 20f);
-                }
-                yCur += 28f;
-            }
 
             // Unconditional rows (moved in from Radar -> Settings), stacked after the last conditional
             // block so the bubble rows keep their existing positions.
@@ -434,8 +384,6 @@ namespace HeartopiaMod
                 this.SyncUguiToggleFromField(handle.PlayerAvatarsToggle, this.radarPlayerAvatarsAll);
                 this.SyncUguiToggleFromField(handle.PlayerNamesToggle, this.radarPlayerNamesAll);
                 this.SyncUguiToggleFromField(handle.MapRevealToggle, this.mapRevealBlockedPlayers);
-                SyncUguiRiskMark(handle.AutoBubbleCollectRiskMark, handle.ScrollContent,
-                    handle.AutoBubbleCollectRowY, 24f, this.IsAutoBubbleCollectRadiusRisky());
 
                 if (handle.BubbleRateSlider != null
                     && Mathf.Abs(handle.BubbleRateSlider.value - this.bubbleBubblesPerMinute) > 0.0005f)
@@ -444,15 +392,8 @@ namespace HeartopiaMod
                 }
                 this.SyncUguiSelfLabelText(handle.BubbleRateLabel, ref handle.BubbleRateShown,
                     this.BuildUguiFeaturesMainBubbleRateText());
-                if (handle.CollectRadiusSlider != null
-                    && Mathf.Abs(handle.CollectRadiusSlider.value - this.autoBubbleCollectRadius) > 0.0005f)
-                {
-                    handle.CollectRadiusSlider.SetValueWithoutNotify(this.autoBubbleCollectRadius);
-                }
-                this.SyncUguiSelfLabelText(handle.CollectRadiusLabel, ref handle.CollectRadiusShown,
-                    this.BuildUguiFeaturesMainCollectRadiusText());
 
-                // Conditional-layout signature (bubble-rate row + collect-radius row).
+                // Conditional-layout signature (bubble-rate row).
                 int signature = this.ComputeUguiFeaturesMainLayoutSignature();
                 if (signature != handle.LayoutSignature)
                 {
@@ -608,17 +549,6 @@ namespace HeartopiaMod
             try { this.SaveKeybinds(false); } catch { }
         }
 
-        // Gui.cs:544-550 — clamp-write + save only (no accumulator reset here).
-        private void OnUguiFeaturesMainCollectRadiusChanged(float value)
-        {
-            if (Math.Abs(value - this.autoBubbleCollectRadius) <= 0.01f)
-            {
-                return;
-            }
-            this.autoBubbleCollectRadius = Mathf.Clamp(value, 0f, 100f);
-            try { this.SaveKeybinds(false); } catch { }
-        }
-
         // Real avatar photos on player markers for everyone, not just friends. Flag only: the 2 s
         // ManagePlayerAvatarPatches pass installs/undoes the detour group (get_IsFriend pair, track-widget
         // brackets, scoped friend-gate) on its own — nothing to do inline, and doing it here would run a
@@ -670,7 +600,6 @@ namespace HeartopiaMod
             this.cameraFOV = 60f;
             this.noclipEnabled = false;
             this.ClearNoclipVehicleOverride();
-            this.noclipBoostMultiplier = 2f;
             this.RestoreCameraFOV();
         }
     }

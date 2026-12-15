@@ -58,14 +58,13 @@ namespace HeartopiaMod
     public partial class HeartopiaComplete
     {
         // Noclip speed slider floor: below the server's 4.3 m/s on-foot threshold, so an on-foot
-        // flight can stay under it (the Noclip row shows a red "!" while speed x boost is above it).
+        // flight can stay under it (the Noclip row shows a red "!" while speed is above it).
         private const float SelfNoclipSpeedMin = 3f;
 
-        // The fastest the on-foot flight can go: speed x boost (the boost applies while Shift / a
-        // shoulder button is held — NoclipFeature.GetNoclipSpeed). Drives the Noclip row's "!".
+        // Drives the Noclip row's "!". Speed is the slider value; there is no boost multiplier.
         private bool IsNoclipOverWalkThreshold()
         {
-            return this.noclipSpeed * Mathf.Max(1f, this.noclipBoostMultiplier) > NoclipFeature.WalkSpeedThreshold;
+            return this.noclipSpeed > NoclipFeature.WalkSpeedThreshold;
         }
 
         // ----------------------------------------------------------------------------------------
@@ -81,7 +80,7 @@ namespace HeartopiaMod
             public Toggle CameraToggle;
             public Toggle CrosshairToggle;      // only visible while Camera Toggle is on
             public Toggle NoclipToggle;
-            public GameObject NoclipRiskMark;   // shown while speed x boost > the server walk threshold
+            public GameObject NoclipRiskMark;   // shown while speed > the server walk threshold
             public float NoclipRowY;            // content-space top of the Noclip row (set by the relayout)
             public Toggle NoclipSyncToggle;     // sits directly under Noclip
             public Toggle DisableOobToggle;
@@ -103,9 +102,6 @@ namespace HeartopiaMod
             public GameObject NoclipSpeedLabel; // only visible while Noclip is on
             public string NoclipSpeedShown;
             public Slider NoclipSpeedSlider;
-            public GameObject NoclipBoostLabel;
-            public string NoclipBoostShown;
-            public Slider NoclipBoostSlider;
             public Toggle AntiAfkToggle;
             public GameObject AfkIntervalLabel; // only visible while Anti AFK is on
             public string AfkIntervalShown;
@@ -350,11 +346,6 @@ namespace HeartopiaMod
             handle.NoclipSpeedSlider = this.CreateUguiSlider(scrollContent, "NoclipSpeedSlider",
                 SelfNoclipSpeedMin, 50f, this.noclipSpeed, false,
                 new System.Action<float>(this.OnUguiSelfNoclipSpeedChanged));
-            handle.NoclipBoostShown = this.LF("Noclip Boost: {0:F1}x", this.noclipBoostMultiplier);
-            handle.NoclipBoostLabel = this.CreateUguiBodyLabel(scrollContent, "NoclipBoostLabel", handle.NoclipBoostShown, 13f);
-            handle.NoclipBoostSlider = this.CreateUguiSlider(scrollContent, "NoclipBoostSlider",
-                1f, 5f, this.noclipBoostMultiplier, false,
-                new System.Action<float>(this.OnUguiSelfNoclipBoostChanged));
 
             handle.AntiAfkToggle = this.CreateUguiCheckbox(scrollContent, "AntiAfkToggle",
                 this.L("Anti AFK (Auto Click)"), this.antiAfkEnabled,
@@ -519,8 +510,8 @@ namespace HeartopiaMod
 
         // Positions every Main control from the CURRENT conditional state — the UGUI analog of
         // DrawSelfTab's y-cursor accumulation. Reposition/SetActive only; nothing is rebuilt.
-        // Conditional sections mirror IMGUI exactly: Crosshair under Camera Toggle; the two
-        // noclip sliders under the vehicle-bypass toggles; the AFK interval under Anti AFK; the
+        // Conditional sections mirror IMGUI exactly: Crosshair under Camera Toggle; the noclip
+        // speed slider under the vehicle-bypass toggles; the AFK interval under Anti AFK; the
         // noclip help footer at the very end.
         private void RelayoutUguiShellSelfMain(UguiShellSelfMainHandle handle)
         {
@@ -564,13 +555,11 @@ namespace HeartopiaMod
                 PlaceUguiTopLeft(handle.NoclipSyncToggle.gameObject, rowX, yCur, rowW, 24f);
             }
             yCur += 30f;
-            // The two noclip sliders belong DIRECTLY under their toggle — they used to be
-            // emitted after the vehicle-bypass rows, so enabling noclip made them appear five
-            // rows away from the checkbox that controls them.
+            // The noclip speed slider belongs DIRECTLY under its toggle — it used to be
+            // emitted after the vehicle-bypass rows, so enabling noclip made it appear five
+            // rows away from the checkbox that controls it.
             SetUguiGoActive(handle.NoclipSpeedLabel, noclip);
             SetUguiGoActive(handle.NoclipSpeedSlider != null ? handle.NoclipSpeedSlider.gameObject : null, noclip);
-            SetUguiGoActive(handle.NoclipBoostLabel, noclip);
-            SetUguiGoActive(handle.NoclipBoostSlider != null ? handle.NoclipBoostSlider.gameObject : null, noclip);
             if (noclip)
             {
                 if (handle.NoclipSpeedLabel != null)
@@ -580,15 +569,6 @@ namespace HeartopiaMod
                 if (handle.NoclipSpeedSlider != null)
                 {
                     PlaceUguiTopLeft(handle.NoclipSpeedSlider.gameObject, sliderX, yCur + 3f, sliderW, 20f);
-                }
-                yCur += 28f;
-                if (handle.NoclipBoostLabel != null)
-                {
-                    PlaceUguiTopLeft(handle.NoclipBoostLabel, rowX, yCur + 2f, labelW, 20f);
-                }
-                if (handle.NoclipBoostSlider != null)
-                {
-                    PlaceUguiTopLeft(handle.NoclipBoostSlider.gameObject, sliderX, yCur + 3f, sliderW, 20f);
                 }
                 yCur += 28f;
             }
@@ -983,12 +963,6 @@ namespace HeartopiaMod
                 }
                 this.SyncUguiSelfLabelText(handle.NoclipSpeedLabel, ref handle.NoclipSpeedShown,
                     this.LF("Noclip Speed: {0:F1}", this.noclipSpeed));
-                if (handle.NoclipBoostSlider != null && Mathf.Abs(handle.NoclipBoostSlider.value - this.noclipBoostMultiplier) > 0.0005f)
-                {
-                    handle.NoclipBoostSlider.SetValueWithoutNotify(this.noclipBoostMultiplier);
-                }
-                this.SyncUguiSelfLabelText(handle.NoclipBoostLabel, ref handle.NoclipBoostShown,
-                    this.LF("Noclip Boost: {0:F1}x", this.noclipBoostMultiplier));
                 if (handle.AfkIntervalSlider != null && Mathf.Abs(handle.AfkIntervalSlider.value - this.antiAfkInterval) > 0.0005f)
                 {
                     handle.AfkIntervalSlider.SetValueWithoutNotify(this.antiAfkInterval);
@@ -1249,17 +1223,6 @@ namespace HeartopiaMod
                 return;
             }
             this.noclipSpeed = value;
-            try { this.SaveKeybinds(false); } catch { }
-        }
-
-        // Gui.cs:1660-1665.
-        private void OnUguiSelfNoclipBoostChanged(float value)
-        {
-            if (Mathf.Abs(value - this.noclipBoostMultiplier) <= 0.0001f)
-            {
-                return;
-            }
-            this.noclipBoostMultiplier = value;
             try { this.SaveKeybinds(false); } catch { }
         }
 
