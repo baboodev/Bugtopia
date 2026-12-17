@@ -74,12 +74,12 @@ namespace HeartopiaMod
     //    the four feeding-card strings the source itself wraps in L (see below).
     //  - MY PETS card (:270-377) — DYNAMIC HEIGHT, the exact source formula reproduced:
     //    petCareRowCount = petCareListVisible ? petCareEntries.Count : 0;
-    //    height = 144 + rowCount*72 + (listVisible && rowCount==0 ? 22 : 0). Live status label
+    //    height = 178 + rowCount*72 + (listVisible && rowCount==0 ? 22 : 0). Live status label
     //    (petCareListStatus) beside the title; "Refresh"/"Show My Pets" button (label swaps on
     //    petCareListVisible) → petCareListVisible = true + RefreshPetCareList(); "Train until
     //    all learned (+energy food)" toggle → on DISABLE only, StopPetCareTrainLoop("Train loop
     //    switched off.") — no save either direction. "Keep training while energy food remains"
-    //    sits one row under it (y=102, session-only, default off, not saved). Turning that
+    //    sits one row under it (y=136, session-only, default off, not saved). Turning that
     //    checkbox off during WaitSession finishes the headless session and does not arm the
     //    next one; during Delay/FeedPrepare/Feeding it stops the loop before a session starts.
     //  - The visible-list block (:307-377): TickPetCareAutoStatsRefresh() once per gated frame
@@ -299,7 +299,7 @@ namespace HeartopiaMod
         // 8: header 8 (+42) → TRAINING card 50 (160 tall, +174) → MY PETS card 224. Everything
         // from 224 down is owned by the relayout (three of the four remaining blocks resize).
         private const float UguiPetCareConditionalTopY = 224f;
-        private const float UguiPetCarePetRowsTopY = 138f;    // one checkbox row under TrainLoopToggle
+        private const float UguiPetCarePetRowsTopY = 172f;    // under Claim pet gifts and the two training checkboxes
         private const float UguiPetCarePetRowStep = 134f;     // 104px row + the second button line
         private const float UguiPetCarePetFeedY = 98f;        // under the 2×2 grid, stats, and message
         private const float UguiPetCareFoodRowStep = 36f;     // :383 petFoodOptionHeight
@@ -481,19 +481,24 @@ namespace HeartopiaMod
             this.SetUguiButtonInteractable(handle.PetAllDogsButton, this.petCareListVisible);
             this.SetUguiButtonInteractable(handle.PetAllCatsButton, this.petCareListVisible);
 
+            this.EnsurePetGiftResolveRegistered();
+            GameObject claimPetGiftsButton = this.CreateUguiPrimaryButton(handle.PetsCard.transform, "ClaimPetGiftsButton",
+                this.L("Claim pet gifts"), new System.Action(this.StartPetGiftClaim));
+            PlaceUguiTopLeft(claimPetGiftsButton, 16f, 74f, 200f, 30f);
+
             handle.TrainLoopToggle = this.CreateUguiCheckbox(handle.PetsCard.transform, "TrainLoopToggle",
                 this.L("Train until all learned (+energy food)"), this.petCareTrainLoopEnabled,
                 new System.Action<bool>(this.OnUguiFeaturesPetCareTrainLoopToggled));
-            PlaceUguiTopLeft(handle.TrainLoopToggle.gameObject, 16f, 74f, rowW - 32f, 28f); // :294-297
+            PlaceUguiTopLeft(handle.TrainLoopToggle.gameObject, 16f, 108f, rowW - 32f, 28f); // :294-297
 
             handle.KeepTrainingToggle = this.CreateUguiCheckbox(handle.PetsCard.transform, "KeepTrainingToggle",
                 this.L("Keep training while energy food remains"), this.petCareTrainKeepWhileEnergyFood,
                 new System.Action<bool>(this.OnUguiFeaturesPetCareKeepTrainingToggled));
-            PlaceUguiTopLeft(handle.KeepTrainingToggle.gameObject, 16f, 102f, rowW - 32f, 28f);
+            PlaceUguiTopLeft(handle.KeepTrainingToggle.gameObject, 16f, 136f, rowW - 32f, 28f);
 
             handle.PetsEmptyLabel = this.CreateUguiLabel(handle.PetsCard.transform, "EmptyLabel",
                 this.L("No owned pets found nearby."), 11f, textColor, false);
-            PlaceUguiTopLeft(handle.PetsEmptyLabel, 16f, 138f, rowW - 32f, 18f); // :322
+            PlaceUguiTopLeft(handle.PetsEmptyLabel, 16f, 172f, rowW - 32f, 18f); // :322
             handle.PetsEmptyLabel.SetActive(false);
 
             // -------- PET FOOD card (:379-588 — dynamic height via relayout) --------
@@ -714,9 +719,9 @@ namespace HeartopiaMod
             float rowW = handle.ContentWidth - 16f;
             float yCur = UguiPetCareConditionalTopY;
 
-            // Source height was 116; +28 for the keep-training checkbox under TrainLoopToggle.
+            // Source height was 116; +28 for the keep-training checkbox; +34 for Claim pet gifts.
             int petRowCount = this.petCareListVisible ? this.petCareEntries.Count : 0;
-            float petsCardHeight = 144f + petRowCount * UguiPetCarePetRowStep
+            float petsCardHeight = 178f + petRowCount * UguiPetCarePetRowStep
                 + (this.petCareListVisible && petRowCount == 0 ? 22f : 0f);
             PlaceUguiTopLeft(handle.PetsCard, rowX, yCur, rowW, petsCardHeight);
             SetUguiGoActive(handle.PetsEmptyLabel, this.petCareListVisible && petRowCount == 0); // :320-323

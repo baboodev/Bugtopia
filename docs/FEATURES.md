@@ -1873,6 +1873,10 @@ Reuse a captured stove set on every start **without re-scanning**, so you can ru
 
 ### Pet Care
 
+**Claim pet gifts** (`PetGiftFeature.cs`)
+
+- One click claims the loaded owned pets that `TakePetGiftCommand` would offer right now, through `PetModule.TakeGift`, then stops.
+
 **Pet Feed (`PetFeedFeature`)**
 
 - Feed all visible cats or dogs in sequence.

@@ -1172,6 +1172,7 @@ Status flows **server → ECS `CookingStatusComponent` → `CookingSyncSystem.On
 | Net cook | CookingSystem, PrepareCookingNetworkCommand, Entities | HC | A + S + H |
 | Pet feed | PetSystem, PetProtocolManager, TableData | PetFeedFeature.cs | A + R |
 | Pet play | Meow/PetProtocolManager, TrackingCatPlay, TableDogLearningMotion | PetPlayFeature.cs | A + R |
+| Pet gifts (Claim pet gifts) | PetModule.TakeGift → AnimalProtocolManager.TakeGift → AnimalGiftTakeNetworkCommand | PetGiftFeature.cs | A |
 | Wild animal feed | WildAnimalSystem, WildAnimalProtocolManager, BackPackSystem | WildAnimalFeedFeature.cs | R + A |
 | Wild animal gifts | WildAnimalProtocolManager.HaveGift, AnimalUtil, AnimalProtocolManager.TakeGift | WildAnimalGiftFeature.cs | A |
 | Visiting animal gifts (radar + auto-claim) | WildAnimalComponent (view), AnimalProtocolManager.GetNetworkEntity, WildAnimalProtocolManager.HaveGift(EcsEntity), AnimalProtocolManager.TakeGift | WildAnimalVisitGiftFeature.cs | A |

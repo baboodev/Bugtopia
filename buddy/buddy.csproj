@@ -438,6 +438,7 @@
     <Compile Include="FeatureLog.cs" />
     <Compile Include="PetFeedFeature.cs" />
     <Compile Include="PetPlayFeature.cs" />
+    <Compile Include="PetGiftFeature.cs" />
     <Compile Include="DrawColorCodec.cs" />
     <Compile Include="DrawUploadFeature.cs" />
     <Compile Include="PhotoExtractFeature.cs" />
