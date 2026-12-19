@@ -428,6 +428,7 @@
     <Compile Include="AutoBubbleCollectFeature.cs" />
     <Compile Include="PetPoopFeature.cs" />
     <Compile Include="RepairKitRadarFeature.cs" />
+    <Compile Include="RolyPolyPhotoMarkerFeature.cs" />
     <Compile Include="NetCookSlotPrefsFeature.cs" />
     <Compile Include="ClassInjectorHookTrimFeature.cs" />
     <Compile Include="PlayerLoopProbeFeature.cs" />

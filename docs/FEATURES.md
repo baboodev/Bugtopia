@@ -1970,6 +1970,14 @@ See [BACKPACK_AND_ITEMS.md](./BACKPACK_AND_ITEMS.md#pet-feed-detail).
   are saved in `RadarConfigData.eventGatherRadarEnabledIds` and restored on launch.
   Honey Mushroom and Hollow Tree keep those English labels so foraging filters still match them.
   Implementation: `HeartopiaComplete.EventGatherProvider.cs`.
+- **Events → Roly-Poly Acorn** (`showRolyPolyAcornRadar`) — while Date **10444** is live, marks every
+  unphotographed, currently photographable Roly-Poly (entities **303088–303103**). A color stays
+  marked only when that day's unlock period is live and `GetTaskState(1106501+i) == Accepted`.
+  Positions come from a pinned `FurnitureBaseComponent` scan (`OwnerId` 0), then the session cache,
+  then `MapEntityPointsAsset` `mapPosId` **10573–10588**. ESP label **Roly-Poly Acorn**; on the game
+  map each color is a **Furniture**-route track with that entity staticId, ignoring radar distance
+  and the nearest-N cap. The row hides when Date 10444 ends. Saved in
+  `RadarConfigData.showRolyPolyAcornRadar`. Source: `RolyPolyPhotoMarkerFeature.cs`.
 - **Misc → Dog Poop** — pet droppings (Entity 7100). Not a prefab scan: markers come from the
   `PickableComponent` view scan in `PetPoopFeature.cs` (see Pet Care → Dog poop pickup),
   keyed by netId, named `PetPoopMarker_<netId>` so the radar's per-scan child sweep keeps them.

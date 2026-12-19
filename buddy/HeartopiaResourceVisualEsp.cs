@@ -487,6 +487,8 @@ namespace HeartopiaMod
                 // Season snowdrift / its replacement watcher (SnowSculptureFeature.cs).
                 // CreateMarker builds the anchor; without this case both ESP surfaces drop it.
                 case "Snow Pile":
+                // Photographable Roly-Poly Acorn (RolyPolyPhotoMarkerFeature.cs).
+                case "Roly-Poly Acorn":
                     return true;
             }
 

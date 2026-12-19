@@ -410,6 +410,7 @@ namespace HeartopiaMod
                 if (string.Equals(spec.Title, "Events", StringComparison.Ordinal))
                 {
                     this.TouchEventGatherPeriodGate(true);
+                    this.TouchRolyPolyPhotoMarkerPeriodGate();
                 }
             }
             spec.SetOpen(nextOpen);
@@ -502,19 +503,29 @@ namespace HeartopiaMod
 
         private string BuildUguiRadarEventsSummary()
         {
-            if (!this.TryGetActiveEventGatherNodes(out IReadOnlyList<EventGatherNode> nodes) || nodes == null || nodes.Count == 0)
+            List<string> selected = new List<string>();
+            if (this.TryGetActiveEventGatherNodes(out IReadOnlyList<EventGatherNode> nodes) && nodes != null)
             {
-                return this.L("No active events");
+                for (int i = 0; i < nodes.Count; i++)
+                {
+                    EventGatherNode node = nodes[i];
+                    if (node != null && !string.IsNullOrEmpty(node.LabelEn) && this.IsEventGatherRadarEnabled(node.StaticId))
+                    {
+                        selected.Add(node.LabelEn);
+                    }
+                }
             }
 
-            List<string> selected = new List<string>();
-            for (int i = 0; i < nodes.Count; i++)
+            if (this.IsRolyPolyAcornEventPeriodLive() && this.showRolyPolyAcornRadar)
             {
-                EventGatherNode node = nodes[i];
-                if (node != null && !string.IsNullOrEmpty(node.LabelEn) && this.IsEventGatherRadarEnabled(node.StaticId))
-                {
-                    selected.Add(node.LabelEn);
-                }
+                selected.Add("Roly-Poly Acorn");
+            }
+
+            if (selected.Count == 0
+                && (!this.TryGetActiveEventGatherNodes(out nodes) || nodes == null || nodes.Count == 0)
+                && !this.IsRolyPolyAcornEventPeriodLive())
+            {
+                return this.L("No active events");
             }
 
             return this.GetRadarSelectionSummary(selected);
@@ -522,25 +533,34 @@ namespace HeartopiaMod
 
         private UguiRadarOptionBinding[] BuildEventGatherRadarBindings()
         {
-            if (!this.TryGetActiveEventGatherNodes(out IReadOnlyList<EventGatherNode> nodes) || nodes == null || nodes.Count == 0)
+            this.EnsureRolyPolyPhotoMarkerRegistered();
+            List<UguiRadarOptionBinding> items = new List<UguiRadarOptionBinding>();
+            if (this.TryGetActiveEventGatherNodes(out IReadOnlyList<EventGatherNode> nodes) && nodes != null)
             {
-                return new UguiRadarOptionBinding[0];
-            }
-
-            UguiRadarOptionBinding[] items = new UguiRadarOptionBinding[nodes.Count];
-            for (int i = 0; i < nodes.Count; i++)
-            {
-                EventGatherNode node = nodes[i];
-                int id = node.StaticId;
-                items[i] = new UguiRadarOptionBinding
+                for (int i = 0; i < nodes.Count; i++)
                 {
-                    Label = node.LabelEn ?? string.Empty,
-                    Get = () => this.IsEventGatherRadarEnabled(id),
-                    Set = v => this.SetEventGatherRadarEnabled(id, v)
-                };
+                    EventGatherNode node = nodes[i];
+                    int id = node.StaticId;
+                    items.Add(new UguiRadarOptionBinding
+                    {
+                        Label = node.LabelEn ?? string.Empty,
+                        Get = () => this.IsEventGatherRadarEnabled(id),
+                        Set = v => this.SetEventGatherRadarEnabled(id, v)
+                    });
+                }
             }
 
-            return items;
+            if (this.IsRolyPolyAcornEventPeriodLive())
+            {
+                items.Add(new UguiRadarOptionBinding
+                {
+                    Label = "Roly-Poly Acorn",
+                    Get = () => this.showRolyPolyAcornRadar,
+                    Set = v => this.showRolyPolyAcornRadar = v
+                });
+            }
+
+            return items.ToArray();
         }
 
         private void SyncUguiRadarEventsRows(UguiShellRadarMainHandle handle)
@@ -593,6 +613,7 @@ namespace HeartopiaMod
             }
 
             this.eventGatherUiAppliedStamp = this.eventGatherUiStamp;
+            this.rolyPolyUiAppliedStamp = this.rolyPolyUiStamp;
             handle.LayoutSignature = this.ComputeUguiRadarMainLayoutSignature();
             this.RelayoutUguiShellRadarMain(handle);
             handle.NextSlowSyncAt = 0f;
@@ -1190,6 +1211,7 @@ namespace HeartopiaMod
             // The eight groups (order = DrawRadarTab's call order, Radar.cs:1253-1259, + Daily).
             int eventGatherStampAtBuild = this.eventGatherUiStamp;
             int snowPileStampAtBuild = this.snowPileUiStamp;
+            int rolyPolyStampAtBuild = this.rolyPolyUiStamp;
             UguiRadarGroupSpec[] specs = this.BuildUguiRadarGroupSpecs();
             handle.Groups = new UguiRadarGroupHandle[specs.Length];
             for (int i = 0; i < specs.Length; i++)
@@ -1217,6 +1239,11 @@ namespace HeartopiaMod
             if (snowPileStampAtBuild == this.snowPileUiStamp)
             {
                 this.snowPileUiAppliedStamp = snowPileStampAtBuild;
+            }
+
+            if (rolyPolyStampAtBuild == this.rolyPolyUiStamp)
+            {
+                this.rolyPolyUiAppliedStamp = rolyPolyStampAtBuild;
             }
 
             handle.Root = block;
@@ -1324,7 +1351,9 @@ namespace HeartopiaMod
             try
             {
                 this.TouchEventGatherPeriodGate(false);
-                if (this.eventGatherUiAppliedStamp != this.eventGatherUiStamp)
+                this.TouchRolyPolyPhotoMarkerPeriodGate();
+                if (this.eventGatherUiAppliedStamp != this.eventGatherUiStamp
+                    || this.rolyPolyUiAppliedStamp != this.rolyPolyUiStamp)
                 {
                     this.SyncUguiRadarEventsRows(handle);
                 }
@@ -1430,6 +1459,7 @@ namespace HeartopiaMod
             this.showShiitakeRadar = true;
             this.showTruffleRadar = true;
             this.SetAllEventGatherRadarEnabled(true);
+            this.showRolyPolyAcornRadar = true;
             this.showGlasswortRadar = true;
             this.showSeaGrapeRadar = true;
             this.showWakameRadar = true;
@@ -1486,6 +1516,8 @@ namespace HeartopiaMod
             this.showShiitakeRadar = false;
             this.showTruffleRadar = false;
             this.SetAllEventGatherRadarEnabled(false);
+            this.showRolyPolyAcornRadar = false;
+            this.ClearRolyPolyTrackedMarkers();
             this.showGlasswortRadar = false;
             this.showSeaGrapeRadar = false;
             this.showWakameRadar = false;

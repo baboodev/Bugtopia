@@ -84,6 +84,7 @@ namespace HeartopiaMod
             data.showRepairKitAuraRadius = this.showRepairKitAuraRadius;
             data.showPetPoopRadar = this.showPetPoopRadar;
             data.showSnowPileRadar = this.showSnowPileRadar;
+            data.showRolyPolyAcornRadar = this.showRolyPolyAcornRadar;
             data.showOtherPlayersRadar = this.showOtherPlayersRadar;
             data.eventGatherRadarEnabledIds = new List<int>();
             foreach (KeyValuePair<int, bool> entry in this.eventGatherRadarEnabled)
@@ -165,7 +166,9 @@ namespace HeartopiaMod
             this.showRepairKitAuraRadius = data.showRepairKitAuraRadius;
             this.showPetPoopRadar = data.showPetPoopRadar;
             this.showSnowPileRadar = data.showSnowPileRadar;
+            this.showRolyPolyAcornRadar = data.showRolyPolyAcornRadar;
             this.showOtherPlayersRadar = data.showOtherPlayersRadar;
+            this.EnsureRolyPolyPhotoMarkerRegistered();
             this.eventGatherRadarEnabled.Clear();
             if (data.eventGatherRadarEnabledIds != null)
             {
@@ -230,6 +233,7 @@ namespace HeartopiaMod
 
         private void LoadRadarSettings()
         {
+            this.EnsureRolyPolyPhotoMarkerRegistered();
             try
             {
                 UnifiedConfigData config = this.LoadUnifiedConfig();
@@ -2114,7 +2118,8 @@ namespace HeartopiaMod
                 || this.showBubbleRadar || this.showBirdRadar || this.showInsectRadar || this.showFishShadowRadar || this.showMeteorRadar
                 || this.showRepairKitRadar || this.showRepairKitAuraRadius
                 || this.showOtherPlayersRadar || this.showPetPoopRadar || this.showWildGiftAnimalRadar
-                || this.showSnowPileRadar;
+                || this.showSnowPileRadar
+                || this.showRolyPolyAcornRadar;
         }
 
         private bool IsAnyMushroomRadarEnabled()
@@ -2223,7 +2228,8 @@ namespace HeartopiaMod
                             || IsRepairKitTrackedMarkerName(gameObject.name)
                             || IsInsectRadarMarkerName(gameObject.name)
                             || IsBirdRadarMarkerName(gameObject.name)
-                            || IsSnowPileTrackedMarkerName(gameObject.name);
+                            || IsSnowPileTrackedMarkerName(gameObject.name)
+                            || IsRolyPolyTrackedMarkerName(gameObject.name);
                         bool flag5 = !flag4;
                         if (flag5)
                         {
@@ -2329,6 +2335,16 @@ namespace HeartopiaMod
             // The Misc row follows WeatherManager.IsSnow; this sync only places markers.
             this.SyncSnowPileRadarMarkers(position, material, material2);
 
+            // Roly-Poly Acorn (RolyPolyPhotoMarkerFeature.cs): photographable colors only.
+            // Markers keyed by staticId; map-pos fallback when the furniture is not streamed.
+            if (this.showRolyPolyAcornRadar)
+            {
+                this.SyncRolyPolyRadarMarkers(position, material, material2);
+            }
+            else if (this.trackedRolyPolyMarkers.Count > 0)
+            {
+                this.ClearRolyPolyTrackedMarkers();
+            }
 
             // Insect markers: InsectComponent via GetComponents, not a scene walk. Showcase / vivarium
             // props used to ride in because their GameObject names looked like wild insects.
@@ -4101,6 +4117,13 @@ namespace HeartopiaMod
                 icon = "?";
                 endColor = new Color(0.45f, 0.85f, 0.95f);
                 bgColor = new Color(0.08f, 0.28f, 0.36f, 0.88f);
+            }
+            if (meshName == "rolypoly")
+            {
+                text2 = "Roly-Poly Acorn";
+                icon = "?";
+                endColor = new Color(0.92f, 0.62f, 0.28f);
+                bgColor = new Color(0.38f, 0.22f, 0.06f, 0.88f);
             }
             // Visiting wild animal with a gift (WildAnimalVisitGiftFeature.cs).
             if (meshName == "giftanimal")
