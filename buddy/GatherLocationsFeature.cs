@@ -1169,7 +1169,7 @@ namespace HeartopiaMod
         {
             switch (farm)
             {
-                case FarmFish: return AutoFishingFarm.IsEnabled;
+                case FarmFish: return AutoFishingFarm.IsEnabled && !AutoFishingFarm.IsSuspended;
                 case FarmInsect: return InsectNetFarm.IsEnabled && !InsectNetFarm.IsSuspended;
                 case FarmBird: return BirdNetFarm.IsEnabled && !BirdNetFarm.IsSuspended;
                 default: return false;
