@@ -2209,6 +2209,8 @@ arms on `DataUpdated`/`DataCreated` of `FriendshipFireActivityComponent` and wal
 `RedPointEnum.ChildActivity` nodes whose id is in `TableFriendshipFireConfigs`. Contribution milestones
 on the bottom bar stay on the normal `ReceiveReward` / WaitClaim activity sweep.
 
+When **Auto-Claim Rewards** is on, every CanSubmit Whimsy Resort Business Goal (`TaskSystem.IsSimulationGoalTask`, `SimulationTaskChain` category 0) is submitted through `SubmitGameTaskNetworkCommand.GameTaskId`.
+
 Details and troubleshooting: [BACKPACK_AND_ITEMS.md](./BACKPACK_AND_ITEMS.md#daily-quests-detail).
 
 ---

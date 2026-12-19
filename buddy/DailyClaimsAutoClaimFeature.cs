@@ -176,6 +176,9 @@ namespace HeartopiaMod
         private const float DailyClaimsAutoHobbyPopupQuietSeconds = 8f;
         private const int DailyClaimsTaskUpdatedEventBytes = 8;   // uint taskNetId@0, int taskStaticId@4
         private const float DailyClaimsAutoWhalefallMinIntervalSeconds = 5f;
+        // Whimsy Resort Business Goals (SimulationTaskChain category 0) are game tasks with no
+        // red point. TaskUpdated is the same noisy signal Whalefall uses; the drain coalesces.
+        private const float DailyClaimsAutoSimulationGoalMinIntervalSeconds = 5f;
 
         // The Whalefall HUD dot is NOT a RedPointManager node — SeaCycleHudEntryWidget toggles it
         // straight from SeaCycleSystem.ShouldShowEntryRedPoint(), which is why the node sweep never
@@ -269,11 +272,13 @@ namespace HeartopiaMod
         private bool dailyClaimsAutoPendingBattlePass;
         private float dailyClaimsAutoBattlePassNextAllowedAt;
         private bool dailyClaimsAutoPendingWhalefall;
+        private bool dailyClaimsAutoPendingSimulationGoal;
         private bool dailyClaimsAutoPendingHobby;
         private float dailyClaimsAutoHobbyNextAllowedAt;
         private float dailyClaimsAutoHobbyPopupQuietUntil;
         private bool dailyClaimsAutoHobbyPopupSuppressed;
         private float dailyClaimsAutoWhalefallNextAllowedAt;
+        private float dailyClaimsAutoSimulationGoalNextAllowedAt;
         private bool dailyClaimsAutoPendingSeaCycleUpgrade;
         private float dailyClaimsAutoSeaCycleNextAllowedAt;
         private float dailyClaimsAutoMailEchoUntil;
@@ -426,6 +431,8 @@ namespace HeartopiaMod
             this.dailyClaimsAutoCatchUpTasks = true;
             this.dailyClaimsAutoCatchUpBattlePass = true;
             this.dailyClaimsAutoCatchUpWhalefall = true;
+            // TaskUpdated misses goals that were already CanSubmit at login.
+            this.dailyClaimsAutoPendingSimulationGoal = true;
             this.dailyClaimsAutoPendingTownGuide = true;
             this.dailyClaimsAutoPendingMail = true;
 
@@ -593,6 +600,8 @@ namespace HeartopiaMod
             // whether the id is one of ours would pay that cost per dispatch. The drain checks the
             // seven ids once per interval instead.
             this.dailyClaimsAutoPendingWhalefall = true;
+            // Same coalescing rule: do not read the payload or call AuraMono here.
+            this.dailyClaimsAutoPendingSimulationGoal = true;
 
             // Dream tasks are game tasks too. DreamSystem lights DreamTaskReward from its own
             // TaskUpdated listener, and RefreshDreamEvent — the dream pass's only other trigger —
@@ -2602,6 +2611,17 @@ namespace HeartopiaMod
                 return true;
             }
 
+            if (this.dailyClaimsAutoPendingSimulationGoal
+                && Time.realtimeSinceStartup >= this.dailyClaimsAutoSimulationGoalNextAllowedAt)
+            {
+                this.dailyClaimsAutoPendingSimulationGoal = false;
+                this.dailyClaimsAutoSimulationGoalNextAllowedAt =
+                    Time.realtimeSinceStartup + DailyClaimsAutoSimulationGoalMinIntervalSeconds;
+                Breadcrumbs.Phase("dc.simgoal");
+                this.DailyClaimsAutoQueueSimulationGoals();
+                return true;
+            }
+
             // --- mark-read, LAST ------------------------------------------------------------------
             // Deliberately below every claim: a claimable dot must be claimed, never merely hidden.
             if (this.dailyClaimsAutoPendingMarkRead
@@ -2795,6 +2815,39 @@ namespace HeartopiaMod
             }
 
             this.DailyClaimsAutoReport(queued > 0, "catch-up whalefall (queued=" + queued + ")", listStatus);
+        }
+
+        // CanSubmit ids from GetAllTasks, kept only when TaskSystem.IsSimulationGoalTask is true.
+        // Mainline chains and ordinary CanSubmit tasks stay off this queue. Submit is the existing
+        // one-per-tick drain through TrySubmitDailyClaimsGameTask.
+        private void DailyClaimsAutoQueueSimulationGoals()
+        {
+            if (!this.dailyClaimsAutoClaimEnabled)
+            {
+                return;
+            }
+
+            List<int> buffer = this.dailyClaimsTaskIdBuffer;
+            if (!this.DailyClaimsTryCollectSubmittableTaskIds(buffer, out string listStatus))
+            {
+                this.DailyClaimsAutoReport(false, "simulation goals", listStatus);
+                return;
+            }
+
+            int queued = 0;
+            for (int i = 0; i < buffer.Count; i++)
+            {
+                int taskId = buffer[i];
+                if (!this.DailyClaimsIsSimulationGoalTask(taskId))
+                {
+                    continue;
+                }
+
+                this.DailyClaimsAutoEnqueueTask(taskId, 0, 0);
+                queued++;
+            }
+
+            this.DailyClaimsAutoReport(queued > 0, "simulation goals (queued=" + queued + ")", listStatus);
         }
 
         private void OnDailyClaimsAutoPuzzleCheckinChanged(GameEventSnapshot e)

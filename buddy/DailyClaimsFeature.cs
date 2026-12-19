@@ -77,6 +77,7 @@ namespace HeartopiaMod
 
         private IntPtr dailyClaimsGuidesChapterInfoListClass = IntPtr.Zero;
         private IntPtr dailyClaimsAuraBattlePassSystemClass = IntPtr.Zero;
+        private IntPtr dailyClaimsAuraIsSimulationGoalTaskMethod = IntPtr.Zero;
         private IntPtr dailyClaimsAuraGameActivitySystemClass = IntPtr.Zero;
         private IntPtr dailyClaimsAuraPuzzleSignClass = IntPtr.Zero;
         private IntPtr dailyClaimsAuraPictorialSystemClass = IntPtr.Zero;
@@ -2021,6 +2022,53 @@ namespace HeartopiaMod
             {
                 AuraMonoPinFree(rowPin);
             }
+        }
+
+        // TaskSystem.IsSimulationGoalTask(int): true iff the id is on a TableSimulationTaskChain
+        // whose category is 0 (Whimsy Resort Business Goals). Mainline chains and ordinary quests
+        // return false, so the auto-claim pass can skip them.
+        private unsafe bool DailyClaimsIsSimulationGoalTask(int taskId)
+        {
+            if (taskId <= 0)
+            {
+                return false;
+            }
+
+            if (!this.EnsureAuraMonoApiReady() || !this.AttachAuraMonoThread() || auraMonoRuntimeInvoke == null)
+            {
+                return false;
+            }
+
+            if (this.dailyClaimsAuraIsSimulationGoalTaskMethod == IntPtr.Zero)
+            {
+                IntPtr taskSystemClass = this.FindAuraMonoClassByFullName(
+                    "XDTGameSystem.GameplaySystem.Quest.TaskSystem");
+                if (taskSystemClass == IntPtr.Zero)
+                {
+                    return false;
+                }
+
+                IntPtr method = this.FindAuraMonoMethodOnHierarchy(taskSystemClass, "IsSimulationGoalTask", 1);
+                if (method == IntPtr.Zero || !AuraMonoMethodParamCountIs(method, 1))
+                {
+                    return false;
+                }
+
+                this.dailyClaimsAuraIsSimulationGoalTaskMethod = method;
+            }
+
+            IntPtr exc = IntPtr.Zero;
+            IntPtr* args = stackalloc IntPtr[1];
+            int idValue = taskId;
+            args[0] = (IntPtr)(&idValue);
+            IntPtr boxed = auraMonoRuntimeInvoke(
+                this.dailyClaimsAuraIsSimulationGoalTaskMethod, IntPtr.Zero, (IntPtr)args, ref exc);
+            if (exc != IntPtr.Zero || boxed == IntPtr.Zero)
+            {
+                return false;
+            }
+
+            return this.TryUnboxMonoBoolean(boxed, out bool isGoal) && isGoal;
         }
 
         // ClientRedPointSystem.IsBattlePassTaskCanSubmitRange, verbatim: autoSubmit == 2 and type in
