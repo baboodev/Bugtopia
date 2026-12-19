@@ -123,6 +123,11 @@ namespace HeartopiaMod
             public GameObject ResortStatusLabel;
             public string ResortStatusShown;
 
+            // -------- Resort Auto-Repair --------
+            public Toggle ResortRepairToggle;
+            public GameObject ResortRepairStatusLabel;
+            public string ResortRepairStatusShown;
+
             // -------- Carpet Stamp --------
             public GameObject CarpetStatusLabel;
             public string CarpetStatusRaw;        // raw carpetStampStatus reference last composed
@@ -154,7 +159,7 @@ namespace HeartopiaMod
         // Lights section was inserted above the carpet block (a fixed-height 156px block:
         // header/hint/slider-row/buttons/status). Every fixed-height insert only shifts this
         // constant and the four carpet chrome positions; the relayout never moves the regions.
-        private const float UguiExtraCarpetRowsTopY = 602f;
+        private const float UguiExtraCarpetRowsTopY = 708f;
 
         // ----------------------------------------------------------------------------------------
         // Builder
@@ -313,32 +318,52 @@ namespace HeartopiaMod
                 handle.ResortStatusShown, 13f);
             PlaceUguiTopLeft(handle.ResortStatusLabel, 8f, 462f, panelW, 20f);
 
+            // ==================== Part 2d — Resort Auto-Repair ====================
+            GameObject resortRepairHeader = this.CreateUguiLabel(scrollContent, "ResortAutoRepairHeader",
+                this.L("Resort Auto-Repair"), 14f, headerColor, false);
+            this.TrySetUguiLabelBold(resortRepairHeader);
+            PlaceUguiTopLeft(resortRepairHeader, 8f, 488f, 460f, 24f);
+
+            GameObject resortRepairHint = this.CreateUguiBodyLabel(scrollContent, "ResortAutoRepairHint",
+                this.L("Repair damaged resort objects in the current hotel."), 13f);
+            PlaceUguiTopLeft(resortRepairHint, 8f, 516f, panelW, 20f);
+
+            handle.ResortRepairToggle = this.CreateUguiCheckbox(scrollContent, "ResortRepairToggle",
+                this.L("Auto-repair resort objects"), this.resortAutoRepairEnabled,
+                new System.Action<bool>(this.SetResortAutoRepairEnabled));
+            PlaceUguiTopLeft(handle.ResortRepairToggle.gameObject, 8f, 540f, panelW, 24f);
+
+            handle.ResortRepairStatusShown = this.LF("Status: {0}", this.GetResortAutoRepairStatus());
+            handle.ResortRepairStatusLabel = this.CreateUguiBodyLabel(scrollContent, "ResortAutoRepairStatus",
+                handle.ResortRepairStatusShown, 13f);
+            PlaceUguiTopLeft(handle.ResortRepairStatusLabel, 8f, 568f, panelW, 20f);
+
             // ==================== Part 3 — Carpet Stamp ====================
 
             // CarpetStampFeature.cs:470-472.
             GameObject carpetHeader = this.CreateUguiLabel(scrollContent, "CarpetHeader",
                 this.L("Carpet Stamp (Slippery Rug)"), 14f, headerColor, false);
             this.TrySetUguiLabelBold(carpetHeader);
-            PlaceUguiTopLeft(carpetHeader, 8f, 488f, 460f, 24f);
+            PlaceUguiTopLeft(carpetHeader, 8f, 594f, 460f, 24f);
 
             // :475 — a plain default GUI.Label → kit body label (the Radar credits mapping).
             GameObject carpetHint = this.CreateUguiBodyLabel(scrollContent, "CarpetHint",
                 this.L("Scan party carpets on the map, send a single step-on (server speed buff)."), 13f);
-            PlaceUguiTopLeft(carpetHint, 8f, 516f, panelW, 20f);
+            PlaceUguiTopLeft(carpetHint, 8f, 622f, panelW, 20f);
 
             // :478-483 primary Scan / :485 plain-button Step On Nearest → Secondary tier.
             GameObject scanButton = this.CreateUguiPrimaryButton(scrollContent, "ScanCarpetsButton",
                 this.L("Scan Carpets"), new System.Action(this.OnUguiExtraCarpetScanClicked));
-            PlaceUguiTopLeft(scanButton, 8f, 540f, 200f, 30f);
+            PlaceUguiTopLeft(scanButton, 8f, 646f, 200f, 30f);
             GameObject stepNearestButton = this.CreateUguiSecondaryButton(scrollContent, "StepOnNearestButton",
                 this.L("Step On Nearest"), new System.Action(this.OnUguiExtraCarpetStepOnNearestClicked));
-            PlaceUguiTopLeft(stepNearestButton, 218f, 540f, 200f, 30f);
+            PlaceUguiTopLeft(stepNearestButton, 218f, 646f, 200f, 30f);
 
             // :514 — live status line ("Status: " prefix is a source literal).
             handle.CarpetStatusRaw = this.carpetStampStatus;
             handle.CarpetStatusLabel = this.CreateUguiBodyLabel(scrollContent, "CarpetStatus",
                 "Status: " + this.carpetStampStatus, 13f);
-            PlaceUguiTopLeft(handle.CarpetStatusLabel, 8f, 576f, panelW, 20f);
+            PlaceUguiTopLeft(handle.CarpetStatusLabel, 8f, 682f, panelW, 20f);
 
             // :548-551 — overflow label (position/visibility owned by the relayout).
             handle.CarpetOverflowLabel = this.CreateUguiBodyLabel(scrollContent, "CarpetOverflow", "", 13f);
@@ -502,6 +527,7 @@ namespace HeartopiaMod
 
             this.SyncUguiToggleFromField(handle.ResortPlacedToggle, this.resortAutoConfirmPlacedEnabled);
             this.SyncUguiToggleFromField(handle.ResortLandToggle, this.resortAutoConfirmLandEnabled);
+            this.SyncUguiToggleFromField(handle.ResortRepairToggle, this.resortAutoRepairEnabled);
         }
 
         private void ProcessUguiShellNewFeaturesExtraOnUpdate()
@@ -559,6 +585,13 @@ namespace HeartopiaMod
                     {
                         handle.ResortStatusShown = resortStatus;
                         this.SetUguiLabelText(handle.ResortStatusLabel, resortStatus);
+                    }
+
+                    string resortRepairStatus = this.LF("Status: {0}", this.GetResortAutoRepairStatus());
+                    if (!string.Equals(resortRepairStatus, handle.ResortRepairStatusShown, StringComparison.Ordinal))
+                    {
+                        handle.ResortRepairStatusShown = resortRepairStatus;
+                        this.SetUguiLabelText(handle.ResortRepairStatusLabel, resortRepairStatus);
                     }
                 }
 

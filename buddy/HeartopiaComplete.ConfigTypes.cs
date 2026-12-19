@@ -767,6 +767,9 @@ namespace HeartopiaMod
             // old configs lacking the element keep this initializer.
             public bool resortAutoConfirmPlacedEnabled = true;
             public bool resortAutoConfirmLandEnabled = true;
+            // Resort simulation auto-repair (ResortSimulationAutoRepairFeature.cs). Default true;
+            // old configs lacking the element keep this initializer.
+            public bool resortAutoRepairEnabled = true;
         }
 
     }

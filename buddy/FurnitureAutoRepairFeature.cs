@@ -74,6 +74,9 @@ namespace HeartopiaMod
         // Repair method; the scan does not run until this resolves, so a missing getter cannot
         // fall through into repairing every loaded piece.
         private IntPtr furnitureRepairOwnerGetter;
+        private IntPtr furnitureRepairIsInResortSimulation;
+        private IntPtr furnitureRepairIsSimulationPlacedItem;
+        private IntPtr furnitureRepairGetNetworkEntity;
         private float furnitureRepairNextScanAt;
         private string furnitureRepairStatus = "idle";
         private string furnitureRepairLastLoggedStatus = string.Empty;
@@ -206,6 +209,8 @@ namespace HeartopiaMod
                     this.furnitureRepairComponentClass, "get_OwnerId", 0);
             }
 
+            this.TryResolveFurnitureRepairResortSkipApis();
+
             this.furnitureRepairResolveReady = this.furnitureRepairMethod != IntPtr.Zero
                 && this.furnitureRepairOwnerGetter != IntPtr.Zero;
             if (this.furnitureRepairResolveReady && MasterLogFurnitureAutoRepair)
@@ -303,12 +308,18 @@ namespace HeartopiaMod
                 int waiting = 0;
                 int refused = 0;
                 string lastFailure = null;
+                bool inResort = this.TryFurnitureRepairIsInResortSimulation();
 
                 for (int i = 0; i < components.Count; i++)
                 {
                     IntPtr obj = components[i];
                     uint netId;
                     if (!this.TryHomelandFarmTryReadAuraMonoComponentNetId(obj, out netId) || netId == 0U)
+                    {
+                        continue;
+                    }
+
+                    if (inResort && this.TryFurnitureRepairIsSimulationPlacedItem(netId))
                     {
                         continue;
                     }
@@ -535,6 +546,156 @@ namespace HeartopiaMod
 
             status = "ok";
             return true;
+        }
+
+        private void TryResolveFurnitureRepairResortSkipApis()
+        {
+            if (this.furnitureRepairIsInResortSimulation == IntPtr.Zero)
+            {
+                IntPtr modeUtil = this.FindAuraMonoClassByFullName(
+                    "XDTLevelAndEntity.Game.GameMode.SimulationModeUtil");
+                if (modeUtil == IntPtr.Zero)
+                {
+                    modeUtil = this.FindAuraMonoClassAnySpelling(
+                        "XDTLevelAndEntity.Game.GameMode.SimulationModeUtil");
+                }
+
+                if (modeUtil != IntPtr.Zero)
+                {
+                    this.furnitureRepairIsInResortSimulation = this.FindAuraMonoMethodOnHierarchy(
+                        modeUtil, "IsInResortSimulation", 0);
+                }
+            }
+
+            if (this.furnitureRepairIsSimulationPlacedItem == IntPtr.Zero)
+            {
+                IntPtr buildEndClass = this.FindAuraMonoClassInImages(
+                    "XDT.Scene.Shared.Modules.Build",
+                    "SimulationBuildEnd",
+                    FurnitureRepairViewImages);
+                if (buildEndClass == IntPtr.Zero)
+                {
+                    buildEndClass = this.FindAuraMonoClassInImages(
+                        "XDT.Scene.Shared.Modules.Build",
+                        "SimulationBuildEnd",
+                        AuraMonoAllGameImageNames);
+                }
+
+                if (buildEndClass != IntPtr.Zero)
+                {
+                    this.furnitureRepairIsSimulationPlacedItem = this.FindAuraMonoMethodOnHierarchy(
+                        buildEndClass, "IsSimulationPlacedItem", 1);
+                }
+            }
+
+            if (this.furnitureRepairGetNetworkEntity == IntPtr.Zero)
+            {
+                IntPtr animalProtocol = this.FindAuraMonoClassByFullName(
+                    "XDTDataAndProtocol.ProtocolService.Animal.AnimalProtocolManager");
+                if (animalProtocol == IntPtr.Zero)
+                {
+                    animalProtocol = this.FindAuraMonoClassAnySpelling(
+                        "XDTDataAndProtocol.ProtocolService.Animal.AnimalProtocolManager");
+                }
+
+                if (animalProtocol != IntPtr.Zero)
+                {
+                    this.furnitureRepairGetNetworkEntity = this.FindAuraMonoMethodOnHierarchy(
+                        animalProtocol, "GetNetworkEntity", 1);
+                }
+            }
+        }
+
+        private unsafe bool TryFurnitureRepairIsInResortSimulation()
+        {
+            if (this.furnitureRepairIsInResortSimulation == IntPtr.Zero
+                || !AuraMonoMethodParamCountIs(this.furnitureRepairIsInResortSimulation, 0U))
+            {
+                this.TryResolveFurnitureRepairResortSkipApis();
+            }
+
+            if (this.furnitureRepairIsInResortSimulation == IntPtr.Zero
+                || !AuraMonoMethodParamCountIs(this.furnitureRepairIsInResortSimulation, 0U))
+            {
+                return false;
+            }
+
+            if (!TryAuraInvoke(
+                    this.furnitureRepairIsInResortSimulation,
+                    IntPtr.Zero,
+                    IntPtr.Zero,
+                    out IntPtr boxed,
+                    out _)
+                || boxed == IntPtr.Zero
+                || !this.TryUnboxMonoBoolean(boxed, out bool inResort))
+            {
+                return false;
+            }
+
+            return inResort;
+        }
+
+        private unsafe bool TryFurnitureRepairIsSimulationPlacedItem(uint netId)
+        {
+            if (netId == 0U
+                || this.furnitureRepairGetNetworkEntity == IntPtr.Zero
+                || this.furnitureRepairIsSimulationPlacedItem == IntPtr.Zero
+                || !AuraMonoMethodParamCountIs(this.furnitureRepairGetNetworkEntity, 1U)
+                || !AuraMonoMethodParamCountIs(this.furnitureRepairIsSimulationPlacedItem, 1U))
+            {
+                return false;
+            }
+
+            uint localNetId = netId;
+            IntPtr* entityArgs = stackalloc IntPtr[1];
+            entityArgs[0] = (IntPtr)(&localNetId);
+            if (!TryAuraInvoke(
+                    this.furnitureRepairGetNetworkEntity,
+                    IntPtr.Zero,
+                    (IntPtr)entityArgs,
+                    out IntPtr entityObj,
+                    out _)
+                || entityObj == IntPtr.Zero)
+            {
+                return false;
+            }
+
+            uint pin = AuraMonoPinNew(entityObj);
+            try
+            {
+                if (pin == 0U
+                    || auraMonoObjectUnbox == null
+                    || !this.TryAuraMonoBoxedIsValueType(entityObj))
+                {
+                    return false;
+                }
+
+                IntPtr unboxed = auraMonoObjectUnbox(entityObj);
+                if (unboxed == IntPtr.Zero)
+                {
+                    return false;
+                }
+
+                IntPtr* args = stackalloc IntPtr[1];
+                args[0] = unboxed;
+                if (!TryAuraInvoke(
+                        this.furnitureRepairIsSimulationPlacedItem,
+                        IntPtr.Zero,
+                        (IntPtr)args,
+                        out IntPtr boxed,
+                        out _)
+                    || boxed == IntPtr.Zero
+                    || !this.TryUnboxMonoBoolean(boxed, out bool placed))
+                {
+                    return false;
+                }
+
+                return placed;
+            }
+            finally
+            {
+                AuraMonoPinFree(pin);
+            }
         }
 
         private void FurnitureRepairSetStatus(string message)

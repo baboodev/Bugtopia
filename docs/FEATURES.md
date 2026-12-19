@@ -62,7 +62,7 @@ Tab index **1** is unused in the main tab bar (historical gap).
 | Homeland Farm | Crop-box farming: auto farm, water/weed/harvest/sow/fertilize in radius, seed/fertilizer selection |
 | Pictures | Decrypt / re-encrypt `ScreenCapture` cache (Photo, Draw, …). Draw files get a color preview via game `ColorLut`; index maps kept in `Draw/.index/` |
 | Extras | Ice skating: network "Perfect Ice Skating" sequences (`IceSkatingSequenceFeature`) + real-time **Auto Ice Skating** bot (`AutoIceSkatingFeature`) |
-| Extra | Open Craft panel; **Clear Missed Calls** — empty the watch's missed-call list (`ClearMissedCallsFeature`); **Analog Move** gamepad-stick → character bridge (`MovementInputFeature`); **Furniture Lights** — radius slider + Turn ON/OFF for every light piece (campfires/lanterns) in the current house, whoever placed it (`FurnitureLightRadiusFeature`); hotkeys **Furniture Lights ON** / **Furniture Lights OFF**; **Carpet Stamp** — scan party carpets + send a single step-on/step-off (`CarpetStampFeature`); **Resort Auto-Confirm** — confirm finished placed-object construction and land/area unlock (`ResortSimulationAutoConfirmFeature`) |
+| Extra | Open Craft panel; **Clear Missed Calls** — empty the watch's missed-call list (`ClearMissedCallsFeature`); **Analog Move** gamepad-stick → character bridge (`MovementInputFeature`); **Furniture Lights** — radius slider + Turn ON/OFF for every light piece (campfires/lanterns) in the current house, whoever placed it (`FurnitureLightRadiusFeature`); hotkeys **Furniture Lights ON** / **Furniture Lights OFF**; **Carpet Stamp** — scan party carpets + send a single step-on/step-off (`CarpetStampFeature`); **Resort Auto-Confirm** — confirm finished placed-object construction and land/area unlock (`ResortSimulationAutoConfirmFeature`); **Resort Auto-Repair** — repair every eligible damaged object in the current hotel (`ResortSimulationAutoRepairFeature`) |
 
 **Hobby** (sidebar category immediately after New Features)
 
@@ -2556,6 +2556,31 @@ compare is not completion. Confirm runs only while
 `SimulationConfirmBuildCommand.IsPendingConfirmation(netId, true)`. Homeland furniture is
 ignored. Jobs already waiting when a toggle turns on, or when the resort world becomes ready,
 are picked up by a catch-up scan.
+
+---
+
+## New Features — Extra (Resort Auto-Repair)
+
+**Tab:** New Features → Extra. **Source:** `ResortSimulationAutoRepairFeature.cs`.
+
+Default-on toggle repairs every eligible Whimsy Resort object in the current hotel.
+Repair sends `HomelandProtocolManager.Repair(uint)` over AuraMono — the manager builds
+`BuildItemRepairStartNetworkCommand` itself. The player is not occupied and
+`PlayerStateRepair.StartRepair` is not called. Eligible means the same set that shows
+repair@btn: `SimulationBuildEnd.IsCompleted`, not `IsBuilding`, objectType Revenue /
+Recovery / Bed (1/2/4), `SimulationObjectDurabilityComponent` present,
+`TableSimulationPutItem.maxDurability > 0`, durability `Value` below
+`SimulationViewHelper.GetEffectiveMaxDurability`, and
+`HomelandSystem.CheckInteractPermission(InteractId.SimulationRepair=988)`. Pieces with
+`SimulationObjectMaintainComponent`, squirrel maintain, reserved assistant maintenance,
+or a refused netId are skipped. Work runs only while
+`SimulationModeUtil.IsInResortSimulation` and `SimulationSystem.CanManageCurrentHotel`.
+Interaction 988 has staminaCost 0. One Repair is in flight at a time.
+`RepairResultEvent` with a non-zero `errorCode` (`RepairBuildItemFailed=91`) moves that
+netId to refused. Heal is a later durability read with `Value >=` effective max.
+`SimulationObjectStatusChangedEvent` re-reads that netId. Catch-up scans run on world-ready
+and when the toggle turns on. Homeland auto-repair skips resort-placed items while in the
+resort so the same piece is not sent twice.
 
 ---
 

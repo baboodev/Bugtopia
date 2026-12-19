@@ -463,6 +463,10 @@ namespace HeartopiaMod
             { "Confirm finished resort construction for placed objects and land unlock.", "Confirm finished resort construction for placed objects and land unlock." },
             { "Auto-confirm placed resort builds", "Auto-confirm placed resort builds" },
             { "Auto-confirm resort land unlock", "Auto-confirm resort land unlock" },
+            // Resort Auto-Repair (Extra tab)
+            { "Resort Auto-Repair", "Resort Auto-Repair" },
+            { "Repair damaged resort objects in the current hotel.", "Repair damaged resort objects in the current hotel." },
+            { "Auto-repair resort objects", "Auto-repair resort objects" },
             // Furniture Light Radius (Extra tab)
             { "Furniture Lights", "Furniture Lights" },
             { "Turn every campfire/lantern in this house within the radius on or off at once (server-synced, flames included).", "Turn every campfire/lantern in this house within the radius on or off at once (server-synced, flames included)." },
@@ -1854,6 +1858,10 @@ namespace HeartopiaMod
             { "Confirm finished resort construction for placed objects and land unlock.", "Confirma la construcción terminada del resort: objetos colocados y desbloqueo de terreno." },
             { "Auto-confirm placed resort builds", "Autoconfirmar obras de objetos colocados" },
             { "Auto-confirm resort land unlock", "Autoconfirmar desbloqueo de terreno" },
+            // Resort Auto-Repair (Extra tab)
+            { "Resort Auto-Repair", "Autorreparar resort" },
+            { "Repair damaged resort objects in the current hotel.", "Repara los objetos dañados del resort en el hotel actual." },
+            { "Auto-repair resort objects", "Reparar objetos del resort automáticamente" },
             // Furniture Light Radius (Extra tab)
             { "Furniture Lights", "Luces de muebles" },
             { "Turn every campfire/lantern in this house within the radius on or off at once (server-synced, flames included).", "Enciende o apaga de una vez todas las hogueras y linternas de esta casa en el radio (sincronizado con el servidor, llamas incluidas)." },
@@ -3278,6 +3286,10 @@ namespace HeartopiaMod
             { "Confirm finished resort construction for placed objects and land unlock.", "自动确认已完成的度假村建造：放置物体与土地解锁。" },
             { "Auto-confirm placed resort builds", "自动确认已放置物体的建造" },
             { "Auto-confirm resort land unlock", "自动确认土地解锁" },
+            // Resort Auto-Repair (Extra tab)
+            { "Resort Auto-Repair", "度假村自动修理" },
+            { "Repair damaged resort objects in the current hotel.", "修理当前酒店中受损的度假村物体。" },
+            { "Auto-repair resort objects", "自动修理度假村物体" },
             // Furniture Light Radius (Extra tab)
             { "Furniture Lights", "家具灯光" },
             { "Turn every campfire/lantern in this house within the radius on or off at once (server-synced, flames included).", "一次性开关这栋房子半径内的所有篝火/灯笼（与服务器同步，含火焰）。" },
@@ -4690,6 +4702,10 @@ namespace HeartopiaMod
             { "Confirm finished resort construction for placed objects and land unlock.", "Confirma a construção concluída do resort: objetos colocados e desbloqueio de terreno." },
             { "Auto-confirm placed resort builds", "Autoconfirmar obras de objetos colocados" },
             { "Auto-confirm resort land unlock", "Autoconfirmar desbloqueio de terreno" },
+            // Resort Auto-Repair (Extra tab)
+            { "Resort Auto-Repair", "Autorreparar resort" },
+            { "Repair damaged resort objects in the current hotel.", "Repara os objetos danificados do resort no hotel atual." },
+            { "Auto-repair resort objects", "Reparar objetos do resort automaticamente" },
             // Furniture Light Radius (Extra tab)
             { "Furniture Lights", "Luzes de móveis" },
             { "Turn every campfire/lantern in this house within the radius on or off at once (server-synced, flames included).", "Liga ou desliga de uma vez todas as fogueiras e lanternas desta casa no raio (sincronizado com o servidor, chamas incluídas)." },
@@ -6111,6 +6127,10 @@ namespace HeartopiaMod
             { "Confirm finished resort construction for placed objects and land unlock.", "ยืนยันการก่อสร้างรีสอร์ทที่เสร็จแล้ว ทั้งวัตถุที่วางและการปลดล็อกที่ดิน" },
             { "Auto-confirm placed resort builds", "ยืนยันการสร้างวัตถุที่วางอัตโนมัติ" },
             { "Auto-confirm resort land unlock", "ยืนยันการปลดล็อกที่ดินอัตโนมัติ" },
+            // Resort Auto-Repair (Extra tab)
+            { "Resort Auto-Repair", "ซ่อมรีสอร์ทอัตโนมัติ" },
+            { "Repair damaged resort objects in the current hotel.", "ซ่อมวัตถุรีสอร์ทที่เสียหายในโรงแรมปัจจุบัน" },
+            { "Auto-repair resort objects", "ซ่อมวัตถุรีสอร์ทอัตโนมัติ" },
             // Furniture Light Radius (Extra tab)
             { "Furniture Lights", "ไฟเฟอร์นิเจอร์" },
             { "Turn every campfire/lantern in this house within the radius on or off at once (server-synced, flames included).", "เปิดหรือปิดกองไฟ/โคมไฟในบ้านนี้ในรัศมีพร้อมกัน (ซิงก์กับเซิร์ฟเวอร์ รวมเปลวไฟ)" },
@@ -7574,6 +7594,10 @@ namespace HeartopiaMod
             { "Confirm finished resort construction for placed objects and land unlock.", "완료된 리조트 건설을 확인합니다. 배치 오브젝트와 토지 잠금 해제." },
             { "Auto-confirm placed resort builds", "배치 오브젝트 건설 자동 확인" },
             { "Auto-confirm resort land unlock", "리조트 토지 잠금 해제 자동 확인" },
+            // Resort Auto-Repair (Extra tab)
+            { "Resort Auto-Repair", "리조트 자동 수리" },
+            { "Repair damaged resort objects in the current hotel.", "현재 호텔의 손상된 리조트 오브젝트를 수리합니다." },
+            { "Auto-repair resort objects", "리조트 오브젝트 자동 수리" },
             // Furniture Light Radius (Extra tab)
             { "Furniture Lights", "가구 조명" },
             { "Turn every campfire/lantern in this house within the radius on or off at once (server-synced, flames included).", "이 집의 반경 안 모닥불/랜턴을 한 번에 켜거나 끕니다 (서버 동기화, 불꽃 포함)." },

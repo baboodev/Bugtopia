@@ -536,6 +536,7 @@ namespace HeartopiaMod
 
             this.resortAutoConfirmPlacedEnabled = config.resortAutoConfirmPlacedEnabled;
             this.resortAutoConfirmLandEnabled = config.resortAutoConfirmLandEnabled;
+            this.resortAutoRepairEnabled = config.resortAutoRepairEnabled;
             try
             {
                 string path = this.GetConfigPath();
@@ -553,6 +554,11 @@ namespace HeartopiaMod
                 if (xml.IndexOf("resortAutoConfirmLandEnabled", StringComparison.Ordinal) < 0)
                 {
                     this.resortAutoConfirmLandEnabled = true;
+                }
+
+                if (xml.IndexOf("resortAutoRepairEnabled", StringComparison.Ordinal) < 0)
+                {
+                    this.resortAutoRepairEnabled = true;
                 }
             }
             catch
@@ -1145,6 +1151,7 @@ namespace HeartopiaMod
             data.Language = string.IsNullOrWhiteSpace(this.selectedLanguage) ? "en" : this.selectedLanguage;
             data.resortAutoConfirmPlacedEnabled = this.resortAutoConfirmPlacedEnabled;
             data.resortAutoConfirmLandEnabled = this.resortAutoConfirmLandEnabled;
+            data.resortAutoRepairEnabled = this.resortAutoRepairEnabled;
 
             data.CustomTeleports = new List<CustomTeleportEntry>();
             foreach (CustomTeleportEntry entry in this.customTeleportList)
@@ -1429,6 +1436,7 @@ namespace HeartopiaMod
                         else if (line.Contains("repairTeleportBackEnabled")) this.repairTeleportBackEnabled = GetJsonInt(line, "\"repairTeleportBackEnabled\":") != 0;
                         else if (line.Contains("resortAutoConfirmPlacedEnabled")) this.resortAutoConfirmPlacedEnabled = line.IndexOf("true", StringComparison.OrdinalIgnoreCase) >= 0 || GetJsonInt(line, "\"resortAutoConfirmPlacedEnabled\":") != 0;
                         else if (line.Contains("resortAutoConfirmLandEnabled")) this.resortAutoConfirmLandEnabled = line.IndexOf("true", StringComparison.OrdinalIgnoreCase) >= 0 || GetJsonInt(line, "\"resortAutoConfirmLandEnabled\":") != 0;
+                        else if (line.Contains("resortAutoRepairEnabled")) this.resortAutoRepairEnabled = line.IndexOf("true", StringComparison.OrdinalIgnoreCase) >= 0 || GetJsonInt(line, "\"resortAutoRepairEnabled\":") != 0;
                     }
                     this.ResetNetCookDishLimitToDefault();
                     this.SyncLodOverrideAfterConfigLoad();

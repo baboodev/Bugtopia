@@ -547,6 +547,11 @@ namespace HeartopiaMod
                 entries.Add(this.CreateLiveFeatureEntry("Resort Auto-Confirm", summary));
             }
 
+            if (this.resortAutoRepairEnabled)
+            {
+                entries.Add(this.CreateLiveFeatureEntry("Resort Auto-Repair", this.resortAutoRepairStatus));
+            }
+
             return entries;
         }
 
