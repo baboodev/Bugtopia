@@ -228,6 +228,7 @@ namespace HeartopiaMod
             this.ProcessUguiShellNewFeaturesPicturesOnUpdate();
             this.ProcessUguiShellNewFeaturesIceSkatingOnUpdate();
             this.ProcessUguiShellNewFeaturesExtraOnUpdate();
+            this.SyncUguiShellNewFeaturesExtraResortToggles();
             this.ProcessUguiShellNewFeaturesSeaCleanOnUpdate();
             this.ProcessUguiShellNewFeaturesHomelandFarmOnUpdate();
             this.ProcessUguiShellNewFeaturesDailyQuestsOnUpdate();
@@ -855,6 +856,7 @@ namespace HeartopiaMod
                                     // until their own rounds ship.
                                     subContents[j] = this.BuildUguiShellNewFeaturesExtraContent(
                                         container.transform, 0f, 44f, contentColW, contentH - 44f);
+                                    this.SyncUguiShellNewFeaturesExtraResortToggles();
                                 }
                                 else if (i == UguiShellNewFeaturesTabIndex && j == UguiShellSeaCleanSubIndex)
                                 {

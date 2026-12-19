@@ -459,6 +459,8 @@ namespace HeartopiaMod
             this.RegisterWorldReadyCallback(InjectionGateCanary.WorldReadyCallbackName, InjectionGateCanary.SampleOnWorldReady);
             // Records the private-town expiry hook once. Later epochs return true without appending.
             this.RegisterWorldReadyCallback("SelfRoomRemovedStop", this.TryRegisterSelfRoomRemovedStopOnWorldReady);
+            // Resort construction auto-confirm: EventCenter hooks + catch-up of jobs already waiting.
+            this.RegisterWorldReadyCallback(ResortAutoConfirmWorldReadyName, this.TryResortAutoConfirmOnWorldReady);
             // The hook-state report is emitted by the canary itself, alongside every reading it
             // logs — no separate callback, so the two can never drift apart in the log.
         }

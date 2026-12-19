@@ -62,7 +62,7 @@ Tab index **1** is unused in the main tab bar (historical gap).
 | Homeland Farm | Crop-box farming: auto farm, water/weed/harvest/sow/fertilize in radius, seed/fertilizer selection |
 | Pictures | Decrypt / re-encrypt `ScreenCapture` cache (Photo, Draw, …). Draw files get a color preview via game `ColorLut`; index maps kept in `Draw/.index/` |
 | Extras | Ice skating: network "Perfect Ice Skating" sequences (`IceSkatingSequenceFeature`) + real-time **Auto Ice Skating** bot (`AutoIceSkatingFeature`) |
-| Extra | Open Craft panel; **Clear Missed Calls** — empty the watch's missed-call list (`ClearMissedCallsFeature`); **Analog Move** gamepad-stick → character bridge (`MovementInputFeature`); **Furniture Lights** — radius slider + Turn ON/OFF for every light piece (campfires/lanterns) in the current house, whoever placed it (`FurnitureLightRadiusFeature`); hotkeys **Furniture Lights ON** / **Furniture Lights OFF**; **Carpet Stamp** — scan party carpets + send a single step-on/step-off (`CarpetStampFeature`) |
+| Extra | Open Craft panel; **Clear Missed Calls** — empty the watch's missed-call list (`ClearMissedCallsFeature`); **Analog Move** gamepad-stick → character bridge (`MovementInputFeature`); **Furniture Lights** — radius slider + Turn ON/OFF for every light piece (campfires/lanterns) in the current house, whoever placed it (`FurnitureLightRadiusFeature`); hotkeys **Furniture Lights ON** / **Furniture Lights OFF**; **Carpet Stamp** — scan party carpets + send a single step-on/step-off (`CarpetStampFeature`); **Resort Auto-Confirm** — confirm finished placed-object construction and land/area unlock (`ResortSimulationAutoConfirmFeature`) |
 
 **Hobby** (sidebar category immediately after New Features)
 
@@ -2536,6 +2536,24 @@ light state persists.
 - **Verification status**: confirmed in game on two clients. `switchFlag` 1 extinguishes the
   flame and 0 ignites it; `SwitchState` `0x00` / `0x03` is only the light. Same press, cast
   then byte. The body pose is not played.
+
+---
+
+## New Features — Extra (Resort Auto-Confirm)
+
+**Tab:** New Features → Extra. **Source:** `ResortSimulationAutoConfirmFeature.cs`.
+
+Two default-on toggles confirm finished Whimsy Resort construction: placed simulation objects,
+and land/area unlock. Confirm sends `ConfirmBuildEndCommand` (`ItemNetId`) on the reliable
+channel — the same command the in-game confirm buttons send. Placed jobs use
+`BuildingStatusChangedEvent`; land jobs use `PlotUnlockingBuildStatusChangedEvent` and the
+unlock **record** netId, never the land-anchor netId. After `buildEndUnixSeconds` the wait
+coroutine keeps slicing until remainingSeconds==0 / `IsPendingConfirmation` — the unix
+compare is not completion. Confirm runs only while
+`SimulationSystem.CanManageCurrentHotel`. Placed confirm also requires
+`SimulationConfirmBuildCommand.IsPendingConfirmation(netId, true)`. Homeland furniture is
+ignored. Jobs already waiting when a toggle turns on, or when the resort world becomes ready,
+are picked up by a catch-up scan.
 
 ---
 

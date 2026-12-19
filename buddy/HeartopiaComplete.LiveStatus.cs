@@ -82,6 +82,7 @@ namespace HeartopiaMod
             "Stranger Chat Bypass",
             "Chat Translate Unlock",
             "Hide Mod UI/ESP In Photos",
+            "Resort Auto-Confirm",
         };
 
         private static readonly HashSet<string> StatusOverlayEntryLabelSet =
@@ -525,6 +526,25 @@ namespace HeartopiaMod
                 }
 
                 entries.Add(this.CreateLiveFeatureEntry("Chat Translate Unlock", summary));
+            }
+
+            if (this.resortAutoConfirmPlacedEnabled || this.resortAutoConfirmLandEnabled)
+            {
+                string summary = this.resortAutoConfirmStatus;
+                if (this.resortAutoConfirmPlacedEnabled && this.resortAutoConfirmLandEnabled)
+                {
+                    summary = "placed+land " + summary;
+                }
+                else if (this.resortAutoConfirmPlacedEnabled)
+                {
+                    summary = "placed " + summary;
+                }
+                else
+                {
+                    summary = "land " + summary;
+                }
+
+                entries.Add(this.CreateLiveFeatureEntry("Resort Auto-Confirm", summary));
             }
 
             return entries;

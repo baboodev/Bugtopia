@@ -117,6 +117,12 @@ namespace HeartopiaMod
             public GameObject LightsStatusLabel;
             public string LightsStatusShown;       // composed label text last written
 
+            // -------- Resort Auto-Confirm --------
+            public Toggle ResortPlacedToggle;
+            public Toggle ResortLandToggle;
+            public GameObject ResortStatusLabel;
+            public string ResortStatusShown;
+
             // -------- Carpet Stamp --------
             public GameObject CarpetStatusLabel;
             public string CarpetStatusRaw;        // raw carpetStampStatus reference last composed
@@ -148,7 +154,7 @@ namespace HeartopiaMod
         // Lights section was inserted above the carpet block (a fixed-height 156px block:
         // header/hint/slider-row/buttons/status). Every fixed-height insert only shifts this
         // constant and the four carpet chrome positions; the relayout never moves the regions.
-        private const float UguiExtraCarpetRowsTopY = 468f;
+        private const float UguiExtraCarpetRowsTopY = 602f;
 
         // ----------------------------------------------------------------------------------------
         // Builder
@@ -282,32 +288,57 @@ namespace HeartopiaMod
                 handle.LightsStatusShown, 13f);
             PlaceUguiTopLeft(handle.LightsStatusLabel, 8f, 328f, panelW, 20f);
 
+            // ==================== Part 2c — Resort Auto-Confirm ====================
+            GameObject resortHeader = this.CreateUguiLabel(scrollContent, "ResortAutoConfirmHeader",
+                this.L("Resort Auto-Confirm"), 14f, headerColor, false);
+            this.TrySetUguiLabelBold(resortHeader);
+            PlaceUguiTopLeft(resortHeader, 8f, 354f, 460f, 24f);
+
+            GameObject resortHint = this.CreateUguiBodyLabel(scrollContent, "ResortAutoConfirmHint",
+                this.L("Confirm finished resort construction for placed objects and land unlock."), 13f);
+            PlaceUguiTopLeft(resortHint, 8f, 382f, panelW, 20f);
+
+            handle.ResortPlacedToggle = this.CreateUguiCheckbox(scrollContent, "ResortPlacedToggle",
+                this.L("Auto-confirm placed resort builds"), this.resortAutoConfirmPlacedEnabled,
+                new System.Action<bool>(this.SetResortAutoConfirmPlacedEnabled));
+            PlaceUguiTopLeft(handle.ResortPlacedToggle.gameObject, 8f, 406f, panelW, 24f);
+
+            handle.ResortLandToggle = this.CreateUguiCheckbox(scrollContent, "ResortLandToggle",
+                this.L("Auto-confirm resort land unlock"), this.resortAutoConfirmLandEnabled,
+                new System.Action<bool>(this.SetResortAutoConfirmLandEnabled));
+            PlaceUguiTopLeft(handle.ResortLandToggle.gameObject, 8f, 434f, panelW, 24f);
+
+            handle.ResortStatusShown = this.LF("Status: {0}", this.GetResortAutoConfirmStatus());
+            handle.ResortStatusLabel = this.CreateUguiBodyLabel(scrollContent, "ResortAutoConfirmStatus",
+                handle.ResortStatusShown, 13f);
+            PlaceUguiTopLeft(handle.ResortStatusLabel, 8f, 462f, panelW, 20f);
+
             // ==================== Part 3 — Carpet Stamp ====================
 
             // CarpetStampFeature.cs:470-472.
             GameObject carpetHeader = this.CreateUguiLabel(scrollContent, "CarpetHeader",
                 this.L("Carpet Stamp (Slippery Rug)"), 14f, headerColor, false);
             this.TrySetUguiLabelBold(carpetHeader);
-            PlaceUguiTopLeft(carpetHeader, 8f, 354f, 460f, 24f);
+            PlaceUguiTopLeft(carpetHeader, 8f, 488f, 460f, 24f);
 
             // :475 — a plain default GUI.Label → kit body label (the Radar credits mapping).
             GameObject carpetHint = this.CreateUguiBodyLabel(scrollContent, "CarpetHint",
                 this.L("Scan party carpets on the map, send a single step-on (server speed buff)."), 13f);
-            PlaceUguiTopLeft(carpetHint, 8f, 382f, panelW, 20f);
+            PlaceUguiTopLeft(carpetHint, 8f, 516f, panelW, 20f);
 
             // :478-483 primary Scan / :485 plain-button Step On Nearest → Secondary tier.
             GameObject scanButton = this.CreateUguiPrimaryButton(scrollContent, "ScanCarpetsButton",
                 this.L("Scan Carpets"), new System.Action(this.OnUguiExtraCarpetScanClicked));
-            PlaceUguiTopLeft(scanButton, 8f, 406f, 200f, 30f);
+            PlaceUguiTopLeft(scanButton, 8f, 540f, 200f, 30f);
             GameObject stepNearestButton = this.CreateUguiSecondaryButton(scrollContent, "StepOnNearestButton",
                 this.L("Step On Nearest"), new System.Action(this.OnUguiExtraCarpetStepOnNearestClicked));
-            PlaceUguiTopLeft(stepNearestButton, 218f, 406f, 200f, 30f);
+            PlaceUguiTopLeft(stepNearestButton, 218f, 540f, 200f, 30f);
 
             // :514 — live status line ("Status: " prefix is a source literal).
             handle.CarpetStatusRaw = this.carpetStampStatus;
             handle.CarpetStatusLabel = this.CreateUguiBodyLabel(scrollContent, "CarpetStatus",
                 "Status: " + this.carpetStampStatus, 13f);
-            PlaceUguiTopLeft(handle.CarpetStatusLabel, 8f, 442f, panelW, 20f);
+            PlaceUguiTopLeft(handle.CarpetStatusLabel, 8f, 576f, panelW, 20f);
 
             // :548-551 — overflow label (position/visibility owned by the relayout).
             handle.CarpetOverflowLabel = this.CreateUguiBodyLabel(scrollContent, "CarpetOverflow", "", 13f);
@@ -460,6 +491,19 @@ namespace HeartopiaMod
         // Per-frame driver (called from ProcessUguiShellOnUpdate)
         // ----------------------------------------------------------------------------------------
 
+        private void SyncUguiShellNewFeaturesExtraResortToggles()
+        {
+            UguiShellNewFeaturesExtraHandle handle = this.uguiShellNewFeaturesExtra;
+            if (handle == null || handle.Root == null
+                || !this.IsUguiShellNewFeaturesSubTabActive(UguiShellExtraSubIndex))
+            {
+                return;
+            }
+
+            this.SyncUguiToggleFromField(handle.ResortPlacedToggle, this.resortAutoConfirmPlacedEnabled);
+            this.SyncUguiToggleFromField(handle.ResortLandToggle, this.resortAutoConfirmLandEnabled);
+        }
+
         private void ProcessUguiShellNewFeaturesExtraOnUpdate()
         {
             UguiShellNewFeaturesExtraHandle handle = this.uguiShellNewFeaturesExtra;
@@ -508,6 +552,13 @@ namespace HeartopiaMod
                     {
                         handle.LightsStatusShown = lightsStatus;
                         this.SetUguiLabelText(handle.LightsStatusLabel, lightsStatus);
+                    }
+
+                    string resortStatus = this.LF("Status: {0}", this.GetResortAutoConfirmStatus());
+                    if (!string.Equals(resortStatus, handle.ResortStatusShown, StringComparison.Ordinal))
+                    {
+                        handle.ResortStatusShown = resortStatus;
+                        this.SetUguiLabelText(handle.ResortStatusLabel, resortStatus);
                     }
                 }
 

@@ -414,6 +414,7 @@
     <Compile Include="PumpkinCarvingFeature.cs" />
     <Compile Include="FurnitureAutoRepairFeature.cs" />
     <Compile Include="FurnitureLightRadiusFeature.cs" />
+    <Compile Include="ResortSimulationAutoConfirmFeature.cs" />
     <Compile Include="SandRoughSelectHook.cs" />
     <Compile Include="SeaCleanQteFeature.cs" />
     <Compile Include="CleanupBossFeature.cs" />

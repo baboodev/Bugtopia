@@ -763,6 +763,10 @@ namespace HeartopiaMod
             // Once true, an empty LocationCategories list is intentional — do not re-seed Fishing.
             public bool locationsLegacyMigrated = false;
             public string Language = "en";
+            // Resort simulation auto-confirm (ResortSimulationAutoConfirmFeature.cs). Default true;
+            // old configs lacking the element keep this initializer.
+            public bool resortAutoConfirmPlacedEnabled = true;
+            public bool resortAutoConfirmLandEnabled = true;
         }
 
     }

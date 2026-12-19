@@ -458,6 +458,11 @@ namespace HeartopiaMod
             { "no sand bases left", "no sand bases left in backpack" },
             { "Prefer rare / uncollected models", "Prefer rare / uncollected models" },
             { "When a draft allows several models, pick the one missing from your 5★ collection (rarest first).", "When a draft allows several models, pick the one missing from your 5★ collection (rarest first)." },
+            // Resort Auto-Confirm (Extra tab)
+            { "Resort Auto-Confirm", "Resort Auto-Confirm" },
+            { "Confirm finished resort construction for placed objects and land unlock.", "Confirm finished resort construction for placed objects and land unlock." },
+            { "Auto-confirm placed resort builds", "Auto-confirm placed resort builds" },
+            { "Auto-confirm resort land unlock", "Auto-confirm resort land unlock" },
             // Furniture Light Radius (Extra tab)
             { "Furniture Lights", "Furniture Lights" },
             { "Turn every campfire/lantern in this house within the radius on or off at once (server-synced, flames included).", "Turn every campfire/lantern in this house within the radius on or off at once (server-synced, flames included)." },
@@ -1844,6 +1849,11 @@ namespace HeartopiaMod
             { "no sand bases left", "no quedan bases de arena en la mochila" },
             { "Prefer rare / uncollected models", "Preferir modelos raros / no coleccionados" },
             { "When a draft allows several models, pick the one missing from your 5★ collection (rarest first).", "Cuando un borrador permite varios modelos, elige el que falte en tu colección 5★ (los más raros primero)." },
+            // Resort Auto-Confirm (Extra tab)
+            { "Resort Auto-Confirm", "Autoconfirmar resort" },
+            { "Confirm finished resort construction for placed objects and land unlock.", "Confirma la construcción terminada del resort: objetos colocados y desbloqueo de terreno." },
+            { "Auto-confirm placed resort builds", "Autoconfirmar obras de objetos colocados" },
+            { "Auto-confirm resort land unlock", "Autoconfirmar desbloqueo de terreno" },
             // Furniture Light Radius (Extra tab)
             { "Furniture Lights", "Luces de muebles" },
             { "Turn every campfire/lantern in this house within the radius on or off at once (server-synced, flames included).", "Enciende o apaga de una vez todas las hogueras y linternas de esta casa en el radio (sincronizado con el servidor, llamas incluidas)." },
@@ -3263,6 +3273,11 @@ namespace HeartopiaMod
             { "no sand bases left", "背包中没有沙雕底座了" },
             { "Prefer rare / uncollected models", "优先稀有/未收集的模型" },
             { "When a draft allows several models, pick the one missing from your 5★ collection (rarest first).", "当草稿可做出多个模型时，优先选择你5星图鉴中缺失的（稀有优先）。" },
+            // Resort Auto-Confirm (Extra tab)
+            { "Resort Auto-Confirm", "度假村自动确认" },
+            { "Confirm finished resort construction for placed objects and land unlock.", "自动确认已完成的度假村建造：放置物体与土地解锁。" },
+            { "Auto-confirm placed resort builds", "自动确认已放置物体的建造" },
+            { "Auto-confirm resort land unlock", "自动确认土地解锁" },
             // Furniture Light Radius (Extra tab)
             { "Furniture Lights", "家具灯光" },
             { "Turn every campfire/lantern in this house within the radius on or off at once (server-synced, flames included).", "一次性开关这栋房子半径内的所有篝火/灯笼（与服务器同步，含火焰）。" },
@@ -4670,6 +4685,11 @@ namespace HeartopiaMod
             { "no sand bases left", "sem bases de areia na mochila" },
             { "Prefer rare / uncollected models", "Preferir modelos raros / não coletados" },
             { "When a draft allows several models, pick the one missing from your 5★ collection (rarest first).", "Quando um rascunho permite vários modelos, escolhe o que falta na sua coleção 5★ (mais raros primeiro)." },
+            // Resort Auto-Confirm (Extra tab)
+            { "Resort Auto-Confirm", "Autoconfirmar resort" },
+            { "Confirm finished resort construction for placed objects and land unlock.", "Confirma a construção concluída do resort: objetos colocados e desbloqueio de terreno." },
+            { "Auto-confirm placed resort builds", "Autoconfirmar obras de objetos colocados" },
+            { "Auto-confirm resort land unlock", "Autoconfirmar desbloqueio de terreno" },
             // Furniture Light Radius (Extra tab)
             { "Furniture Lights", "Luzes de móveis" },
             { "Turn every campfire/lantern in this house within the radius on or off at once (server-synced, flames included).", "Liga ou desliga de uma vez todas as fogueiras e lanternas desta casa no raio (sincronizado com o servidor, chamas incluídas)." },
@@ -6086,6 +6106,11 @@ namespace HeartopiaMod
             { "no sand bases left", "ไม่มีฐานทรายในกระเป๋าแล้ว" },
             { "Prefer rare / uncollected models", "เลือกแบบหายาก/ยังไม่เก็บก่อน" },
             { "When a draft allows several models, pick the one missing from your 5★ collection (rarest first).", "เมื่อร่างทำได้หลายแบบ ให้เลือกแบบที่ยังไม่มีในคอลเลกชัน 5★ (หายากก่อน)" },
+            // Resort Auto-Confirm (Extra tab)
+            { "Resort Auto-Confirm", "ยืนยันรีสอร์ทอัตโนมัติ" },
+            { "Confirm finished resort construction for placed objects and land unlock.", "ยืนยันการก่อสร้างรีสอร์ทที่เสร็จแล้ว ทั้งวัตถุที่วางและการปลดล็อกที่ดิน" },
+            { "Auto-confirm placed resort builds", "ยืนยันการสร้างวัตถุที่วางอัตโนมัติ" },
+            { "Auto-confirm resort land unlock", "ยืนยันการปลดล็อกที่ดินอัตโนมัติ" },
             // Furniture Light Radius (Extra tab)
             { "Furniture Lights", "ไฟเฟอร์นิเจอร์" },
             { "Turn every campfire/lantern in this house within the radius on or off at once (server-synced, flames included).", "เปิดหรือปิดกองไฟ/โคมไฟในบ้านนี้ในรัศมีพร้อมกัน (ซิงก์กับเซิร์ฟเวอร์ รวมเปลวไฟ)" },
@@ -7544,6 +7569,11 @@ namespace HeartopiaMod
             { "no sand bases left", "백팩에 남은 모래 받침이 없습니다" },
             { "Prefer rare / uncollected models", "희귀 / 미수집 모형 우선" },
             { "When a draft allows several models, pick the one missing from your 5★ collection (rarest first).", "초안에서 여러 모형이 가능할 때, 5★ 컬렉션에 없는 것을 먼저 고릅니다 (희귀한 순)." },
+            // Resort Auto-Confirm (Extra tab)
+            { "Resort Auto-Confirm", "리조트 자동 확인" },
+            { "Confirm finished resort construction for placed objects and land unlock.", "완료된 리조트 건설을 확인합니다. 배치 오브젝트와 토지 잠금 해제." },
+            { "Auto-confirm placed resort builds", "배치 오브젝트 건설 자동 확인" },
+            { "Auto-confirm resort land unlock", "리조트 토지 잠금 해제 자동 확인" },
             // Furniture Light Radius (Extra tab)
             { "Furniture Lights", "가구 조명" },
             { "Turn every campfire/lantern in this house within the radius on or off at once (server-synced, flames included).", "이 집의 반경 안 모닥불/랜턴을 한 번에 켜거나 끕니다 (서버 동기화, 불꽃 포함)." },

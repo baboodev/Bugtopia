@@ -527,6 +527,39 @@ namespace HeartopiaMod
             data.autoSellFestivalTokensEnabled = this.autoSellFestivalTokensEnabled;
         }
 
+        private void ApplyResortAutoConfirmConfig(UnifiedConfigData config)
+        {
+            if (config == null)
+            {
+                return;
+            }
+
+            this.resortAutoConfirmPlacedEnabled = config.resortAutoConfirmPlacedEnabled;
+            this.resortAutoConfirmLandEnabled = config.resortAutoConfirmLandEnabled;
+            try
+            {
+                string path = this.GetConfigPath();
+                if (!File.Exists(path))
+                {
+                    return;
+                }
+
+                string xml = File.ReadAllText(path);
+                if (xml.IndexOf("resortAutoConfirmPlacedEnabled", StringComparison.Ordinal) < 0)
+                {
+                    this.resortAutoConfirmPlacedEnabled = true;
+                }
+
+                if (xml.IndexOf("resortAutoConfirmLandEnabled", StringComparison.Ordinal) < 0)
+                {
+                    this.resortAutoConfirmLandEnabled = true;
+                }
+            }
+            catch
+            {
+            }
+        }
+
         private void ApplyKeybindConfig(KeybindConfigData data)
         {
             if (data == null) return;
@@ -1110,6 +1143,8 @@ namespace HeartopiaMod
             if (data.BirdFarm == null) data.BirdFarm = new BirdFarmConfigData();
             BirdNetFarm.PopulateBirdFarmConfig(data.BirdFarm);
             data.Language = string.IsNullOrWhiteSpace(this.selectedLanguage) ? "en" : this.selectedLanguage;
+            data.resortAutoConfirmPlacedEnabled = this.resortAutoConfirmPlacedEnabled;
+            data.resortAutoConfirmLandEnabled = this.resortAutoConfirmLandEnabled;
 
             data.CustomTeleports = new List<CustomTeleportEntry>();
             foreach (CustomTeleportEntry entry in this.customTeleportList)
@@ -1178,6 +1213,7 @@ namespace HeartopiaMod
                 if (config != null)
                 {
                     this.ApplyKeybindConfig(config.Keybinds);
+                    this.ApplyResortAutoConfirmConfig(config);
                     this.CommitDarwinMenuHotkeyDefault(config);
                     // Game-key overrides can't be applied here — the InputActionAsset does not
                     // exist until a world does, so this only parks them on the world-ready gate.
@@ -1391,6 +1427,8 @@ namespace HeartopiaMod
                         else if (line.Contains("autoRepairTriggerPercent")) this.autoRepairTriggerPercent = Mathf.Clamp(GetJsonInt(line, "\"autoRepairTriggerPercent\":"), 1, 100);
                         else if (line.Contains("autoEatFoodType")) this.autoEatFoodType = Mathf.Clamp(GetJsonInt(line, "\"autoEatFoodType\":"), 0, this.autoEatFoodOptions.Length - 1);
                         else if (line.Contains("repairTeleportBackEnabled")) this.repairTeleportBackEnabled = GetJsonInt(line, "\"repairTeleportBackEnabled\":") != 0;
+                        else if (line.Contains("resortAutoConfirmPlacedEnabled")) this.resortAutoConfirmPlacedEnabled = line.IndexOf("true", StringComparison.OrdinalIgnoreCase) >= 0 || GetJsonInt(line, "\"resortAutoConfirmPlacedEnabled\":") != 0;
+                        else if (line.Contains("resortAutoConfirmLandEnabled")) this.resortAutoConfirmLandEnabled = line.IndexOf("true", StringComparison.OrdinalIgnoreCase) >= 0 || GetJsonInt(line, "\"resortAutoConfirmLandEnabled\":") != 0;
                     }
                     this.ResetNetCookDishLimitToDefault();
                     this.SyncLodOverrideAfterConfigLoad();
