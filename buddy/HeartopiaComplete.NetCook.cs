@@ -7524,13 +7524,7 @@ namespace HeartopiaMod
                     continue;
                 }
 
-                if (!this.TryGetMonoUInt64Member(entryObj, "Key", out ulong levelObjectNetId)
-                    && !this.TryGetMonoUInt64Member(entryObj, "key", out levelObjectNetId)
-                    && !this.TryGetMonoUInt64Member(entryObj, "_key", out levelObjectNetId))
-                {
-                    continue;
-                }
-                if (levelObjectNetId <= uint.MaxValue)
+                if (!this.TryGetNetCookBurnerMapEntryKey(entryObj, out ulong levelObjectNetId))
                 {
                     continue;
                 }
@@ -7539,6 +7533,11 @@ namespace HeartopiaMod
                 if ((!this.TryGetMonoObjectMember(entryObj, "Value", out cookingComponentObj) || cookingComponentObj == IntPtr.Zero)
                     && (!this.TryGetMonoObjectMember(entryObj, "value", out cookingComponentObj) || cookingComponentObj == IntPtr.Zero)
                     && (!this.TryGetMonoObjectMember(entryObj, "_value", out cookingComponentObj) || cookingComponentObj == IntPtr.Zero))
+                {
+                    continue;
+                }
+
+                if (!this.TryResolveNetCookCaptureWireLevelObjectId(levelObjectNetId, cookingComponentObj, out levelObjectNetId))
                 {
                     continue;
                 }
@@ -7901,9 +7900,7 @@ namespace HeartopiaMod
                         }
 
                         inspectedBurners++;
-                        if (!this.TryGetMonoUInt64Member(entryObj, "Key", out ulong levelObjectNetId)
-                            && !this.TryGetMonoUInt64Member(entryObj, "key", out levelObjectNetId)
-                            && !this.TryGetMonoUInt64Member(entryObj, "_key", out levelObjectNetId))
+                        if (!this.TryGetNetCookBurnerMapEntryKey(entryObj, out ulong levelObjectNetId))
                         {
                             continue;
                         }
@@ -7916,28 +7913,12 @@ namespace HeartopiaMod
                             continue;
                         }
 
-                        // Homeland stoves key _cookBurnerMap with the packed (scriptId<<32)|owner wire lo,
-                        // but PUBLIC/WORLD cookers (town square stove) use SMALL unpacked ids. The old
-                        // `<= uint.MaxValue` guard dropped every town burner -> "no nearby burners".
-                        // IMPORTANT: while the burner is IDLE its CookingComponentData.levelObjectNetId is
-                        // a bare owner netId placeholder (scriptId=0) — commands sent with it are silently
-                        // rejected (mass cook stuck phase=2/Idle, mini-game relief missed). The REAL wire
-                        // lo during cooking is (1<<32)|owner, confirmed live via the OnUpdateCookerStatus
-                        // detour. Compose it instead of trusting the idle placeholder.
-                        if (levelObjectNetId <= uint.MaxValue)
+                        // _cookBurnerMap keys are packed LevelObjectId values (scriptId<<32)|owner.
+                        // Keep a packed key as the command LevelObjectNetId. A genuinely small key
+                        // takes the same burner's packed data lo; otherwise skip. Do not invent script id 1.
+                        if (!this.TryResolveNetCookCaptureWireLevelObjectId(levelObjectNetId, cookingComponentObj, out levelObjectNetId))
                         {
-                            if (!this.TryGetNetCookCookingComponentDataLevelObjectNetId(cookingComponentObj, out ulong dataLevelObjectNetId)
-                                || dataLevelObjectNetId == 0UL)
-                            {
-                                continue;
-                            }
-
-                            ulong wireLevelObjectNetId = dataLevelObjectNetId <= uint.MaxValue
-                                ? ComposeNetCookLevelObjectId((uint)dataLevelObjectNetId, 1)
-                                : dataLevelObjectNetId;
-                            this.NetCookDiagLog("capture: world-cooker burner accepted mapKey=" + levelObjectNetId
-                                + " dataLo=" + dataLevelObjectNetId + " wireLo=" + wireLevelObjectNetId);
-                            levelObjectNetId = wireLevelObjectNetId;
+                            continue;
                         }
 
                         if (!this.TryGetNetCookCookingComponentEntityNetId(cookingComponentObj, out uint burnerCookerNetId) || burnerCookerNetId == 0U)
@@ -8648,9 +8629,7 @@ namespace HeartopiaMod
                             }
 
                             ulong levelObjectNetId = 0UL;
-                            if (!this.TryGetMonoUInt64Member(entryObj, "Key", out levelObjectNetId)
-                                && !this.TryGetMonoUInt64Member(entryObj, "key", out levelObjectNetId)
-                                && !this.TryGetMonoUInt64Member(entryObj, "_key", out levelObjectNetId))
+                            if (!this.TryGetNetCookBurnerMapEntryKey(entryObj, out levelObjectNetId))
                             {
                                 AddNetCookScanDebugSample(debugSamples, "burnerMap owner=" + ownerCookBuildNetId + " entry=" + entryIndex + " rejected missing levelObject key");
                                 continue;
@@ -8672,25 +8651,11 @@ namespace HeartopiaMod
                                 continue;
                             }
 
-                            // Small map key = public/world cooker (see the GetComponents path note).
-                            // Idle data lo is a bare owner placeholder — compose the real wire lo
-                            // (1<<32)|owner instead (confirmed via the OnUpdateCookerStatus detour).
-                            if (levelObjectNetId <= uint.MaxValue)
+                            if (!this.TryResolveNetCookCaptureWireLevelObjectId(levelObjectNetId, cookingComponentObj, out levelObjectNetId))
                             {
-                                if (!this.TryGetNetCookCookingComponentDataLevelObjectNetId(cookingComponentObj, out ulong dataLevelObjectNetId)
-                                    || dataLevelObjectNetId == 0UL)
-                                {
-                                    skippedOwnerLevelObjectId++;
-                                    AddNetCookScanDebugSample(debugSamples, "burnerMap owner=" + ownerCookBuildNetId + " burner=" + burnerCookerNetId + " rejected owner-levelObject id=" + levelObjectNetId);
-                                    continue;
-                                }
-
-                                ulong wireLevelObjectNetId = dataLevelObjectNetId <= uint.MaxValue
-                                    ? ComposeNetCookLevelObjectId((uint)dataLevelObjectNetId, 1)
-                                    : dataLevelObjectNetId;
-                                this.NetCookDiagLog("capture: world-cooker burner accepted (entity-scan) mapKey=" + levelObjectNetId
-                                    + " dataLo=" + dataLevelObjectNetId + " wireLo=" + wireLevelObjectNetId);
-                                levelObjectNetId = wireLevelObjectNetId;
+                                skippedOwnerLevelObjectId++;
+                                AddNetCookScanDebugSample(debugSamples, "burnerMap owner=" + ownerCookBuildNetId + " burner=" + burnerCookerNetId + " rejected unpacked levelObject id");
+                                continue;
                             }
 
                             int targetCookerType = 0;
@@ -8840,15 +8805,10 @@ namespace HeartopiaMod
                         AddNetCookScanDebugSample(debugSamples, "direct burner=" + burnerCookerNetId + " rejected missing levelObject id");
                         continue;
                     }
-                    // Small data lo = idle public/world cooker placeholder (bare owner netId, scriptId=0).
-                    // The real wire lo during cooking is (1<<32)|owner (confirmed via the
-                    // OnUpdateCookerStatus detour) — compose it, don't send the placeholder.
                     if (levelObjectNetId <= uint.MaxValue)
                     {
-                        ulong wireLevelObjectNetId = ComposeNetCookLevelObjectId((uint)levelObjectNetId, 1);
-                        this.NetCookDiagLog("capture: world-cooker burner accepted (direct) burner=" + burnerCookerNetId
-                            + " dataLo=" + levelObjectNetId + " wireLo=" + wireLevelObjectNetId);
-                        levelObjectNetId = wireLevelObjectNetId;
+                        AddNetCookScanDebugSample(debugSamples, "direct burner=" + burnerCookerNetId + " rejected unpacked levelObject id=" + levelObjectNetId);
+                        continue;
                     }
 
                     int targetCookerType = 0;
@@ -9201,6 +9161,109 @@ namespace HeartopiaMod
             return (uint)(levelObjectNetId & 0xFFFFFFFFUL);
         }
 
+        private bool TryGetNetCookBurnerMapEntryKey(IntPtr entryObj, out ulong levelObjectNetId)
+        {
+            return this.TryGetNetCookPackedUInt64Member(entryObj, "Key", out levelObjectNetId)
+                || this.TryGetNetCookPackedUInt64Member(entryObj, "key", out levelObjectNetId)
+                || this.TryGetNetCookPackedUInt64Member(entryObj, "_key", out levelObjectNetId);
+        }
+
+        // Packed map keys stay the command LevelObjectNetId. A leftover unpacked key may take
+        // the same burner's packed data lo; otherwise the burner is skipped. Script id 1 is
+        // never invented here — putitem cooking ids are stove-specific.
+        private bool TryResolveNetCookCaptureWireLevelObjectId(ulong mapKey, IntPtr cookingComponentObj, out ulong wireLevelObjectNetId)
+        {
+            wireLevelObjectNetId = 0UL;
+            if (mapKey == 0UL)
+            {
+                return false;
+            }
+
+            if (mapKey > uint.MaxValue)
+            {
+                wireLevelObjectNetId = mapKey;
+                return true;
+            }
+
+            if (cookingComponentObj != IntPtr.Zero
+                && this.TryGetNetCookCookingComponentDataLevelObjectNetId(cookingComponentObj, out ulong dataLevelObjectNetId)
+                && dataLevelObjectNetId > uint.MaxValue)
+            {
+                wireLevelObjectNetId = dataLevelObjectNetId;
+                return true;
+            }
+
+            return false;
+        }
+
+        private bool TryGetNetCookPackedUInt64Member(IntPtr obj, string memberName, out ulong value)
+        {
+            value = 0UL;
+            if (obj == IntPtr.Zero || string.IsNullOrEmpty(memberName))
+            {
+                return false;
+            }
+
+            if (!this.TryGetMonoObjectMember(obj, memberName, out IntPtr boxed) || boxed == IntPtr.Zero)
+            {
+                return false;
+            }
+
+            uint pin = AuraMonoPinNew(boxed);
+            try
+            {
+                return this.TryUnboxNetCookPackedLevelObjectId(boxed, out value);
+            }
+            finally
+            {
+                AuraMonoPinFree(pin);
+            }
+        }
+
+        // Cook lo keys, CookingComponentData.levelObjectNetId, and LevelObject.netId are
+        // System.UInt64 or LevelObjectId. Unbox those as 8 bytes. Do not go through
+        // TryReadMonoUnsignedIntegral: that path returns the low dword whenever it is nonzero.
+        private unsafe bool TryUnboxNetCookPackedLevelObjectId(IntPtr boxed, out ulong value)
+        {
+            value = 0UL;
+            if (boxed == IntPtr.Zero || auraMonoObjectUnbox == null || auraMonoObjectGetClass == null
+                || !this.TryAuraMonoBoxedIsValueType(boxed))
+            {
+                return false;
+            }
+
+            IntPtr klass = auraMonoObjectGetClass(boxed);
+            if (klass == IntPtr.Zero)
+            {
+                return false;
+            }
+
+            string className = auraMonoClassGetName != null
+                ? (Marshal.PtrToStringAnsi(auraMonoClassGetName(klass)) ?? string.Empty)
+                : string.Empty;
+
+            IntPtr raw = auraMonoObjectUnbox(boxed);
+            if (raw == IntPtr.Zero)
+            {
+                return false;
+            }
+
+            if (string.Equals(className, "UInt64", StringComparison.Ordinal)
+                || string.Equals(className, "LevelObjectId", StringComparison.Ordinal))
+            {
+                value = *(ulong*)raw;
+                return true;
+            }
+
+            if (string.Equals(className, "UInt32", StringComparison.Ordinal))
+            {
+                value = *(uint*)raw;
+                return true;
+            }
+
+            return false;
+        }
+
         private bool TryGetNetCookCookingComponentEntityNetId(IntPtr cookingComponentObj, out uint burnerCookerNetId)
         {
             burnerCookerNetId = 0U;
@@ -9260,9 +9323,9 @@ namespace HeartopiaMod
                 return false;
             }
 
-            return this.TryGetMonoUInt64Member(componentDataObj, "levelObjectNetId", out levelObjectNetId)
-                || this.TryGetMonoUInt64Member(componentDataObj, "LevelObjectNetId", out levelObjectNetId)
-                || this.TryGetMonoUInt64Member(componentDataObj, "_levelObjectNetId", out levelObjectNetId);
+            return this.TryGetNetCookPackedUInt64Member(componentDataObj, "levelObjectNetId", out levelObjectNetId)
+                || this.TryGetNetCookPackedUInt64Member(componentDataObj, "LevelObjectNetId", out levelObjectNetId)
+                || this.TryGetNetCookPackedUInt64Member(componentDataObj, "_levelObjectNetId", out levelObjectNetId);
         }
 
         private bool TryResolveNetCookContextFromCurrentTarget(out uint cookerNetId, out int cookerStaticId, out int cookerType, out ulong levelObjectNetId, out string status)
@@ -9407,11 +9470,11 @@ namespace HeartopiaMod
                     }
 
                     ulong levelObjectNetId = 0UL;
-                    if (!this.TryGetMonoUInt64Member(levelObjectObj, "netId", out levelObjectNetId) || levelObjectNetId == 0UL)
+                    if (!this.TryGetNetCookPackedUInt64Member(levelObjectObj, "netId", out levelObjectNetId) || levelObjectNetId == 0UL)
                     {
-                        if (!this.TryGetMonoUInt64Member(entryObj, "Key", out levelObjectNetId)
-                            && !this.TryGetMonoUInt64Member(entryObj, "key", out levelObjectNetId)
-                            && !this.TryGetMonoUInt64Member(entryObj, "_key", out levelObjectNetId))
+                        if (!this.TryGetNetCookPackedUInt64Member(entryObj, "Key", out levelObjectNetId)
+                            && !this.TryGetNetCookPackedUInt64Member(entryObj, "key", out levelObjectNetId)
+                            && !this.TryGetNetCookPackedUInt64Member(entryObj, "_key", out levelObjectNetId))
                         {
                             continue;
                         }
