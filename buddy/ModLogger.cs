@@ -179,11 +179,16 @@ internal static class BepInExLogAdapter
             // Config.xml and the crash breadcrumbs, and creates the folder itself.
             string path = Path.Combine(HeartopiaMod.HelperPaths.GetDirectory("Logs"), "bugtopia.log");
             string rotation = RotatePreviousLog(path);
+            string prune = PruneArchive();
             _fileLog = new StreamWriter(path, append: true) { AutoFlush = true };
             _fileLog.WriteLine($"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] === session start ===");
             if (rotation != null)
             {
                 _fileLog.WriteLine($"[{DateTime.Now:HH:mm:ss}] [INFO] [Log] {rotation}");
+            }
+            if (prune != null)
+            {
+                _fileLog.WriteLine($"[{DateTime.Now:HH:mm:ss}] [INFO] [Log] {prune}");
             }
         }
         catch (Exception ex)
@@ -195,8 +200,8 @@ internal static class BepInExLogAdapter
     }
 
     // One log file per game launch. The previous session's bugtopia.log is MOVED into
-    // Logs\archive\ under the time it was last written to (i.e. when that session ended), and
-    // nothing is ever deleted — pruning is the user's call, not the mod's.
+    // Logs\archive\ under the time it was last written to (i.e. when that session ended).
+    // The folder keeps the 100 newest files; older ones are deleted after rotation.
     //
     // Why per-launch and not per-size: the single appended file had reached 170 MB across 24 days,
     // which made "what did this session do" an offset hunt through session-start markers. A file
@@ -234,12 +239,76 @@ internal static class BepInExLogAdapter
             long kb = previous.Length / 1024L;
             File.Move(path, target);
             return "previous session log rotated -> Logs\\archive\\" + Path.GetFileName(target)
-                + " (" + kb + " KB); nothing is ever deleted from that folder";
+                + " (" + kb + " KB)";
         }
         catch (Exception ex)
         {
             return "previous log NOT rotated (" + ex.Message + ") — appending instead";
         }
+    }
+
+    // Keep the 100 newest archive logs. A locked or undeletable file is left in place; the next
+    // launch tries again. Failure here must not stop the session from opening its own log.
+    private const int ArchiveKeep = 100;
+
+    private static string PruneArchive()
+    {
+        try
+        {
+            string archiveDir = HeartopiaMod.HelperPaths.GetDirectory("Logs", "archive");
+            if (!Directory.Exists(archiveDir))
+            {
+                return null;
+            }
+
+            FileInfo[] files = new DirectoryInfo(archiveDir).GetFiles();
+            if (files.Length <= ArchiveKeep)
+            {
+                return null;
+            }
+
+            Array.Sort(files, CompareArchiveNewestFirst);
+            int deleted = 0;
+            int failed = 0;
+            for (int i = ArchiveKeep; i < files.Length; i++)
+            {
+                try
+                {
+                    files[i].Delete();
+                    deleted++;
+                }
+                catch
+                {
+                    failed++;
+                }
+            }
+
+            if (deleted == 0 && failed == 0)
+            {
+                return null;
+            }
+
+            string line = "archive pruned to " + ArchiveKeep + " newest, deleted " + deleted;
+            if (failed > 0)
+            {
+                line += ", " + failed + " could not be deleted";
+            }
+            return line;
+        }
+        catch (Exception ex)
+        {
+            return "archive prune failed (" + ex.Message + ")";
+        }
+    }
+
+    private static int CompareArchiveNewestFirst(FileInfo a, FileInfo b)
+    {
+        int byTime = b.LastWriteTimeUtc.CompareTo(a.LastWriteTimeUtc);
+        if (byTime != 0)
+        {
+            return byTime;
+        }
+        return string.Compare(b.Name, a.Name, StringComparison.OrdinalIgnoreCase);
     }
 
     private static void WriteFile(string level, string message)

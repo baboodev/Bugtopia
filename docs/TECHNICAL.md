@@ -116,7 +116,7 @@ see [TYPE_RESOLUTION.md §Integration strategies](./TYPE_RESOLUTION.md#integrati
 ### Logging (`ModLogger.cs`)
 
 BepInEx `ManualLogSource` plus append `%LocalLow%/Bugtopia/Logs/bugtopia.log` (with per-launch
-rotation into `Logs/archive/`). All mod code uses `ModLogger.Msg(...)` — never call BepInEx log APIs
+rotation into `Logs/archive/`, which keeps the 100 newest files). All mod code uses `ModLogger.Msg(...)` — never call BepInEx log APIs
 directly from features.
 
 ### Coroutines (`ModCoroutines.cs`)

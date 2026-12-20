@@ -158,7 +158,8 @@ mod writes — `breadcrumbs.log`, `birdfarm-crashtrace.log`, `xdt_crash_*.dmp` �
 **One file per launch.** At startup the previous `bugtopia.log` is moved to
 `%LocalLow%/Bugtopia/Logs/archive/bugtopia-<yyyyMMdd-HHmmss>.log`, stamped with the time that
 session last wrote. The current session always keeps the plain `bugtopia.log` name, so every path
-in these docs stays correct. **Nothing is ever deleted** — pruning `archive/` is a manual decision.
+in these docs stays correct. After rotation the folder keeps the **100 newest** files; older ones
+are deleted. A file that cannot be deleted stays until a later launch.
 If the rotation fails (locked file, no space) the session appends to the existing file instead and
 says so on the first line; a log is never dropped to keep the rotation tidy.
 
