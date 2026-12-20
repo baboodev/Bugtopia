@@ -2563,23 +2563,28 @@ are picked up by a catch-up scan.
 
 **Tab:** New Features → Extra. **Source:** `ResortSimulationAutoRepairFeature.cs`.
 
-Default-on toggle repairs every eligible Whimsy Resort object in the current hotel.
+Default-on owner toggle repairs every eligible Whimsy Resort object in the current hotel
+when `SimulationSystem.CanManageCurrentHotel`. A separate guest toggle, default off,
+repairs the same eligible set while visiting another player's hotel
+(`IsInResortSimulation` and not `CanManageCurrentHotel`).
 Repair sends `HomelandProtocolManager.Repair(uint)` over AuraMono — the manager builds
 `BuildItemRepairStartNetworkCommand` itself. The player is not occupied and
 `PlayerStateRepair.StartRepair` is not called. Eligible means the same set that shows
 repair@btn: `SimulationBuildEnd.IsCompleted`, not `IsBuilding`, objectType Revenue /
 Recovery / Bed (1/2/4), `SimulationObjectDurabilityComponent` present,
-`TableSimulationPutItem.maxDurability > 0`, durability `Value` below
-`SimulationViewHelper.GetEffectiveMaxDurability`, and
+`TableSimulationPutItem.maxDurability > 0`, durability `Value` at or below the Extra-tab
+trigger percent of effective max (default 0 = durability zero only; 100 = any damage
+below max), and
 `HomelandSystem.CheckInteractPermission(InteractId.SimulationRepair=988)`. Pieces with
 `SimulationObjectMaintainComponent`, squirrel maintain, reserved assistant maintenance,
 or a refused netId are skipped. Work runs only while
-`SimulationModeUtil.IsInResortSimulation` and `SimulationSystem.CanManageCurrentHotel`.
+`SimulationModeUtil.IsInResortSimulation` and the matching hotel-role toggle is on.
 Interaction 988 has staminaCost 0. One Repair is in flight at a time.
 `RepairResultEvent` with a non-zero `errorCode` (`RepairBuildItemFailed=91`) moves that
 netId to refused. Heal is a later durability read with `Value >=` effective max.
-`SimulationObjectStatusChangedEvent` re-reads that netId. Catch-up scans run on world-ready
-and when the toggle turns on. Homeland auto-repair skips resort-placed items while in the
+`SimulationObjectStatusChangedEvent` re-reads that netId. Catch-up scans run on world-ready,
+when either toggle turns on, and when the trigger percent changes while a toggle is on.
+Homeland auto-repair skips resort-placed items while in the
 resort so the same piece is not sent twice.
 
 ---

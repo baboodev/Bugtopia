@@ -770,6 +770,10 @@ namespace HeartopiaMod
             // Resort simulation auto-repair (ResortSimulationAutoRepairFeature.cs). Default true;
             // old configs lacking the element keep this initializer.
             public bool resortAutoRepairEnabled = true;
+            // Guest-hotel auto-repair. Default false; a missing key stays false.
+            public bool resortAutoRepairGuestEnabled = false;
+            // Resort repair trigger percent of effective max. Default 0 = durability zero only.
+            public int resortAutoRepairTriggerPercent = 0;
         }
 
     }

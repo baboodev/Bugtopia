@@ -467,6 +467,9 @@ namespace HeartopiaMod
             { "Resort Auto-Repair", "Resort Auto-Repair" },
             { "Repair damaged resort objects in the current hotel.", "Repair damaged resort objects in the current hotel." },
             { "Auto-repair resort objects", "Auto-repair resort objects" },
+            { "Auto-repair guest resort objects", "Auto-repair guest resort objects" },
+            { "Repair damaged resort objects while visiting another player's hotel.", "Repair damaged resort objects while visiting another player's hotel." },
+            { "Resort Repair Trigger: {0}% or lower", "Resort Repair Trigger: {0}% or lower" },
             // Furniture Light Radius (Extra tab)
             { "Furniture Lights", "Furniture Lights" },
             { "Turn every campfire/lantern in this house within the radius on or off at once (server-synced, flames included).", "Turn every campfire/lantern in this house within the radius on or off at once (server-synced, flames included)." },
@@ -1862,6 +1865,9 @@ namespace HeartopiaMod
             { "Resort Auto-Repair", "Autorreparar resort" },
             { "Repair damaged resort objects in the current hotel.", "Repara los objetos dañados del resort en el hotel actual." },
             { "Auto-repair resort objects", "Reparar objetos del resort automáticamente" },
+            { "Auto-repair guest resort objects", "Reparar objetos del resort de visita automáticamente" },
+            { "Repair damaged resort objects while visiting another player's hotel.", "Repara los objetos dañados del resort mientras visitas el hotel de otro jugador." },
+            { "Resort Repair Trigger: {0}% or lower", "Umbral de reparación del resort: {0}% o menos" },
             // Furniture Light Radius (Extra tab)
             { "Furniture Lights", "Luces de muebles" },
             { "Turn every campfire/lantern in this house within the radius on or off at once (server-synced, flames included).", "Enciende o apaga de una vez todas las hogueras y linternas de esta casa en el radio (sincronizado con el servidor, llamas incluidas)." },
@@ -3290,6 +3296,9 @@ namespace HeartopiaMod
             { "Resort Auto-Repair", "度假村自动修理" },
             { "Repair damaged resort objects in the current hotel.", "修理当前酒店中受损的度假村物体。" },
             { "Auto-repair resort objects", "自动修理度假村物体" },
+            { "Auto-repair guest resort objects", "自动修理访客度假村物体" },
+            { "Repair damaged resort objects while visiting another player's hotel.", "拜访其他玩家的酒店时修理受损的度假村物体。" },
+            { "Resort Repair Trigger: {0}% or lower", "度假村修理触发：{0}% 或更低" },
             // Furniture Light Radius (Extra tab)
             { "Furniture Lights", "家具灯光" },
             { "Turn every campfire/lantern in this house within the radius on or off at once (server-synced, flames included).", "一次性开关这栋房子半径内的所有篝火/灯笼（与服务器同步，含火焰）。" },
@@ -4706,6 +4715,9 @@ namespace HeartopiaMod
             { "Resort Auto-Repair", "Autorreparar resort" },
             { "Repair damaged resort objects in the current hotel.", "Repara os objetos danificados do resort no hotel atual." },
             { "Auto-repair resort objects", "Reparar objetos do resort automaticamente" },
+            { "Auto-repair guest resort objects", "Reparar objetos do resort visitado automaticamente" },
+            { "Repair damaged resort objects while visiting another player's hotel.", "Repara os objetos danificados do resort enquanto visita o hotel de outro jogador." },
+            { "Resort Repair Trigger: {0}% or lower", "Gatilho do reparo do resort: {0}% ou menos" },
             // Furniture Light Radius (Extra tab)
             { "Furniture Lights", "Luzes de móveis" },
             { "Turn every campfire/lantern in this house within the radius on or off at once (server-synced, flames included).", "Liga ou desliga de uma vez todas as fogueiras e lanternas desta casa no raio (sincronizado com o servidor, chamas incluídas)." },
@@ -6131,6 +6143,9 @@ namespace HeartopiaMod
             { "Resort Auto-Repair", "ซ่อมรีสอร์ทอัตโนมัติ" },
             { "Repair damaged resort objects in the current hotel.", "ซ่อมวัตถุรีสอร์ทที่เสียหายในโรงแรมปัจจุบัน" },
             { "Auto-repair resort objects", "ซ่อมวัตถุรีสอร์ทอัตโนมัติ" },
+            { "Auto-repair guest resort objects", "ซ่อมวัตถุรีสอร์ทขณะเยี่ยมอัตโนมัติ" },
+            { "Repair damaged resort objects while visiting another player's hotel.", "ซ่อมวัตถุรีสอร์ทที่เสียหายขณะเยี่ยมโรงแรมของผู้เล่นอื่น" },
+            { "Resort Repair Trigger: {0}% or lower", "ทริกเกอร์ซ่อมรีสอร์ท: {0}% หรือต่ำกว่า" },
             // Furniture Light Radius (Extra tab)
             { "Furniture Lights", "ไฟเฟอร์นิเจอร์" },
             { "Turn every campfire/lantern in this house within the radius on or off at once (server-synced, flames included).", "เปิดหรือปิดกองไฟ/โคมไฟในบ้านนี้ในรัศมีพร้อมกัน (ซิงก์กับเซิร์ฟเวอร์ รวมเปลวไฟ)" },
@@ -7598,6 +7613,9 @@ namespace HeartopiaMod
             { "Resort Auto-Repair", "리조트 자동 수리" },
             { "Repair damaged resort objects in the current hotel.", "현재 호텔의 손상된 리조트 오브젝트를 수리합니다." },
             { "Auto-repair resort objects", "리조트 오브젝트 자동 수리" },
+            { "Auto-repair guest resort objects", "방문 리조트 오브젝트 자동 수리" },
+            { "Repair damaged resort objects while visiting another player's hotel.", "다른 플레이어의 호텔을 방문하는 동안 손상된 리조트 오브젝트를 수리합니다." },
+            { "Resort Repair Trigger: {0}% or lower", "리조트 수리 기준: {0}% 이하" },
             // Furniture Light Radius (Extra tab)
             { "Furniture Lights", "가구 조명" },
             { "Turn every campfire/lantern in this house within the radius on or off at once (server-synced, flames included).", "이 집의 반경 안 모닥불/랜턴을 한 번에 켜거나 끕니다 (서버 동기화, 불꽃 포함)." },

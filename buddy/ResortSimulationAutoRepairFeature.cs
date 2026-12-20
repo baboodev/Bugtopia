@@ -4,12 +4,13 @@ using System.Collections.Generic;
 
 namespace HeartopiaMod
 {
-    // Auto-repair damaged Whimsy Resort objects in the current hotel. Sends
-    // HomelandProtocolManager.Repair(uint) — the same static the resort Repair button
-    // eventually puts on the wire — without occupying the player and without
-    // PlayerStateRepair.StartRepair. Eligible pieces are the same set that shows
-    // repair@btn. EventCenter hooks plus world-ready / toggle-on catch-up drive the
-    // queue; there is no OnUpdate scan. One Repair is in flight at a time.
+    // Auto-repair Whimsy Resort objects whose durability is at or below the Extra-tab
+    // trigger percent of effective max. Default 0 repairs only at durability zero.
+    // Sends HomelandProtocolManager.Repair(uint) — the same static the resort Repair
+    // button eventually puts on the wire — without occupying the player and without
+    // PlayerStateRepair.StartRepair. Other eligibility matches repair@btn. EventCenter
+    // hooks plus world-ready / toggle-on / threshold-change catch-up drive the queue;
+    // there is no OnUpdate scan. One Repair is in flight at a time.
     public partial class HeartopiaComplete
     {
         private const string ResortAutoRepairTag = "ResortSimulationAutoRepair";
@@ -32,6 +33,8 @@ namespace HeartopiaMod
         private const float ResortAutoRepairAckTimeoutSeconds = 10f;
 
         private bool resortAutoRepairEnabled = true;
+        private bool resortAutoRepairGuestEnabled = false;
+        private int resortAutoRepairTriggerPercent = 0;
         private bool resortAutoRepairHooksRegistered;
         private bool resortAutoRepairResolveReady;
         private int resortAutoRepairWorldEpoch;
@@ -102,20 +105,101 @@ namespace HeartopiaMod
             }
 
             this.resortAutoRepairEnabled = value;
+            this.OnResortAutoRepairToggleChanged(
+                value,
+                this.L("Auto-repair resort objects"));
+        }
+
+        private void SetResortAutoRepairGuestEnabled(bool value)
+        {
+            if (value == this.resortAutoRepairGuestEnabled)
+            {
+                return;
+            }
+
+            this.resortAutoRepairGuestEnabled = value;
+            this.OnResortAutoRepairToggleChanged(
+                value,
+                this.L("Auto-repair guest resort objects"));
+        }
+
+        private void SetResortAutoRepairTriggerPercent(int value)
+        {
+            int clamped = value < 0 ? 0 : (value > 100 ? 100 : value);
+            if (clamped == this.resortAutoRepairTriggerPercent)
+            {
+                return;
+            }
+
+            this.resortAutoRepairTriggerPercent = clamped;
+            try { this.SaveKeybinds(false); } catch { }
+            if (this.ResortAutoRepairAnyToggleOn())
+            {
+                this.CatchUpResortAutoRepair();
+            }
+        }
+
+        private void OnResortAutoRepairToggleChanged(bool value, string label)
+        {
             if (!value)
             {
-                this.ClearResortAutoRepairState();
-                this.resortAutoRepairStatus = "idle";
+                this.ClearResortAutoRepairStateIfActiveHotelToggleOff();
             }
 
             try { this.SaveKeybinds(false); } catch { }
             this.AddMenuNotification(
-                this.L("Auto-repair resort objects") + ": " + (value ? this.L("On") : this.L("Off")),
+                label + ": " + (value ? this.L("On") : this.L("Off")),
                 value ? new UnityEngine.Color(0.45f, 1f, 0.55f) : new UnityEngine.Color(1f, 0.55f, 0.55f));
             if (value)
             {
                 this.CatchUpResortAutoRepair();
             }
+        }
+
+        private bool ResortAutoRepairAnyToggleOn()
+        {
+            return this.resortAutoRepairEnabled || this.resortAutoRepairGuestEnabled;
+        }
+
+        private void ClearResortAutoRepairStateIfActiveHotelToggleOff()
+        {
+            bool resolved = this.EnsureAuraMonoApiReady()
+                && this.AttachAuraMonoThread()
+                && this.TryResolveResortAutoRepairApis();
+            if (resolved
+                && this.TryResortAutoRepairIsInResort()
+                && this.TryResortAutoRepairReadCanManage(out bool canManage))
+            {
+                bool activeOn = canManage
+                    ? this.resortAutoRepairEnabled
+                    : this.resortAutoRepairGuestEnabled;
+                if (!activeOn)
+                {
+                    this.ClearResortAutoRepairState();
+                    this.resortAutoRepairStatus = "idle";
+                }
+
+                return;
+            }
+
+            if (!this.ResortAutoRepairAnyToggleOn())
+            {
+                this.ClearResortAutoRepairState();
+                this.resortAutoRepairStatus = "idle";
+            }
+        }
+
+        private bool TryResortAutoRepairHotelRoleAllows()
+        {
+            if (!this.TryResortAutoRepairIsInResort()
+                || !this.TryResortAutoRepairReadCanManage(out bool canManage))
+            {
+                return false;
+            }
+
+            return canManage
+                ? this.resortAutoRepairEnabled
+                : this.resortAutoRepairGuestEnabled;
         }
 
         private bool TryResortAutoRepairOnWorldReady()
@@ -150,7 +234,7 @@ namespace HeartopiaMod
             }
 
             this.ResetResortAutoRepairWorldStateIfNeeded();
-            if (this.resortAutoRepairEnabled)
+            if (this.ResortAutoRepairAnyToggleOn())
             {
                 this.CatchUpResortAutoRepair();
             }
@@ -211,7 +295,7 @@ namespace HeartopiaMod
         private void OnResortAutoRepairStatusChangedEvent(GameEventSnapshot e)
         {
             uint netId = e.ReadUInt32(0);
-            if (netId == 0U || !this.resortAutoRepairEnabled)
+            if (netId == 0U || !this.ResortAutoRepairAnyToggleOn())
             {
                 return;
             }
@@ -223,6 +307,11 @@ namespace HeartopiaMod
             }
 
             this.ResetResortAutoRepairWorldStateIfNeeded();
+            if (!this.TryResortAutoRepairHotelRoleAllows())
+            {
+                return;
+            }
+
             this.HandleResortAutoRepairNetIdStatus(netId);
         }
 
@@ -263,7 +352,7 @@ namespace HeartopiaMod
 
         private void CatchUpResortAutoRepair()
         {
-            if (!this.resortAutoRepairEnabled)
+            if (!this.ResortAutoRepairAnyToggleOn())
             {
                 return;
             }
@@ -275,9 +364,24 @@ namespace HeartopiaMod
             }
 
             this.ResetResortAutoRepairWorldStateIfNeeded();
-            if (!this.TryResortAutoRepairIsInResort() || !this.TryResortAutoRepairCanManage())
+            if (!this.TryResortAutoRepairIsInResort()
+                || !this.TryResortAutoRepairReadCanManage(out bool canManage))
             {
                 this.resortAutoRepairStatus = "not managing hotel";
+                return;
+            }
+
+            if (canManage)
+            {
+                if (!this.resortAutoRepairEnabled)
+                {
+                    this.resortAutoRepairStatus = "not managing hotel";
+                    return;
+                }
+            }
+            else if (!this.resortAutoRepairGuestEnabled)
+            {
+                this.resortAutoRepairStatus = "guest repair off";
                 return;
             }
 
@@ -354,7 +458,7 @@ namespace HeartopiaMod
 
         private void DrainResortAutoRepairQueue()
         {
-            if (!this.resortAutoRepairEnabled || this.resortAutoRepairPendingNetId != 0U)
+            if (!this.TryResortAutoRepairHotelRoleAllows() || this.resortAutoRepairPendingNetId != 0U)
             {
                 return;
             }
@@ -387,11 +491,25 @@ namespace HeartopiaMod
         {
             int epoch = this.resortAutoRepairWorldEpoch;
             float startedAt = UnityEngine.Time.unscaledTime;
-            while (this.resortAutoRepairEnabled
-                && epoch == AuraMonoWorldEpoch
+            while (epoch == AuraMonoWorldEpoch
                 && generation == this.resortAutoRepairWaitGeneration
                 && this.resortAutoRepairPendingNetId == netId)
             {
+                if (!this.ResortAutoRepairAnyToggleOn())
+                {
+                    yield break;
+                }
+
+                if (this.EnsureAuraMonoApiReady()
+                    && this.AttachAuraMonoThread()
+                    && this.TryResolveResortAutoRepairApis()
+                    && this.TryResortAutoRepairIsInResort()
+                    && this.TryResortAutoRepairReadCanManage(out bool canManage)
+                    && !(canManage ? this.resortAutoRepairEnabled : this.resortAutoRepairGuestEnabled))
+                {
+                    yield break;
+                }
+
                 if (this.TryResortAutoRepairHasMaintain(netId))
                 {
                     yield break;
@@ -468,12 +586,7 @@ namespace HeartopiaMod
             if (netId == 0U
                 || staticId <= 0
                 || this.resortAutoRepairRefused.Contains(netId)
-                || !this.resortAutoRepairEnabled)
-            {
-                return false;
-            }
-
-            if (!this.TryResortAutoRepairIsInResort() || !this.TryResortAutoRepairCanManage())
+                || !this.TryResortAutoRepairHotelRoleAllows())
             {
                 return false;
             }
@@ -514,7 +627,9 @@ namespace HeartopiaMod
                 if (!this.TryResortAutoRepairEntityHas(unboxed, this.resortAutoRepairHasDurability)
                     || !this.TryResortAutoRepairTryGetDurability(unboxed, out float durability)
                     || !this.TryResortAutoRepairGetEffectiveMaxDurability(netId, maxDurability, out float effectiveMax)
-                    || durability >= effectiveMax)
+                    || effectiveMax <= 0f
+                    || durability >= effectiveMax
+                    || ((durability / effectiveMax) * 100f) > this.resortAutoRepairTriggerPercent)
                 {
                     return false;
                 }
@@ -1209,8 +1324,9 @@ namespace HeartopiaMod
             return inResort;
         }
 
-        private unsafe bool TryResortAutoRepairCanManage()
+        private unsafe bool TryResortAutoRepairReadCanManage(out bool canManage)
         {
+            canManage = false;
             if (this.resortAutoRepairCanManage == IntPtr.Zero
                 || this.resortAutoRepairSimulationSystemClass == IntPtr.Zero
                 || !AuraMonoMethodParamCountIs(this.resortAutoRepairCanManage, 0U))
@@ -1234,12 +1350,13 @@ namespace HeartopiaMod
 
                 if (!TryAuraInvoke(this.resortAutoRepairCanManage, instance, IntPtr.Zero, out IntPtr boxed, out _)
                     || boxed == IntPtr.Zero
-                    || !this.TryUnboxMonoBoolean(boxed, out bool canManage))
+                    || !this.TryUnboxMonoBoolean(boxed, out canManage))
                 {
+                    canManage = false;
                     return false;
                 }
 
-                return canManage;
+                return true;
             }
             finally
             {

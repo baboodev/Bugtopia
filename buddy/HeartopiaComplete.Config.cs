@@ -537,6 +537,8 @@ namespace HeartopiaMod
             this.resortAutoConfirmPlacedEnabled = config.resortAutoConfirmPlacedEnabled;
             this.resortAutoConfirmLandEnabled = config.resortAutoConfirmLandEnabled;
             this.resortAutoRepairEnabled = config.resortAutoRepairEnabled;
+            this.resortAutoRepairGuestEnabled = config.resortAutoRepairGuestEnabled;
+            this.resortAutoRepairTriggerPercent = Mathf.Clamp(config.resortAutoRepairTriggerPercent, 0, 100);
             try
             {
                 string path = this.GetConfigPath();
@@ -559,6 +561,16 @@ namespace HeartopiaMod
                 if (xml.IndexOf("resortAutoRepairEnabled", StringComparison.Ordinal) < 0)
                 {
                     this.resortAutoRepairEnabled = true;
+                }
+
+                if (xml.IndexOf("resortAutoRepairGuestEnabled", StringComparison.Ordinal) < 0)
+                {
+                    this.resortAutoRepairGuestEnabled = false;
+                }
+
+                if (xml.IndexOf("resortAutoRepairTriggerPercent", StringComparison.Ordinal) < 0)
+                {
+                    this.resortAutoRepairTriggerPercent = 0;
                 }
             }
             catch
@@ -1152,6 +1164,8 @@ namespace HeartopiaMod
             data.resortAutoConfirmPlacedEnabled = this.resortAutoConfirmPlacedEnabled;
             data.resortAutoConfirmLandEnabled = this.resortAutoConfirmLandEnabled;
             data.resortAutoRepairEnabled = this.resortAutoRepairEnabled;
+            data.resortAutoRepairGuestEnabled = this.resortAutoRepairGuestEnabled;
+            data.resortAutoRepairTriggerPercent = this.resortAutoRepairTriggerPercent;
 
             data.CustomTeleports = new List<CustomTeleportEntry>();
             foreach (CustomTeleportEntry entry in this.customTeleportList)
@@ -1436,6 +1450,8 @@ namespace HeartopiaMod
                         else if (line.Contains("repairTeleportBackEnabled")) this.repairTeleportBackEnabled = GetJsonInt(line, "\"repairTeleportBackEnabled\":") != 0;
                         else if (line.Contains("resortAutoConfirmPlacedEnabled")) this.resortAutoConfirmPlacedEnabled = line.IndexOf("true", StringComparison.OrdinalIgnoreCase) >= 0 || GetJsonInt(line, "\"resortAutoConfirmPlacedEnabled\":") != 0;
                         else if (line.Contains("resortAutoConfirmLandEnabled")) this.resortAutoConfirmLandEnabled = line.IndexOf("true", StringComparison.OrdinalIgnoreCase) >= 0 || GetJsonInt(line, "\"resortAutoConfirmLandEnabled\":") != 0;
+                        else if (line.Contains("resortAutoRepairGuestEnabled")) this.resortAutoRepairGuestEnabled = line.IndexOf("true", StringComparison.OrdinalIgnoreCase) >= 0 || GetJsonInt(line, "\"resortAutoRepairGuestEnabled\":") != 0;
+                        else if (line.Contains("resortAutoRepairTriggerPercent")) this.resortAutoRepairTriggerPercent = Mathf.Clamp(GetJsonInt(line, "\"resortAutoRepairTriggerPercent\":"), 0, 100);
                         else if (line.Contains("resortAutoRepairEnabled")) this.resortAutoRepairEnabled = line.IndexOf("true", StringComparison.OrdinalIgnoreCase) >= 0 || GetJsonInt(line, "\"resortAutoRepairEnabled\":") != 0;
                     }
                     this.ResetNetCookDishLimitToDefault();
