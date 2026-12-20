@@ -181,7 +181,7 @@ internal static class BepInExLogAdapter
             string rotation = RotatePreviousLog(path);
             string prune = PruneArchive();
             _fileLog = new StreamWriter(path, append: true) { AutoFlush = true };
-            _fileLog.WriteLine($"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] === session start ===");
+            _fileLog.WriteLine($"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] === session start {HeartopiaMod.ModBuildVersion.Display} ===");
             if (rotation != null)
             {
                 _fileLog.WriteLine($"[{DateTime.Now:HH:mm:ss}] [INFO] [Log] {rotation}");
