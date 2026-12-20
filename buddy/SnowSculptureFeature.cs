@@ -27,7 +27,8 @@ namespace HeartopiaMod
         private const int SnowStorageWarehouse = 2;
         private const int SnowballStaticId = 5100;
 
-        private const float SnowApiReportIntervalSeconds = 0.01f;
+        // One perfect report per second — matches the ~20 s / 20 QTE vanilla TableSnowParameter pace.
+        private const float SnowApiReportIntervalSeconds = 1f;
 
         // Event-driven finalize: the server dispatches the per-netId
         // S2C_SnowSculptingFinishEvent when SnowSculptingFinishComponent syncs (the sculpture is
@@ -59,15 +60,13 @@ namespace HeartopiaMod
         private const float SnowStartConfirmTimeoutSeconds = 1.5f;
         // Consecutive explicit rejections before self-disabling (a stuck base would otherwise
         // fill-spam forever at the retry cadence).
-        private const int SnowStartMaxConsecFails = 8;
+        private const int SnowStartMaxConsecFails = 4;
 
         // Tunable pacing bounds (UGUI sliders on the Snow Sculpting tab; persisted in config).
-        // Defaults mirror the historical constants. The reliable channel is ORDERED (fill ->
-        // start -> report -> stop -> gather arrive server-side in send order), so both delays
-        // can be pushed toward zero — a too-early send is rejected harmlessly and retried.
-        internal const float SnowStartDelayMin = 0f;
+        // Floors keep sub-vanilla report bursts from saved 0-delay configs after load.
+        internal const float SnowStartDelayMin = 0.3f;
         internal const float SnowStartDelayMax = 1f;
-        internal const float SnowNextCycleDelayMin = 0f;
+        internal const float SnowNextCycleDelayMin = 0.5f;
         internal const float SnowNextCycleDelayMax = 1.5f;
 
         // How many PERFECT QTE reports to send per sculpture (UGUI slider; persisted). The
@@ -181,6 +180,7 @@ namespace HeartopiaMod
         private float snowApiStopSentAt = 0f;
         private uint snowApiLastGatheredNetId = 0;
         private uint snowApiKnownBaseNetId = 0;
+        private uint snowApiStartRejectedBaseNetId; // skip until another base succeeds or progress resets
         private bool autoSnowWasEnabled = false;
         private float snowApiNextAttemptAt = 0f;
         private bool snowFinishEventHookRegistered;
@@ -342,6 +342,7 @@ namespace HeartopiaMod
             this.snowStartConfirmed = false;
             this.snowStartPendingSince = 0f;
             this.snowStartConsecFails = 0;
+            this.snowApiStartRejectedBaseNetId = 0;
         }
 
         private void DisableAutoSnowSculpture(string reason)
@@ -352,7 +353,14 @@ namespace HeartopiaMod
             }
 
             this.autoSnowEnabled = false;
+            ModLogger.Msg("[SnowSculpture] auto disabled: " + reason);
             this.AddMenuNotification("Auto Snow Sculpture disabled: " + reason, new Color(1f, 0.55f, 0.55f));
+        }
+
+        private float SnowStartRejectRetryDelaySeconds()
+        {
+            int fails = Mathf.Max(1, this.snowStartConsecFails);
+            return Mathf.Min(8f, SnowApiRetryBackoffSeconds * fails);
         }
 
         // Resets per-sculpture progress while keeping the toggle on, so the next sculpture is
@@ -734,7 +742,7 @@ namespace HeartopiaMod
                 return;
             }
 
-            // Default cadence: SnowApiReportIntervalSeconds (10 ms); error paths use SnowApiRetryBackoffSeconds.
+            // Default cadence: SnowApiReportIntervalSeconds; error paths use SnowApiRetryBackoffSeconds.
             this.snowApiNextAttemptAt = unscaledTime + SnowApiReportIntervalSeconds;
 
             if (!this.EnsureSnowSculptureTypesResolved(out string resolveStatus))
@@ -824,6 +832,7 @@ namespace HeartopiaMod
                 // client status only reflects an accepted start) — no confirmation needed.
                 this.snowStartConfirmed = true;
                 this.snowStartConsecFails = 0;
+                this.snowApiStartRejectedBaseNetId = 0;
                 this.SnowSculptureLogStatus("target resolved netId=" + targetNetId + " (" + targetStatus + ")");
             }
 
@@ -840,6 +849,7 @@ namespace HeartopiaMod
                 {
                     this.snowStartConfirmed = true;
                     this.snowStartConsecFails = 0;
+                    this.snowApiStartRejectedBaseNetId = 0;
                     this.SnowSculptureLogStatus("start confirmed (event)");
                 }
                 else if (!this.IsGameEventHookInstalled(SnowStartResultEventFullName))
@@ -850,17 +860,31 @@ namespace HeartopiaMod
                          && this.snowStartResultFailedAt >= this.snowStartPendingSince)
                 {
                     this.snowStartConsecFails++;
-                    this.SnowSculptureLogStatus("start REJECTED by server (fail "
-                        + this.snowStartConsecFails + "/" + SnowStartMaxConsecFails + ") -> refill+retry");
-                    if (this.snowStartConsecFails >= SnowStartMaxConsecFails)
+                    uint failedBase = this.snowApiTargetNetId;
+                    bool disable = this.snowStartConsecFails >= SnowStartMaxConsecFails;
+                    this.SnowSculptureLogStatus(disable
+                        ? "start REJECTED by server (fail " + this.snowStartConsecFails + "/"
+                          + SnowStartMaxConsecFails + ") -> auto disabled"
+                        : "start REJECTED by server (fail " + this.snowStartConsecFails + "/"
+                          + SnowStartMaxConsecFails + ") -> clear base, rescan in "
+                          + this.SnowStartRejectRetryDelaySeconds().ToString("F1") + "s");
+                    if (disable)
                     {
                         this.DisableAutoSnowSculpture(
                             "start rejected " + this.snowStartConsecFails + "x in a row");
                         return;
                     }
 
-                    this.snowApiTargetNetId = 0; // back to resolve -> fresh PutSnowBall + start
-                    this.snowApiNextAttemptAt = unscaledTime + SnowApiRetryBackoffSeconds;
+                    if (failedBase != 0U)
+                    {
+                        this.snowApiStartRejectedBaseNetId = failedBase;
+                    }
+
+                    this.snowApiTargetNetId = 0;
+                    this.snowApiKnownBaseNetId = 0;
+                    this.snowStartPendingSince = 0f;
+                    this.snowStartResultFailedAt = 0f;
+                    this.snowApiNextAttemptAt = unscaledTime + this.SnowStartRejectRetryDelaySeconds();
                     return;
                 }
                 else if (unscaledTime - this.snowStartPendingSince >= SnowStartConfirmTimeoutSeconds)
@@ -1190,7 +1214,8 @@ namespace HeartopiaMod
             status = string.Empty;
 
             // Reuse the base we already sculpted this session (same physical base across cycles).
-            if (this.snowApiKnownBaseNetId != 0)
+            if (this.snowApiKnownBaseNetId != 0
+                && this.snowApiKnownBaseNetId != this.snowApiStartRejectedBaseNetId)
             {
                 baseNetId = this.snowApiKnownBaseNetId;
                 status = "cached base";
@@ -1295,6 +1320,11 @@ namespace HeartopiaMod
                 // lookups run for the (few) entities already inside the radius.
                 int staticId = this.TryGetSnowEntityResIdAura(netId);
                 if (staticId <= 0 || !this.IsSnowBaseStaticIdAura(staticId))
+                {
+                    continue;
+                }
+
+                if (netId == this.snowApiStartRejectedBaseNetId)
                 {
                     continue;
                 }
