@@ -1,6 +1,6 @@
 # Game Events — Full List (generated)
 
-Auto-generated from `ilspy-dumps/` — every `struct ... : IEvent`. Total: 1670 types.
+Auto-generated from `ilspy-dumps/` — every `struct ... : IEvent`. Total: 1671 types.
 Grouped by namespace. Regeneration script lives in [GAME_EVENTS.md](GAME_EVENTS.md).
 
 
@@ -1414,10 +1414,11 @@ Grouped by namespace. Regeneration script lives in [GAME_EVENTS.md](GAME_EVENTS.
 - `MapAreaUpdateEvent`
 - `TrackingUpdateEvent`
 
-## XDTGameSystem.GameplaySystem.Simulation (2)
+## XDTGameSystem.GameplaySystem.Simulation (3)
 
 - `DailyReportRedPointChanged`
 - `ResidentNotificationChanged`
+- `SelfBusinessStarLevelRefreshed`
 
 ## XDTGameSystem.GameplaySystem.Social (1)
 
