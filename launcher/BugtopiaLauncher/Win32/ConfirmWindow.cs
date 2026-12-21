@@ -1,4 +1,5 @@
 using System;
+using Bugtopia.Launcher;
 using static Bugtopia.Launcher.Win32.Native;
 
 namespace Bugtopia.Launcher.Win32
@@ -75,7 +76,7 @@ namespace Bugtopia.Launcher.Win32
                 ShowScrollBar(textBox, SB_VERT, 1);
             }
 
-            no = AddButton(IdNo, ButtonKind.Secondary, "Cancel");
+            no = AddButton(IdNo, ButtonKind.Secondary, Localization.T("Cancel"));
             yes = AddButton(IdYes, ButtonKind.Primary, confirmLabel);
 
             float y = border + S(24);

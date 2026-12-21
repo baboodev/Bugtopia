@@ -44,16 +44,16 @@ namespace Bugtopia.Launcher.Win32
         }
 
         /// <summary>Shows the list under <paramref name="anchor"/> and returns the index chosen, or -1.</summary>
-        internal static int Show(Surface owner, Button anchor, IReadOnlyList<string> items, int current)
+        internal static int Show(Surface owner, Button anchor, IReadOnlyList<string> items, int current, int minWidth = 0)
         {
             if (items.Count == 0)
                 return -1;
-            return new ListPopup(owner, items, current).Run(anchor);
+            return new ListPopup(owner, items, current).Run(anchor, minWidth);
         }
 
         private bool Scrolls => items.Count > visible;
 
-        private int Run(Button anchor)
+        private int Run(Button anchor, int minWidth)
         {
             Scale = owner.Scale;
             Fonts = new Fonts(Scale);
@@ -64,11 +64,14 @@ namespace Bugtopia.Launcher.Win32
 
             var topLeft = new POINT { x = anchor.Bounds.left, y = anchor.Bounds.top };
             ClientToScreen(owner.Hwnd, &topLeft);
-            int width = anchor.Bounds.Width;
+            int width = Math.Max(anchor.Bounds.Width, minWidth);
 
             nint monitor = MonitorFromWindow(owner.Hwnd, MONITOR_DEFAULTTONEAREST);
             var info = new MONITORINFO { cbSize = (uint)sizeof(MONITORINFO) };
             GetMonitorInfoW(monitor, &info);
+            width = Math.Min(width, Math.Max(anchor.Bounds.Width, info.rcWork.Width));
+            if (topLeft.x + width > info.rcWork.right)
+                topLeft.x = Math.Max(info.rcWork.left, info.rcWork.right - width);
             int below = topLeft.y + anchor.Bounds.Height + gap;
             int roomBelow = info.rcWork.bottom - below;
             int roomAbove = topLeft.y - gap - info.rcWork.top;

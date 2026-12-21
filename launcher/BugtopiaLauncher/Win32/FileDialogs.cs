@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using Bugtopia.Launcher;
 using static Bugtopia.Launcher.Win32.Native;
 
 namespace Bugtopia.Launcher.Win32
@@ -26,11 +27,11 @@ namespace Bugtopia.Launcher.Win32
             string spec = extensions == null || extensions.Length == 0
                 ? "*.*"
                 : string.Join(";", Array.ConvertAll(extensions, e => e.StartsWith("*", StringComparison.Ordinal) ? e : "*." + e.TrimStart('.')));
-            return Pick(owner, title ?? "Select file", false, null, filterName ?? "Files", spec);
+            return Pick(owner, title ?? Localization.T("Select file"), false, null, filterName ?? Localization.T("Files"), spec);
         }
 
         internal static string PickFolder(nint owner, string title, string current) =>
-            Pick(owner, title ?? "Select folder", true, Directory.Exists(current) ? current : null, null, null);
+            Pick(owner, title ?? Localization.T("Select folder"), true, Directory.Exists(current) ? current : null, null, null);
 
         private static string Pick(nint owner, string title, bool folders, string startIn, string filterName, string filterSpec)
         {

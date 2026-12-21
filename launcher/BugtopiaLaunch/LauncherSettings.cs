@@ -83,6 +83,13 @@ namespace Bugtopia.Launch
         public bool Expert { get; set; }
 
         /// <summary>
+        /// UI language key: <c>system</c>, <c>en</c>, <c>es</c>, <c>zh-CN</c>, <c>pt-BR</c>,
+        /// <c>th</c>, or <c>ko</c>. Missing, blank, or unknown loads as <c>system</c>.
+        /// </summary>
+        [JsonPropertyName("language")]
+        public string Language { get; set; } = "system";
+
+        /// <summary>
         /// Start the game on its own after three seconds when nothing is left to set up. On unless
         /// turned off: a file written before this existed has no such key, and the initialiser is
         /// what it gets.
@@ -103,8 +110,10 @@ namespace Bugtopia.Launch
             {
                 if (File.Exists(path))
                 {
-                    return JsonSerializer.Deserialize(File.ReadAllText(path), LauncherJson.Default.LauncherSettings)
+                    LauncherSettings loaded = JsonSerializer.Deserialize(File.ReadAllText(path), LauncherJson.Default.LauncherSettings)
                            ?? new LauncherSettings();
+                    loaded.Language = NormalizeLanguage(loaded.Language);
+                    return loaded;
                 }
             }
             catch (Exception)
@@ -116,8 +125,31 @@ namespace Bugtopia.Launch
         public void Save(string path = null)
         {
             path ??= DefaultPath;
+            Language = NormalizeLanguage(Language);
             Directory.CreateDirectory(Path.GetDirectoryName(path));
             File.WriteAllText(path, JsonSerializer.Serialize(this, LauncherJson.Default.LauncherSettings));
+        }
+
+        /// <summary>Canonical saved key. Blank or unknown is <c>system</c>.</summary>
+        public static string NormalizeLanguage(string value)
+        {
+            if (string.IsNullOrWhiteSpace(value))
+                return "system";
+            if (value.Equals("system", StringComparison.OrdinalIgnoreCase))
+                return "system";
+            if (value.Equals("en", StringComparison.OrdinalIgnoreCase))
+                return "en";
+            if (value.Equals("es", StringComparison.OrdinalIgnoreCase))
+                return "es";
+            if (value.Equals("zh-CN", StringComparison.OrdinalIgnoreCase))
+                return "zh-CN";
+            if (value.Equals("pt-BR", StringComparison.OrdinalIgnoreCase))
+                return "pt-BR";
+            if (value.Equals("th", StringComparison.OrdinalIgnoreCase))
+                return "th";
+            if (value.Equals("ko", StringComparison.OrdinalIgnoreCase))
+                return "ko";
+            return "system";
         }
     }
 

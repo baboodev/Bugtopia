@@ -6,6 +6,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
+using Bugtopia.Launcher;
 using static Bugtopia.Launcher.Win32.Native;
 
 namespace Bugtopia.Launcher.Win32
@@ -35,9 +36,9 @@ namespace Bugtopia.Launcher.Win32
         private long copiedAt = long.MinValue / 2;
 
         private TextRun CopyRun(string text) =>
-            new TextRun(Environment.TickCount64 - copiedAt < 2000 ? "Copied" : "Copy", CopyPrefix + text);
+            new TextRun(Environment.TickCount64 - copiedAt < 2000 ? Localization.T("Copied") : Localization.T("Copy"), CopyPrefix + text);
         private const int IdDetect = 101, IdBrowse = 102, IdArchive = 103, IdCancel = 104, IdPlay = 105, IdAuto = 106,
-                          IdExpert = 107, IdWaitForGame = 108, IdGameSelect = 109;
+                          IdExpert = 107, IdWaitForGame = 108, IdGameSelect = 109, IdLanguage = 110;
 
         /// <summary>The page's rocket, path for path.</summary>
         private static readonly string[] Rocket =
@@ -88,6 +89,7 @@ namespace Bugtopia.Launcher.Win32
         private JsonDocument stateDoc;
         private JsonElement state;
         private bool haveState, busy;
+        private string failLog = "";
 
         /// <summary>body.expert: which of the two views is on screen, from the state once it arrives.</summary>
         private bool expert;
@@ -105,7 +107,7 @@ namespace Bugtopia.Launcher.Win32
 
         private Card cardGame, cardClean, cardBepInEx, cardMod, cardInterop;
         private Card[] cards;
-        private Button expertBox, gameSelect, detect, browse, archive, cancel, play, auto, waitForGame;
+        private Button expertBox, langSelect, gameSelect, detect, browse, archive, cancel, play, auto, waitForGame;
 
         /// <summary>A launch is waiting for the game someone else will start; Cancel stops that wait.</summary>
         private bool waiting;
@@ -168,26 +170,47 @@ namespace Bugtopia.Launcher.Win32
         /// </summary>
         private void CreateControls()
         {
-            expertBox = AddButton(IdExpert, ButtonKind.Checkbox, "Expert mode");
+            langSelect = AddButton(IdLanguage, ButtonKind.Select, Localization.Caption(Localization.Saved));
+            expertBox = AddButton(IdExpert, ButtonKind.Checkbox, Localization.T("Expert mode"));
 
             gameSelect = AddButton(IdGameSelect, ButtonKind.Select, "");
-            detect = AddButton(IdDetect, ButtonKind.Secondary, "Detect");
-            browse = AddButton(IdBrowse, ButtonKind.Secondary, "Browse...");
-            archive = AddButton(IdArchive, ButtonKind.Secondary, "Choose the zip...");
+            detect = AddButton(IdDetect, ButtonKind.Secondary, Localization.T("Detect"));
+            browse = AddButton(IdBrowse, ButtonKind.Secondary, Localization.T("Browse..."));
+            archive = AddButton(IdArchive, ButtonKind.Secondary, Localization.T("Choose the zip..."));
 
             cardGame = new Card { Key = "game", Title = "Heartopia", Actions = new[] { gameSelect, detect, browse }, Shown = new bool[3], HasActions = true };
-            cardClean = new Card { Key = "clean", Title = "Game folder" };
+            cardClean = new Card { Key = "clean", Title = Localization.T("Game folder") };
             cardBepInEx = new Card { Key = "bepinex", Title = "BepInEx", Actions = new[] { archive }, Shown = new bool[1], HasActions = true };
             cardMod = new Card { Key = "mod", Title = "Bugtopia", Hidden = true };
-            cardInterop = new Card { Key = "interop", Title = "Interop assemblies" };
+            cardInterop = new Card { Key = "interop", Title = Localization.T("Interop assemblies") };
             cards = new[] { cardGame, cardClean, cardBepInEx, cardMod, cardInterop };
 
             CreateExpertControls();
 
-            cancel = AddButton(IdCancel, ButtonKind.Danger, "Cancel");
-            play = AddButton(IdPlay, ButtonKind.PrimaryLarge, "Launch Heartopia", Rocket);
-            auto = AddButton(IdAuto, ButtonKind.Checkbox, "Launch automatically");
-            waitForGame = AddButton(IdWaitForGame, ButtonKind.Checkbox, "I start the game myself");
+            cancel = AddButton(IdCancel, ButtonKind.Danger, Localization.T("Cancel"));
+            play = AddButton(IdPlay, ButtonKind.PrimaryLarge, Localization.T("Launch Heartopia"), Rocket);
+            auto = AddButton(IdAuto, ButtonKind.Checkbox, Localization.T("Launch automatically"));
+            waitForGame = AddButton(IdWaitForGame, ButtonKind.Checkbox, Localization.T("I start the game myself"));
+        }
+
+        /// <summary>Every caption the window owns, after a language change or the first paint.</summary>
+        private void ApplyLabels()
+        {
+            if (langSelect == null)
+                return;
+            SetButtonText(langSelect, Localization.Caption(haveState ? S("language") : Localization.Saved));
+            SetButtonText(expertBox, Localization.T("Expert mode"));
+            SetButtonText(detect, Localization.T("Detect"));
+            SetButtonText(browse, Localization.T("Browse..."));
+            SetButtonText(archive, Localization.T("Choose the zip..."));
+            SetButtonText(cancel, waiting ? Localization.T("Stop waiting") : Localization.T("Cancel"));
+            SetButtonText(auto, Localization.T("Launch automatically"));
+            SetButtonText(waitForGame, Localization.T("I start the game myself"));
+            cardClean.Title = Localization.T("Game folder");
+            cardInterop.Title = Localization.T("Interop assemblies");
+            ApplyExpertLabels();
+            if (!countdown)
+                playLabel();
         }
 
         private static byte[] ReadResource(string name)
@@ -279,7 +302,7 @@ namespace Bugtopia.Launcher.Win32
                  },
                  error =>
                  {
-                     appendLog("• " + error);
+                     appendLog("• " + (failLog.Length > 0 ? failLog : error));
                      say(error, true);
                  });
         }
@@ -335,7 +358,11 @@ namespace Bugtopia.Launcher.Win32
             if (root.TryGetProperty("ok", out JsonElement ok) && ok.ValueKind == JsonValueKind.True)
                 callbacks.Ok?.Invoke(root.TryGetProperty("data", out JsonElement data) ? data : default);
             else
-                callbacks.Fail?.Invoke(Str(root, "error") ?? "Failed.");
+            {
+                failLog = Str(root, "errorLog") ?? Str(root, "error") ?? "Failed.";
+                string uiError = Str(root, "error") ?? Localization.T("Failed.");
+                callbacks.Fail?.Invoke(uiError);
+            }
         }
 
         private bool profilesLoaded;
@@ -425,6 +452,21 @@ namespace Bugtopia.Launcher.Win32
             save("game", gameInstalls[chosen].Folder);
         }
 
+        private void chooseLanguage()
+        {
+            var labels = Localization.PickerLabels();
+            float border = MathF.Max(1, MathF.Round(S(1)));
+            float need = 0;
+            foreach (string label in labels)
+                need = MathF.Max(need, S(14) + S(38) + border * 2 + Fonts.Measure(Fonts.Input, label));
+            int chosen = Popup(langSelect, labels, Localization.SavedIndex(), (int)MathF.Ceiling(need));
+            if (chosen < 0 || chosen == Localization.SavedIndex())
+                return;
+            autoArmed = true;
+            stopAutoLaunch();
+            run("setLanguage", w => w.WriteString("value", Localization.SavedKeys[chosen]));
+        }
+
         // ---- state accessors, with the page's truthiness ------------------------
 
         private static string Str(JsonElement e, string name) =>
@@ -496,6 +538,7 @@ namespace Bugtopia.Launcher.Win32
                 return;
 
             expert = B("expert");
+            ApplyLabels();
             expertBox.Checked = expert;
             InvalidateRect(expertBox.Hwnd, null, 0);
             auto.Checked = !IsFalse("autoLaunch");
@@ -508,28 +551,28 @@ namespace Bugtopia.Launcher.Win32
 
             if (!countdown)
                 playLabel();
-            SetButtonText(cancel, waiting ? "Stop waiting" : "Cancel");
+            SetButtonText(cancel, waiting ? Localization.T("Stop waiting") : Localization.T("Cancel"));
             play.Kind = expert ? ButtonKind.PrimaryMedium : ButtonKind.PrimaryLarge;
 
             JsonElement existing = Existing;
             bool gameOk = B("gameOk"), ready = B("prepared") && B("hasInterop");
             if (Truthy(existing, "found"))
                 say(Truthy(existing, "root")
-                    ? "An existing install already loads the mod, from " + Str(existing, "root") +
-                      ". Launch will ask before moving it here" + (Truthy(existing, "interop") ? ", interop assemblies and all." : ".")
-                    : (Truthy(existing, "melon") ? "MelonLoader" : "Another loader") +
-                      " is installed in the game folder and boots before this launcher can. Launch will ask before removing it.",
+                    ? Localization.F("An existing install already loads the mod, from {0}. Launch will ask before moving it here", Str(existing, "root")) +
+                      (Truthy(existing, "interop") ? Localization.T(", interop assemblies and all.") : Localization.T("."))
+                    : (Truthy(existing, "melon") ? "MelonLoader" : Localization.T("Another loader")) +
+                      Localization.T(" is installed in the game folder and boots before this launcher can. Launch will ask before removing it."),
                     false);
             else if (!gameOk && S("game").Length == 0)
-                say("Heartopia was not found automatically — press Detect, or point at it with Browse.", false);
+                say(Localization.T("Heartopia was not found automatically — press Detect, or point at it with Browse."), false);
             else if (!gameOk)
-                say("That folder is not an IL2CPP Heartopia build — point at the game with Browse.", true);
+                say(Localization.T("That folder is not an IL2CPP Heartopia build — point at the game with Browse."), true);
             else if (!B("prepared") && S("source").Length == 0 && !B("downloads"))
-                say("Point at the BepInEx zip — Launch does everything after that.", false);
+                say(Localization.T("Point at the BepInEx zip — Launch does everything after that."), false);
             else if (!ready)
-                say("Nothing else to press: Launch sets the rest up first, which takes several minutes.", false);
+                say(Localization.T("Nothing else to press: Launch sets the rest up first, which takes several minutes."), false);
             else
-                say("Ready.", false);
+                say(Localization.T("Ready."), false);
 
             Enable(play, !busy);
             Enable(detect, !busy);
@@ -560,10 +603,10 @@ namespace Bugtopia.Launcher.Win32
             // With more than one install the card carries the list, and says which one Launch starts.
             string gameName = S("gameName");
             step(cardGame, gameOk ? "done" : "todo",
-                 Plain(!gameOk ? (S("game").Length > 0 ? "Not an IL2CPP build" : "Not found")
-                       : HasInstallChoice ? "Found " + gameInstalls.Count + " installs - Launch starts the one chosen here."
-                       : gameName.Length > 0 ? "Found: " + gameName
-                       : "Found"));
+                 Plain(!gameOk ? (S("game").Length > 0 ? Localization.T("Not an IL2CPP build") : Localization.T("Not found"))
+                       : HasInstallChoice ? Localization.F("Found {0} installs - Launch starts the one chosen here.", gameInstalls.Count)
+                       : gameName.Length > 0 ? Localization.F("Found: {0}", gameName)
+                       : Localization.T("Found")));
             cardGame.Shown[0] = HasInstallChoice;
             cardGame.Shown[1] = cardGame.Shown[2] = !gameOk;
             if (HasInstallChoice)
@@ -573,19 +616,19 @@ namespace Bugtopia.Launcher.Win32
             if (!gameOk)
             {
                 // Nothing to be clean about yet: this card is an opinion about a folder, and there is no folder.
-                step(cardClean, "info", Plain("Checked once the game is found."));
+                step(cardClean, "info", Plain(Localization.T("Checked once the game is found.")));
             }
             else if (Truthy(existing, "found"))
             {
                 step(cardClean, "info", Plain(Truthy(existing, "root")
-                    ? "An existing install at " + Str(existing, "root") + " loads the mod. Launch will ask before moving it here" +
-                      (Truthy(existing, "interop") ? ", interop assemblies and all." : ".")
-                    : (Truthy(existing, "melon") ? "MelonLoader" : "Another loader") +
-                      " is installed here and boots first. Launch will ask before removing it."));
+                    ? Localization.F("An existing install at {0} loads the mod. Launch will ask before moving it here", Str(existing, "root")) +
+                      (Truthy(existing, "interop") ? Localization.T(", interop assemblies and all.") : Localization.T("."))
+                    : (Truthy(existing, "melon") ? "MelonLoader" : Localization.T("Another loader")) +
+                      Localization.T(" is installed here and boots first. Launch will ask before removing it.")));
             }
             else
             {
-                step(cardClean, "done", Plain("Clean - nothing else loads into this game."));
+                step(cardClean, "done", Plain(Localization.T("Clean - nothing else loads into this game.")));
             }
 
             // Every state that is not "installed" ends with the same link, so the archive is one click away.
@@ -593,26 +636,26 @@ namespace Bugtopia.Launcher.Win32
             bool haveSource = S("source").Length > 0 || prepared;
             if (prepared)
             {
-                step(cardBepInEx, "done", Plain("Installed"));
+                step(cardBepInEx, "done", Plain(Localization.T("Installed")));
             }
             else
             {
                 bool noLink = B("noLink");
                 string lead = haveSource
-                    ? (S("sourcePath").Length > 0 ? "Launch installs " + S("sourcePath") + "."
-                                                  : "Not installed - Launch installs the archive you chose.")
-                    : downloads ? "Not installed - Launch downloads it."
+                    ? (S("sourcePath").Length > 0 ? Localization.F("Launch installs {0}.", S("sourcePath"))
+                                                  : Localization.T("Not installed - Launch installs the archive you chose."))
+                    : downloads ? Localization.T("Not installed - Launch downloads it.")
                     // The build without links says what to download in words instead.
-                    : noLink ? "Not installed. Download " + S("bepInExDescription") + ", then choose the zip."
-                    : "Not installed - choose the zip.";
+                    : noLink ? Localization.F("Not installed. Download {0}, then choose the zip.", S("bepInExDescription"))
+                    : Localization.T("Not installed - choose the zip.");
                 step(cardBepInEx, haveSource || downloads ? "info" : "todo", noLink
                     ? (haveSource ? Plain(lead)
                                   : new List<TextRun> { new TextRun(lead + " "), CopyRun(S("bepInExDescription")) })
                     : new List<TextRun>
                       {
                           new TextRun(lead + " "),
-                          new TextRun("Download it here", S("bepInExUrl")),
-                          new TextRun("."),
+                          new TextRun(Localization.T("Download it here"), S("bepInExUrl")),
+                          new TextRun(Localization.T(".")),
                       });
             }
             cardBepInEx.Shown[0] = !prepared && !downloads;
@@ -623,16 +666,16 @@ namespace Bugtopia.Launcher.Win32
             {
                 string update = S("modUpdate");
                 step(cardMod, B("hasPlugin") ? "done" : "info",
-                     Plain(!B("hasPlugin") ? "Not installed - Launch downloads it."
-                           : update.Length > 0 ? "Installed - Launch updates it to " + update + "."
-                           : "Installed"));
+                     Plain(!B("hasPlugin") ? Localization.T("Not installed - Launch downloads it.")
+                           : update.Length > 0 ? Localization.F("Installed - Launch updates it to {0}.", update)
+                           : Localization.T("Installed")));
             }
 
             bool hasInterop = B("hasInterop"), stale = B("interopStale");
             step(cardInterop, !hasInterop ? "info" : stale ? "todo" : "done",
-                 Plain(!hasInterop ? "Not built - Launch builds them, which takes several minutes, once."
-                       : stale ? "Expired - the game has changed since; Launch rebuilds them."
-                       : "Up to date"));
+                 Plain(!hasInterop ? Localization.T("Not built - Launch builds them, which takes several minutes, once.")
+                       : stale ? Localization.T("Expired - the game has changed since; Launch rebuilds them.")
+                       : Localization.T("Up to date")));
 
             // keepWorking: a state push rebuilds every card, which knows nothing of the step running now.
             foreach (Card card in cards)
@@ -687,13 +730,13 @@ namespace Bugtopia.Launcher.Win32
         {
             bool ready = B("prepared") && B("hasInterop");
             SetButtonText(play, waitForGame.Checked
-                ? (ready ? "Wait for Heartopia" : "Set up and wait")
-                : (ready ? "Launch Heartopia" : "Set up and launch"));
+                ? (ready ? Localization.T("Wait for Heartopia") : Localization.T("Set up and wait"))
+                : (ready ? Localization.T("Launch Heartopia") : Localization.T("Set up and launch")));
         }
 
         // The countdown ends in whatever the button says it will do, so it counts down to that.
         private void showCountdown() =>
-            SetButtonText(play, (waitForGame.Checked ? "Waiting in " : "Launching in ") + autoLeft + "…");
+            SetButtonText(play, Localization.F(waitForGame.Checked ? "Waiting in {0}…" : "Launching in {0}…", autoLeft));
 
         private void stopAutoLaunch()
         {
@@ -725,7 +768,7 @@ namespace Bugtopia.Launcher.Win32
         {
             string placeholder = m.TryGetProperty("placeholder", out JsonElement p) && p.ValueKind == JsonValueKind.String ? p.GetString() : null;
             modal = new ConfirmWindow(this, Str(m, "ticket"), Str(m, "title") ?? "", Str(m, "text") ?? "",
-                                      Str(m, "confirmLabel") ?? "Continue", placeholder, Str(m, "initial") ?? "");
+                                      Str(m, "confirmLabel") ?? Localization.T("Continue"), placeholder, Str(m, "initial") ?? "");
             Dimmed = true;
             EnableWindow(Hwnd, 0);
             Invalidate();
@@ -759,7 +802,7 @@ namespace Bugtopia.Launcher.Win32
                 if (!string.IsNullOrEmpty(found))
                     save("game", found);
                 else
-                    say("No Heartopia install found. Point at it with Browse.", true);
+                    say(Localization.T("No Heartopia install found. Point at it with Browse."), true);
             }, e => say(e, true));
         }
 
@@ -768,7 +811,7 @@ namespace Bugtopia.Launcher.Win32
         {
             Call("setPaths", w => w.WriteString(key, value ?? ""), SetState, e =>
             {
-                appendLog("• " + e);
+                appendLog("• " + (failLog.Length > 0 ? failLog : e));
                 say(e, true);
             });
         }
@@ -796,7 +839,7 @@ namespace Bugtopia.Launcher.Win32
             {
                 if (ok.ValueKind != JsonValueKind.True)
                 {
-                    say("Could not copy to the clipboard.", true);
+                    say(Localization.T("Could not copy to the clipboard."), true);
                     return;
                 }
                 copiedAt = Environment.TickCount64;
@@ -820,6 +863,9 @@ namespace Bugtopia.Launcher.Win32
         {
             switch (id)
             {
+                case IdLanguage:
+                    chooseLanguage();
+                    return;
                 case IdGameSelect:
                     chooseInstall(gameSelect);
                     return;
@@ -827,7 +873,7 @@ namespace Bugtopia.Launcher.Win32
                     detectGame();
                     return;
                 case IdBrowse:
-                    pick("game", false, "Select folder");
+                    pick("game", false, Localization.T("Select folder"));
                     return;
                 case IdArchive:
                     chooseArchive();
@@ -913,7 +959,7 @@ namespace Bugtopia.Launcher.Win32
             UpdateScroll((int)clientH);
         }
 
-        /// <summary>The brand in the middle of the window, the logo to its left, the Expert switch on the right.</summary>
+        /// <summary>Language select top-left, brand in the middle, Expert switch on the right.</summary>
         private float LayoutHeader(float y, float padX, float width)
         {
             const string title = "Bugtopia Launcher";
@@ -921,26 +967,56 @@ namespace Bugtopia.Launcher.Win32
             if (S("updateVersion").Length > 0)
             {
                 versionRuns.Add(new TextRun("  ·  "));
-                versionRuns.Add(new TextRun(S("updateVersion") + " available", S("releasesPage")));
+                versionRuns.Add(new TextRun(Localization.F("{0} available", S("updateVersion")), S("releasesPage")));
             }
             versionBlock = TextBlock.Layout(versionRuns, Fonts.Subtitle, Fonts.SubtitleLink, float.MaxValue / 4, Fonts.Subtitle.LineHeight);
 
             float titleW = Fonts.Measure(Fonts.Title, title);
             float brandW = MathF.Max(titleW, versionBlock.Width);
             float brandH = Fonts.Title.LineHeight + S(1) + Fonts.Subtitle.LineHeight;
-            logoH = logo != 0 ? S(60) : 0;
-            logoW = logo != 0 && logoHeight > 0 ? logoH * logoWidth / logoHeight : 0;
+            float fullLogoH = logo != 0 ? S(60) : 0;
+            float fullLogoW = logo != 0 && logoHeight > 0 ? fullLogoH * logoWidth / logoHeight : 0;
+            var langBox = Measure(langSelect);
             var box = Measure(expertBox);
-            float headerH = MathF.Max(logoH, MathF.Max(brandH, box.Height));
-            float side = (width - brandW - S(16) * 2) / 2;
+            float headerH = MathF.Max(fullLogoH, MathF.Max(brandH, MathF.Max(langBox.Height, box.Height)));
 
-            logoX = padX + side - S(16) - logoW;
-            logoY = y + (headerH - logoH) / 2;
             titleX = padX + (width - titleW) / 2;
             titleY = y + (headerH - brandH) / 2;
             versionX = padX + (width - versionBlock.Width) / 2;
             versionY = titleY + Fonts.Title.LineHeight + S(1);
+
+            // Keep the centred title clear: cap the select so a long System Default caption
+            // cannot run into "Bugtopia Launcher" at WindowWidth 667. EllipsisFit then trims
+            // the closed caption.
+            float gap = S(12);
+            float titleLeft = MathF.Min(titleX, versionX);
+            float langMax = titleLeft - gap - padX;
+            float langW = langMax > 0 ? MathF.Min(langBox.Width, langMax) : MathF.Max(1, titleLeft - padX);
+            PlaceScrolled(langSelect, padX, y + (headerH - langBox.Height) / 2, langW, langBox.Height, true);
             PlaceScrolled(expertBox, padX + width - box.Width, y + (headerH - box.Height) / 2, box.Width, box.Height, true);
+
+            float logoLeftMin = padX + langW + gap;
+            float room = titleLeft - gap - logoLeftMin;
+            if (logo != 0 && fullLogoW > 0 && room > 0)
+            {
+                logoW = fullLogoW;
+                logoH = fullLogoH;
+                if (logoW > room)
+                {
+                    logoW = room;
+                    logoH = logoWidth > 0 ? logoW * logoHeight / logoWidth : logoH;
+                }
+                logoX = titleLeft - gap - logoW;
+                if (logoX < logoLeftMin)
+                    logoX = logoLeftMin;
+            }
+            else
+            {
+                logoW = 0;
+                logoH = 0;
+                logoX = logoLeftMin;
+            }
+            logoY = y + (headerH - logoH) / 2;
             return y + headerH + S(14);
         }
 
@@ -1002,7 +1078,8 @@ namespace Bugtopia.Launcher.Win32
             return y + bannerH;
         }
 
-        private const string HintBefore = "In game, press ", HintAfter = " to open the mod menu.";
+        private static string HintBefore => Localization.T("In game, press ");
+        private static string HintAfter => Localization.T(" to open the mod menu.");
         // Same default as the mod: Insert on Windows, backslash when Wine reports Darwin.
         private static readonly string HintKey = DarwinMenuHintKey();
 
@@ -1177,7 +1254,7 @@ namespace Bugtopia.Launcher.Win32
             Gdip.FillGlow(g, width * 0.8f, height * 0.8f, reach, Gdip.Argb(0xa855f7, 0.15f));
             Gdip.FillRect(g, Gdip.Argb(Bg, 0.75f), 0, 0, width, height);
 
-            if (logo != 0)
+            if (logo != 0 && logoW > 0 && logoH > 0)
                 Gdip.DrawImage(g, logo, logoX, logoY + sy, logoW, logoH);
 
             if (expert)

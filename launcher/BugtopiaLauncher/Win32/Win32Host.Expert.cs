@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Text.Json;
+using Bugtopia.Launcher;
 using static Bugtopia.Launcher.Win32.Native;
 
 namespace Bugtopia.Launcher.Win32
@@ -75,31 +76,31 @@ namespace Bugtopia.Launcher.Win32
             fieldBrush = CreateSolidBrush(ColorRef(FieldBg));
 
             exGameSelect = AddButton(IdExGameSelect, ButtonKind.Select, "");
-            fieldGame = CreateField(true, "Detecting...");
-            exDetect = AddButton(IdExDetect, ButtonKind.SecondaryLarge, "Detect", SearchIcon);
-            exBrowseGame = AddButton(IdExBrowseGame, ButtonKind.SecondaryLarge, "Browse...", FolderIcon);
+            fieldGame = CreateField(true, Localization.T("Detecting..."));
+            exDetect = AddButton(IdExDetect, ButtonKind.SecondaryLarge, Localization.T("Detect"), SearchIcon);
+            exBrowseGame = AddButton(IdExBrowseGame, ButtonKind.SecondaryLarge, Localization.T("Browse..."), FolderIcon);
 
-            fieldSource = CreateField(true, "Folder holding BepInEx\\ and dotnet\\");
-            sourceZip = AddButton(IdSourceZip, ButtonKind.Secondary, "Zip...");
-            sourceFolder = AddButton(IdSourceFolder, ButtonKind.Secondary, "Folder...");
-            dlBepInEx = AddButton(IdDlBepInEx, ButtonKind.Secondary, "Download");
+            fieldSource = CreateField(true, Localization.T("Folder holding BepInEx\\ and dotnet\\"));
+            sourceZip = AddButton(IdSourceZip, ButtonKind.Secondary, Localization.T("Zip..."));
+            sourceFolder = AddButton(IdSourceFolder, ButtonKind.Secondary, Localization.T("Folder..."));
+            dlBepInEx = AddButton(IdDlBepInEx, ButtonKind.Secondary, Localization.T("Download"));
 
             fieldStorage = CreateField(true, null);
-            storageBrowse = AddButton(IdStorageBrowse, ButtonKind.SecondaryLarge, "Browse...");
-            storageDefault = AddButton(IdStorageDefault, ButtonKind.SecondaryLarge, "Default");
+            storageBrowse = AddButton(IdStorageBrowse, ButtonKind.SecondaryLarge, Localization.T("Browse..."));
+            storageDefault = AddButton(IdStorageDefault, ButtonKind.SecondaryLarge, Localization.T("Default"));
 
 
-            profileSelect = AddButton(IdProfile, ButtonKind.Select, "No profiles found");
+            profileSelect = AddButton(IdProfile, ButtonKind.Select, Localization.T("No profiles found"));
             profileCreate = AddButton(IdProfileCreate, ButtonKind.Secondary, "", PlusIcon);
-            SetText(profileCreate.Hwnd, "Create new profile");   // the name a screen reader reads, as the page's title did
+            SetText(profileCreate.Hwnd, Localization.T("Create new profile"));   // the name a screen reader reads, as the page's title did
             serverSelect = AddButton(IdServer, ButtonKind.Select, Servers[0].Name);
-            fieldNewProfile = CreateField(false, "New profile name");
-            profileOk = AddButton(IdProfileOk, ButtonKind.Primary, "Create");
-            profileCancel = AddButton(IdProfileCancel, ButtonKind.Secondary, "Cancel");
+            fieldNewProfile = CreateField(false, Localization.T("New profile name"));
+            profileOk = AddButton(IdProfileOk, ButtonKind.Primary, Localization.T("Create"));
+            profileCancel = AddButton(IdProfileCancel, ButtonKind.Secondary, Localization.T("Cancel"));
 
-            modSelect = AddButton(IdModVersion, ButtonKind.Select, "Newest release");
-            modLoad = AddButton(IdModLoad, ButtonKind.Secondary, "Load versions");
-            modInstall = AddButton(IdModInstall, ButtonKind.Secondary, "Install");
+            modSelect = AddButton(IdModVersion, ButtonKind.Select, Localization.T("Newest release"));
+            modLoad = AddButton(IdModLoad, ButtonKind.Secondary, Localization.T("Load versions"));
+            modInstall = AddButton(IdModInstall, ButtonKind.Secondary, Localization.T("Install"));
 
             fixed (char* cls = "EDIT")
                 log = CreateWindowExW(0, cls, null, WS_CHILD | WS_CLIPSIBLINGS | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL,
@@ -107,12 +108,53 @@ namespace Bugtopia.Launcher.Win32
             SendMessageW(log, EM_SETLIMITTEXT, 0, 0);
             DarkControl(log);
 
-            force = AddButton(IdForce, ButtonKind.Checkbox, "Force regenerate");
-            prepare = AddButton(IdPrepare, ButtonKind.SecondaryLarge, "Prepare");
-            generate = AddButton(IdGenerate, ButtonKind.SecondaryLarge, "Generate interop");
+            force = AddButton(IdForce, ButtonKind.Checkbox, Localization.T("Force regenerate"));
+            prepare = AddButton(IdPrepare, ButtonKind.SecondaryLarge, Localization.T("Prepare"));
+            generate = AddButton(IdGenerate, ButtonKind.SecondaryLarge, Localization.T("Generate interop"));
 
             fields = new[] { fieldGame, fieldSource, fieldStorage, fieldNewProfile };
             ExpertFontsChanged();
+        }
+
+        private void ApplyExpertLabels()
+        {
+            if (exDetect == null)
+                return;
+            SetButtonText(exDetect, Localization.T("Detect"));
+            SetButtonText(exBrowseGame, Localization.T("Browse..."));
+            SetButtonText(sourceZip, Localization.T("Zip..."));
+            SetButtonText(sourceFolder, Localization.T("Folder..."));
+            SetButtonText(dlBepInEx, Localization.T("Download"));
+            SetButtonText(storageBrowse, Localization.T("Browse..."));
+            SetButtonText(storageDefault, Localization.T("Default"));
+            SetButtonText(profileCreate, "");
+            SetText(profileCreate.Hwnd, Localization.T("Create new profile"));
+            SetButtonText(profileOk, Localization.T("Create"));
+            SetButtonText(profileCancel, Localization.T("Cancel"));
+            SetButtonText(modLoad, Localization.T("Load versions"));
+            SetButtonText(modInstall, Localization.T("Install"));
+            SetButtonText(force, Localization.T("Force regenerate"));
+            SetButtonText(prepare, Localization.T("Prepare"));
+            SetButtonText(generate, Localization.T("Generate interop"));
+            string shown = profileNames.Count == 0 ? Localization.T("No profiles found")
+                         : profileNames.Exists(n => n == activeProfile) ? activeProfile
+                         : profileNames[0];
+            SetButtonText(profileSelect, shown);
+            SetButtonText(modSelect, modChosen.Length == 0 ? Localization.T("Newest release") : ModOption(modReleases.Find(r => r.Tag == modChosen)));
+            SetCue(fieldGame, Localization.T("Detecting..."));
+            SetCue(fieldSource, Localization.T("Folder holding BepInEx\\ and dotnet\\"));
+            SetCue(fieldNewProfile, Localization.T("New profile name"));
+        }
+
+        private static void SetCue(Field field, string placeholder)
+        {
+            if (field == null || field.Hwnd == 0 || placeholder == null)
+                return;
+            unsafe
+            {
+                fixed (char* cue = placeholder)
+                    SendMessageW(field.Hwnd, EM_SETCUEBANNER, 1, (nint)cue);
+            }
         }
 
         private Field CreateField(bool readOnly, string placeholder)
@@ -177,32 +219,30 @@ namespace Bugtopia.Launcher.Win32
             string storageRoot = S("storageRoot");
             storageHint = storageRoot.Length > 0 && !string.Equals(storageRoot.TrimEnd('\\'), S("storage").TrimEnd('\\'),
                                                                    StringComparison.OrdinalIgnoreCase)
-                ? S("gameName") + " keeps its own copy beside it, in " + storageRoot +
-                  " - its game code differs, so the interop assemblies cannot be shared."
+                ? Localization.F("{0} keeps its own copy beside it, in {1} - its game code differs, so the interop assemblies cannot be shared.", S("gameName"), storageRoot)
                 : "";
 
-            const string sourceLead = "The Unity.IL2CPP win-x64 archive — the zip as downloaded, or a folder already unpacked from it. ";
+            string sourceLead = Localization.T("The Unity.IL2CPP win-x64 archive — the zip as downloaded, or a folder already unpacked from it. ");
             sourceHint = downloads
-                ? Plain(sourceLead + "Needed only until Prepare.")
+                ? Plain(sourceLead + Localization.T("Needed only until Prepare."))
                 // The build without links names the archive in full: the edition matters most, since the
                 // Mono and .NET Framework ones cannot run the mod.
                 : B("noLink")
                 ? new List<TextRun>
                   {
-                      new TextRun("The zip as downloaded, or a folder already unpacked from it: " + S("bepInExDescription") +
-                                  ". Not the Unity.Mono or NET.Framework edition. "),
+                      new TextRun(Localization.F("The zip as downloaded, or a folder already unpacked from it: {0}. Not the Unity.Mono or NET.Framework edition. ", S("bepInExDescription"))),
                       CopyRun(S("bepInExDescription")),
                   }
-                : new List<TextRun> { new TextRun(sourceLead), new TextRun("Download it here", S("bepInExUrl")), new TextRun(".") };
+                : new List<TextRun> { new TextRun(sourceLead), new TextRun(Localization.T("Download it here"), S("bepInExUrl")), new TextRun(Localization.T(".")) };
 
             renderModVersions();
 
             // The same words the step cards use, so the two views never disagree about what is installed.
-            status[0] = ("GAME", gameOk ? "Found" : S("game").Length > 0 ? "Not an IL2CPP build" : "Not found", gameOk ? Success : Warning);
-            status[1] = ("BEPINEX", prepared ? "Installed" : "Not installed", prepared ? Success : Warning);
-            status[2] = ("MOD", B("hasPlugin") ? "Installed" : "Not installed", B("hasPlugin") ? Success : Warning);
-            status[3] = ("INTEROP",
-                         !B("hasInterop") ? "Not built" : B("interopStale") ? "Expired" : "Up to date",
+            status[0] = (Localization.T("GAME"), gameOk ? Localization.T("Found") : S("game").Length > 0 ? Localization.T("Not an IL2CPP build") : Localization.T("Not found"), gameOk ? Success : Warning);
+            status[1] = (Localization.T("BEPINEX"), prepared ? Localization.T("Installed") : Localization.T("Not installed"), prepared ? Success : Warning);
+            status[2] = (Localization.T("MOD"), B("hasPlugin") ? Localization.T("Installed") : Localization.T("Not installed"), B("hasPlugin") ? Success : Warning);
+            status[3] = (Localization.T("INTEROP"),
+                         !B("hasInterop") ? Localization.T("Not built") : B("interopStale") ? Localization.T("Expired") : Localization.T("Up to date"),
                          B("hasInterop") && !B("interopStale") ? Success : Warning);
 
             Enable(prepare, !busy && S("source").Length > 0);
@@ -229,16 +269,16 @@ namespace Bugtopia.Launcher.Win32
             }
             if (!modReleases.Exists(r => r.Tag == modChosen))
                 modChosen = "";
-            SetButtonText(modSelect, modChosen.Length == 0 ? "Newest release" : ModOption(modReleases.Find(r => r.Tag == modChosen)));
+            SetButtonText(modSelect, modChosen.Length == 0 ? Localization.T("Newest release") : ModOption(modReleases.Find(r => r.Tag == modChosen)));
 
             string version = S("pluginVersion"), update = S("modUpdate");
             modHint = version.Length == 0
-                ? (modReleases.Count > 0 ? "" : "Nothing installed yet.")
-                : "Installed: " + version +
-                  (B("pluginPinned") ? " (pinned - launches will not move past it)"
-                   : update.Length > 0 ? " - Launch updates it to " + update
+                ? (modReleases.Count > 0 ? "" : Localization.T("Nothing installed yet."))
+                : Localization.F("Installed: {0}", version) +
+                  (B("pluginPinned") ? Localization.T(" (pinned - launches will not move past it)")
+                   : update.Length > 0 ? Localization.F(" - Launch updates it to {0}", update)
                    : "") +
-                  (modReleases.Count > 0 ? "" : " - press Load versions to pick another.");
+                  (modReleases.Count > 0 ? "" : Localization.T(" - press Load versions to pick another."));
 
             Enable(modSelect, !busy);
             Enable(modLoad, !busy);
@@ -267,8 +307,8 @@ namespace Bugtopia.Launcher.Win32
                 profilesAvailable = data.ValueKind == JsonValueKind.Object && data.TryGetProperty("available", out JsonElement a) &&
                                     a.ValueKind == JsonValueKind.True;
                 profileHint = profilesAvailable
-                    ? (activeProfile.Length > 0 ? "" : "No active profile yet.")
-                    : "The game has not created its save folder yet.";
+                    ? (activeProfile.Length > 0 ? "" : Localization.T("No active profile yet."))
+                    : Localization.T("The game has not created its save folder yet.");
                 UpdateProfileControls();
 
                 // A build with one region has no server to ask about, and the list is not shown for it.
@@ -289,7 +329,7 @@ namespace Bugtopia.Launcher.Win32
 
         private void UpdateProfileControls()
         {
-            string shown = profileNames.Count == 0 ? "No profiles found"
+            string shown = profileNames.Count == 0 ? Localization.T("No profiles found")
                          : profileNames.Exists(n => n == activeProfile) ? activeProfile
                          : profileNames[0];
             SetButtonText(profileSelect, shown);
@@ -353,11 +393,11 @@ namespace Bugtopia.Launcher.Win32
             {
                 case IdExGameSelect: chooseInstall(exGameSelect); break;
                 case IdExDetect: detectGame(); break;
-                case IdExBrowseGame: pick("game", false, "Select folder"); break;
+                case IdExBrowseGame: pick("game", false, Localization.T("Select folder")); break;
                 case IdSourceZip: chooseArchive(); break;
-                case IdSourceFolder: pick("source", false, "Select folder"); break;
+                case IdSourceFolder: pick("source", false, Localization.T("Select folder")); break;
                 case IdDlBepInEx: run("downloadBepInEx"); break;
-                case IdStorageBrowse: pick("storage", false, "Select folder"); break;
+                case IdStorageBrowse: pick("storage", false, Localization.T("Select folder")); break;
                 case IdStorageDefault: save("storage", S("defaultStorage")); break;
                 case IdModLoad: run("modReleases"); break;
                 case IdPrepare: run("prepare"); break;
@@ -383,7 +423,7 @@ namespace Bugtopia.Launcher.Win32
 
                 case IdModVersion:
                 {
-                    var items = new List<string> { "Newest release" };
+                    var items = new List<string> { Localization.T("Newest release") };
                     foreach (var r in modReleases)
                         items.Add(ModOption(r));
                     int current = modChosen.Length == 0 ? 0 : modReleases.FindIndex(r => r.Tag == modChosen) + 1;
@@ -409,7 +449,7 @@ namespace Bugtopia.Launcher.Win32
                     SetButtonText(profileSelect, name);
                     Call("profileSwitch", w => w.WriteString("name", name), _ => loadProfiles(), e =>
                     {
-                        appendLog("• " + e);
+                        appendLog("• " + (failLog.Length > 0 ? failLog : e));
                         say(e, true);
                         loadProfiles();
                     });
@@ -439,7 +479,7 @@ namespace Bugtopia.Launcher.Win32
                         w.WriteNumber("value", value);
                     }, null, e =>
                     {
-                        appendLog("• " + e);
+                        appendLog("• " + (failLog.Length > 0 ? failLog : e));
                         say(e, true);
                         loadProfiles();
                     });
@@ -469,7 +509,7 @@ namespace Bugtopia.Launcher.Win32
                         loadProfiles();
                     }, e =>
                     {
-                        appendLog("• " + e);
+                        appendLog("• " + (failLog.Length > 0 ? failLog : e));
                         say(e, true);
                         HideNewProfile();
                         loadProfiles();
@@ -495,8 +535,8 @@ namespace Bugtopia.Launcher.Win32
         }
 
         /// <summary>A select's list, under it and as wide as it. Returns the index chosen, or -1.</summary>
-        private int Popup(Button anchor, IReadOnlyList<string> items, int current) =>
-            ListPopup.Show(this, anchor, items, current);
+        private int Popup(Button anchor, IReadOnlyList<string> items, int current, int minWidth = 0) =>
+            ListPopup.Show(this, anchor, items, current, minWidth);
 
         // ---- layout --------------------------------------------------------------
 
@@ -527,7 +567,7 @@ namespace Bugtopia.Launcher.Win32
 
             // With more than one install, the list of them takes the buttons' row and the path gets a row
             // of its own underneath: sharing one, the path was cut down to its drive letter.
-            y = Label("Heartopia Directory", padX, y);
+            y = Label(Localization.T("Heartopia Directory"), padX, y);
             if (HasInstallChoice)
             {
                 y = Row(y, padX, width, null, exGameSelect, exDetect, exBrowseGame);
@@ -539,23 +579,23 @@ namespace Bugtopia.Launcher.Win32
             }
             y += gap;
 
-            y = Label("BepInEx source", padX, y);
+            y = Label(Localization.T("BepInEx source"), padX, y);
             y = Row(y, padX, width, fieldSource, null, sourceZip, sourceFolder, downloads ? dlBepInEx : null);
             y = Hint(sourceHint, padX, y, width);
             y += gap;
 
-            y = Label("Storage folder", padX, y);
+            y = Label(Localization.T("Storage folder"), padX, y);
             y = Row(y, padX, width, fieldStorage, null, storageBrowse, storageDefault);
             if (storageHint.Length > 0)
                 y = Hint(Plain(storageHint), padX, y, width);
             y += gap;
 
             // Save profile and server, side by side - or the profile alone, for a build with one region.
-            float rowY = Label("Save Profile", padX, y);
+            float rowY = Label(Localization.T("Save Profile"), padX, y);
             if (B("hasServer") || !haveState)
             {
                 float colW = (width - S(12)) / 2, rightX = padX + colW + S(12);
-                Label("Server", rightX, y);
+                Label(Localization.T("Server"), rightX, y);
                 float left = Row(rowY, padX, colW, null, profileSelect, profileCreate);
                 float right = Row(rowY, rightX, colW, null, serverSelect);
                 y = MathF.Max(left, right);
@@ -571,7 +611,7 @@ namespace Bugtopia.Launcher.Win32
 
             if (B("pluginFromGitHub"))
             {
-                y = Label("Bugtopia build", padX, y);
+                y = Label(Localization.T("Bugtopia build"), padX, y);
                 y = Row(y, padX, width, null, modSelect, modLoad, modInstall);
                 y = Hint(Plain(modHint), padX, y, width);
                 y += gap;

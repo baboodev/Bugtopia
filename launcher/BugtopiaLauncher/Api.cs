@@ -30,6 +30,7 @@ namespace Bugtopia.Launcher
             this.send = send;
             this.dialogs = dialogs;
             settings = LauncherSettings.Load();
+            Localization.Apply(settings.Language);
 
             // Always looked for, not only when the saved folder is gone: with more than one install
             // the window offers the others, and it can only offer what it has found.
@@ -177,7 +178,7 @@ namespace Bugtopia.Launcher
 
                 case "pickFile":
                     Reply(id, w => WriteValue(w, dialogs.PickFile(
-                        Str(args, "title"), "Zip archives", new[] { "zip" })));
+                        Str(args, "title"), Localization.T("Zip archives"), new[] { "zip" })));
                     break;
 
                 case "useArchive":
@@ -213,6 +214,13 @@ namespace Bugtopia.Launcher
                                           args.TryGetProperty("value", out JsonElement flag) &&
                                           flag.ValueKind == JsonValueKind.True;
                     SafeSave();
+                    Reply(id, WriteState);
+                    break;
+
+                case "setLanguage":
+                    settings.Language = LauncherSettings.NormalizeLanguage(Str(args, "value"));
+                    SafeSave();
+                    Localization.Apply(settings.Language);
                     Reply(id, WriteState);
                     break;
 
@@ -404,7 +412,7 @@ namespace Bugtopia.Launcher
         /// because jobs already run off the window thread.
         /// </summary>
         private bool Confirm(string title, string text, string confirmLabel) =>
-            Ask(title, text, confirmLabel, null, null) != null;
+            Ask(Localization.T(title), text, Localization.T(confirmLabel), null, null) != null;
 
         /// <summary>
         /// The same dialog with a text field. Returns what was typed, or null when it was
@@ -413,7 +421,8 @@ namespace Bugtopia.Launcher
         private string AskText(string title, string text, string confirmLabel, string placeholder,
                                string initial)
         {
-            return Ask(title, text, confirmLabel, placeholder ?? "", initial ?? "");
+            return Ask(Localization.T(title), text, Localization.T(confirmLabel),
+                       placeholder == null ? null : Localization.T(placeholder), initial ?? "");
         }
 
         private string Ask(string title, string text, string confirmLabel, string placeholder,
@@ -532,7 +541,7 @@ namespace Bugtopia.Launcher
                 w.WriteStartObject();
                 w.WriteString("event", "working");
                 w.WriteString("target", target);
-                w.WriteString("text", text);
+                w.WriteString("text", Localization.T(text));
                 w.WriteEndObject();
             }));
         }
@@ -776,35 +785,32 @@ namespace Bugtopia.Launcher
         {
             var text = new StringBuilder();
             text.Append(install.BepInExRoot != null
-                ? "The game is already set up to load the mod."
-                : "Another mod loader is installed in the game folder.");
+                ? Localization.T("The game is already set up to load the mod.")
+                : Localization.T("Another mod loader is installed in the game folder."));
 
             if (install.BepInExRoot != null)
             {
-                text.Append("\n\nMove\n    ").Append(install.BepInExRoot);
+                text.Append("\n\n").Append(Localization.T("Move")).Append("\n    ").Append(install.BepInExRoot);
                 if (install.RuntimeRoot != null)
                     text.Append("\n    ").Append(install.RuntimeRoot);
-                text.Append("\ninto\n    ").Append(storage.Root);
+                text.Append("\n").Append(Localization.T("into")).Append("\n    ").Append(storage.Root);
 
                 if (install.HasInterop)
-                    text.Append("\n\nThe generated interop assemblies come with it, so nothing has to be rebuilt.");
+                    text.Append("\n\n").Append(Localization.T("The generated interop assemblies come with it, so nothing has to be rebuilt."));
             }
 
             if (install.DoorstopFiles.Count > 0)
             {
-                text.Append("\n\nDelete from the game folder:");
+                text.Append("\n\n").Append(Localization.T("Delete from the game folder:"));
                 Names(text, install.DoorstopFiles);
-                text.Append("\n\nThese are what start the old loader. While they are there it boots " +
-                            "before this launcher can inject, and the mod cannot load twice.");
+                text.Append("\n\n").Append(Localization.T("These are what start the old loader. While they are there it boots before this launcher can inject, and the mod cannot load twice."));
             }
 
             if (install.HasMelonLoader)
             {
-                text.Append("\n\nRemove MelonLoader from the game folder:");
+                text.Append("\n\n").Append(Localization.T("Remove MelonLoader from the game folder:"));
                 Names(text, install.MelonLoaderEntries);
-                text.Append("\n\nIt boots before this launcher can inject, and nothing in it can be " +
-                            "carried over. Any MelonLoader mods, and the settings under UserData, go " +
-                            "with it.");
+                text.Append("\n\n").Append(Localization.T("It boots before this launcher can inject, and nothing in it can be carried over. Any MelonLoader mods, and the settings under UserData, go with it."));
             }
 
             return text.ToString();
@@ -901,7 +907,7 @@ namespace Bugtopia.Launcher
 
             try
             {
-                Working("mod", "Updating to " + settings.LatestSeen + ".");
+                Working("mod", Localization.F("Updating to {0}.", settings.LatestSeen));
                 InstallMod(storage, "A newer mod is out (" + (installed ?? "unknown") + " -> " +
                                     settings.LatestSeen + ")");
             }
@@ -994,9 +1000,8 @@ namespace Bugtopia.Launcher
             {
                 string token = AskText(
                     "GitHub",
-                    refused.Message + "\n\nA personal access token will get past this. It needs no " +
-                    "scopes at all - it only raises the request limit - and it is kept in the " +
-                    "launcher's settings file for next time.",
+                    Localization.TranslateFail(refused.Message) + "\n\n" +
+                    Localization.T("A personal access token will get past this. It needs no scopes at all - it only raises the request limit - and it is kept in the launcher's settings file for next time."),
                     "Try again",
                     "ghp_...",
                     settings.GitHubToken);
@@ -1462,6 +1467,8 @@ namespace Bugtopia.Launcher
             w.WriteBoolean("pluginFromGitHub", Downloads.PluginFromGitHub);
             w.WriteBoolean("downloads", Downloads.Enabled);
             w.WriteBoolean("expert", settings.Expert);
+            w.WriteString("language", LauncherSettings.NormalizeLanguage(settings.Language));
+            w.WriteString("uiLanguage", Localization.Active);
             w.WriteBoolean("autoLaunch", settings.AutoLaunch);
             w.WriteBoolean("waitForGame", settings.WaitForGame);
             w.WriteString("bepInExVersion", Downloads.BepInExVersion);
@@ -1658,7 +1665,8 @@ namespace Bugtopia.Launcher
                 w.WriteStartObject();
                 w.WriteString("id", id);
                 w.WriteBoolean("ok", false);
-                w.WriteString("error", error);
+                w.WriteString("error", Localization.TranslateFail(error));
+                w.WriteString("errorLog", error ?? "");
                 w.WriteEndObject();
             }));
         }

@@ -215,6 +215,16 @@ nearest one).
 `IlcOptimizationPreference=Size`, `InvariantGlobalization`, and `EventSourceSupport`,
 `MetadataUpdaterSupport`, `HttpActivityPropagationSupport` all off.
 
+**Language.** The window UI uses the same six languages as the Android launcher and the in-game
+mod: `en`, `es`, `zh-CN`, `pt-BR`, `th`, `ko`, plus `system`. The pick is stored as `language` in
+`%LocalLow%\Bugtopia\launcher.json`. A missing, blank, or unknown key loads as `system`. `system`
+follows the Windows UI language (`GetUserPreferredUILanguages` / `GetUserDefaultUILanguage`):
+`zh-Hans`/`zh-CN` → `zh-CN`, `es-*` → `es`, `pt-BR` → `pt-BR`, `th`, `ko`, `en`; anything else,
+including `ru`, `zh-Hant` and `pt-PT`, falls back to English. The language select sits in the
+header, top-left, in both the simple and expert views; Expert mode stays on the right. Changing
+it re-labels the window immediately. `%LocalLow%\Bugtopia\launcher.log` and the expert log box
+stay English.
+
 **UI.** A native Win32 window (`BugtopiaLauncher/Win32/`), nothing but P/Invoke: backgrounds, cards,
 icons and gradients drawn with GDI+, text with GDI (ClearType), buttons and the checkboxes as real
 owner-drawn `BUTTON` controls so Tab, Space, Enter, focus and screen readers work as they do anywhere,
@@ -328,7 +338,8 @@ Bugtopia-Launcher-2.8.3-offline-nolink.exe
 | BepInEx itself | `<storage>\BepInEx\LogOutput.log` |
 
 The launcher writes every line it shows to its own file first, so a launcher that dies before the
-window opens still leaves an account of it.
+window opens still leaves an account of it. Those lines, and the expert log box that mirrors them,
+are English regardless of the window language.
 
 ---
 

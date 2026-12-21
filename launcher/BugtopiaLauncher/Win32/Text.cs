@@ -78,6 +78,8 @@ namespace Bugtopia.Launcher.Win32
         /// <summary>
         /// The page asked for Segoe UI Variable and fell back to Segoe UI; so does this. GDI substitutes
         /// silently for a face it does not have, so whether it took is read back rather than assumed.
+        /// CJK, Thai and Korean glyphs come from GDI font linking on those faces; a fallback face is
+        /// chosen only if a later check finds tofu.
         /// </summary>
         private static void ResolveFaces()
         {
