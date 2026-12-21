@@ -74,6 +74,7 @@ namespace HeartopiaMod
         };
 
         private bool wildAnimalFeedPreferFavorites = true;
+        private bool wildAnimalFeedPreferSimpleFood = true;
         private bool wildAnimalFeedSkipFiveStarFood = true;
         private bool wildAnimalFeedSkipRareFood = true;
         private bool wildAnimalFeedSkipEgg = true;
@@ -968,7 +969,8 @@ namespace HeartopiaMod
             }
 
             this.ApplyWildAnimalFeedReservation(candidates, context.ReservedCountsByNetId);
-            List<uint> foodNetIds = this.SelectWildAnimalFeedFoodNetIds(candidates, needed);
+            this.TryGetWildAnimalGroupMeta(groupId, out List<int> orderedFavorites, out _, out _);
+            List<uint> foodNetIds = this.SelectWildAnimalFeedFoodNetIds(candidates, needed, orderedFavorites);
             this.ReserveWildAnimalFeedNetIds(foodNetIds, context.ReservedCountsByNetId);
             if (foodNetIds.Count == 0)
             {
@@ -1856,7 +1858,27 @@ namespace HeartopiaMod
             }
         }
 
-        private List<uint> SelectWildAnimalFeedFoodNetIds(List<WildAnimalFeedFoodCandidate> candidates, int neededFullness)
+        private int ComputeWildAnimalFeedSimpleRank(int staticId, List<int> favoriteFoods)
+        {
+            int favoriteIndex = -1;
+            if (favoriteFoods != null)
+            {
+                favoriteIndex = favoriteFoods.IndexOf(staticId);
+            }
+
+            bool isFavorite = favoriteIndex >= 0;
+            if (!this.wildAnimalFeedPreferFavorites)
+            {
+                return isFavorite ? 1000 + favoriteIndex : 0;
+            }
+
+            return isFavorite ? favoriteIndex : 1000;
+        }
+
+        private List<uint> SelectWildAnimalFeedFoodNetIds(
+            List<WildAnimalFeedFoodCandidate> candidates,
+            int neededFullness,
+            List<int> favoriteFoods)
         {
             List<uint> netIds = new List<uint>();
             if (candidates == null || candidates.Count == 0 || neededFullness <= 0)
@@ -1864,7 +1886,27 @@ namespace HeartopiaMod
                 return netIds;
             }
 
-            candidates.Sort((a, b) => b.SortScore.CompareTo(a.SortScore));
+            if (this.wildAnimalFeedPreferSimpleFood)
+            {
+                candidates.Sort((a, b) =>
+                {
+                    int rankA = this.ComputeWildAnimalFeedSimpleRank(a != null ? a.StaticId : 0, favoriteFoods);
+                    int rankB = this.ComputeWildAnimalFeedSimpleRank(b != null ? b.StaticId : 0, favoriteFoods);
+                    int rankCmp = rankA.CompareTo(rankB);
+                    if (rankCmp != 0)
+                    {
+                        return rankCmp;
+                    }
+
+                    int scoreA = a != null ? a.SortScore : 0;
+                    int scoreB = b != null ? b.SortScore : 0;
+                    return scoreB.CompareTo(scoreA);
+                });
+            }
+            else
+            {
+                candidates.Sort((a, b) => b.SortScore.CompareTo(a.SortScore));
+            }
             int remaining = neededFullness;
             foreach (WildAnimalFeedFoodCandidate candidate in candidates)
             {
@@ -2600,6 +2642,7 @@ namespace HeartopiaMod
         private void WildAnimalFeedLogToggles()
         {
             this.WildAnimalFeedLog("Toggles preferFav=" + this.wildAnimalFeedPreferFavorites
+                + " preferSimple=" + this.wildAnimalFeedPreferSimpleFood
                 + " skip5star=" + this.wildAnimalFeedSkipFiveStarFood
                 + " skipRare=" + this.wildAnimalFeedSkipRareFood
                 + " skipEgg=" + this.wildAnimalFeedSkipEgg

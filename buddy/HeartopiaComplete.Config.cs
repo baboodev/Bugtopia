@@ -276,6 +276,7 @@ namespace HeartopiaMod
             data.wildAnimalFeedSkipFiveStarFood = this.wildAnimalFeedSkipFiveStarFood;
             data.wildAnimalFeedSkipRareFood = this.wildAnimalFeedSkipRareFood;
             data.wildAnimalFeedSkipEgg = this.wildAnimalFeedSkipEgg;
+            data.wildAnimalFeedPreferSimpleFood = this.wildAnimalFeedPreferSimpleFood;
             data.autoLikeOwnHome = this.autoLikeOwnHome;
             data.craftDirectSendEnabled = this.craftDirectSendEnabled;
             data.interactObstacleBypassEnabled = this.interactObstacleBypassEnabled;
@@ -797,6 +798,7 @@ namespace HeartopiaMod
             this.wildAnimalFeedSkipFiveStarFood = data.wildAnimalFeedSkipFiveStarFood;
             this.wildAnimalFeedSkipRareFood = data.wildAnimalFeedSkipRareFood;
             this.wildAnimalFeedSkipEgg = data.wildAnimalFeedSkipEgg;
+            this.wildAnimalFeedPreferSimpleFood = data.wildAnimalFeedPreferSimpleFood;
             this.autoLikeOwnHome = data.autoLikeOwnHome;
             this.craftDirectSendEnabled = data.craftDirectSendEnabled;
             this.interactObstacleBypassEnabled = data.interactObstacleBypassEnabled;

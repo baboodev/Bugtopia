@@ -279,6 +279,7 @@ namespace HeartopiaMod
             public bool wildAnimalFeedSkipFiveStarFood = true;
             public bool wildAnimalFeedSkipRareFood = true;
             public bool wildAnimalFeedSkipEgg = true;
+            public bool wildAnimalFeedPreferSimpleFood = true;
             public bool autoLikeOwnHome;
             public bool craftDirectSendEnabled;
             public bool interactObstacleBypassEnabled;

@@ -30,9 +30,9 @@ namespace HeartopiaMod
     //  - Lives inside the already-registered modal shell: no input-ownership entries, no theme
     //    registration of its own (the shell's "UguiShell" rebuilder re-runs this builder).
     //
-    // Trough toggles: Prefer Favorite Food is flag-only (no save, no toast). The three food
-    // filters (Skip 5 Star / Skip Rare / Skip Egg) are persisted to the config on change, with
-    // no toast.
+    // Trough toggles: Prefer Favorite Food is flag-only (no save, no toast). Prefer Simple Food
+    // and the three food filters (Skip 5 Star / Skip Rare / Skip Egg) are persisted to the
+    // config on change, with no toast.
     //
     // NEW pattern this round — LIVE-TIMER busy gates. Both primary buttons disable while
     //   feed: wildAnimalFeedCoroutine != null || Time.realtimeSinceStartup < wildAnimalFeedBusyUntil
@@ -98,8 +98,9 @@ namespace HeartopiaMod
         {
             public GameObject Root;
 
-            // TROUGHS card — 4 switch toggles (the three Skip* ones are persisted)
+            // TROUGHS card — 5 switch toggles (Prefer Simple Food and the three Skip* ones are persisted)
             public Toggle PreferFavoritesToggle;
+            public Toggle PreferSimpleFoodToggle;
             public Toggle SkipFiveStarToggle;
             public Toggle SkipRareToggle;
             public Toggle SkipEggToggle;
@@ -222,9 +223,10 @@ namespace HeartopiaMod
             // The kit panel chrome carries the header. 2026-07-29: was the source's fixed 198 —
             // ~46px of empty card under the last checkbox. Now the real extent: last checkbox
             // ends at 124+28 = 152, +16 bottom pad = 168. Everything below rose by the same 30.
-            // The "Skip Rare Food" row (under Skip 5 Star) grows the card by
-            // UguiAnimalCareTroughRareRowHeight and everything below it moves down with it.
-            float troughExtra = UguiAnimalCareTroughRareRowHeight;
+            // The "Skip Rare Food" row (under Skip 5 Star) and the "Prefer Simple Food" row
+            // grow the card by UguiAnimalCareTroughRareRowHeight + UguiAnimalCareTroughSimpleRowHeight
+            // and everything below moves down with them.
+            float troughExtra = UguiAnimalCareTroughRareRowHeight + UguiAnimalCareTroughSimpleRowHeight;
             GameObject troughs = this.CreateUguiSettingsMainPanel(scrollContent, "TroughsPanel", this.L("WILD ANIMAL TROUGHS"));
             PlaceUguiTopLeft(troughs, 8f, 8f, panelW, 168f + troughExtra);
 
@@ -247,7 +249,12 @@ namespace HeartopiaMod
             handle.SkipEggToggle = this.CreateUguiCheckbox(troughs.transform, "SkipEgg",
                 this.L("Skip Egg"), this.wildAnimalFeedSkipEgg,
                 new System.Action<bool>(this.OnUguiAnimalCareSkipEggToggled));
-            PlaceUguiTopLeft(handle.SkipEggToggle.gameObject, 16f, 124f + troughExtra, 280f, 28f);
+            PlaceUguiTopLeft(handle.SkipEggToggle.gameObject, 16f, 124f + UguiAnimalCareTroughRareRowHeight, 280f, 28f);
+
+            handle.PreferSimpleFoodToggle = this.CreateUguiCheckbox(troughs.transform, "PreferSimpleFood",
+                this.L("Prefer Simple Food"), this.wildAnimalFeedPreferSimpleFood,
+                new System.Action<bool>(this.OnUguiAnimalCarePreferSimpleFoodToggled));
+            PlaceUguiTopLeft(handle.PreferSimpleFoodToggle.gameObject, 16f, 124f + troughExtra, 300f, 28f);
 
             // -------- Unlabeled feed action card (h=74, :3841-3851; source cursor y=218, now
             // 188 = troughs bottom 176 + the chain's 12px gap after the troughs trim) --------
@@ -312,11 +319,12 @@ namespace HeartopiaMod
 
         // Content-space Y where the roster card starts (gift status ends at 436 + the chain's 8px
         // gap). Everything above it keeps the fixed positions documented in the file header.
-        // Pushed down by the Skip Rare Food row the troughs card carries and the auto-claim
-        // checkbox row the gifts card carries.
+        // Pushed down by the Skip Rare Food and Prefer Simple Food rows the troughs card carries
+        // and the auto-claim checkbox row the gifts card carries.
         private const float UguiAnimalCareTroughRareRowHeight = 42f;
+        private const float UguiAnimalCareTroughSimpleRowHeight = 42f;
         private const float UguiAnimalCareGiftAutoRowHeight = 42f;
-        private const float UguiAnimalCareRosterTopY = 444f + UguiAnimalCareTroughRareRowHeight + UguiAnimalCareGiftAutoRowHeight;
+        private const float UguiAnimalCareRosterTopY = 444f + UguiAnimalCareTroughRareRowHeight + UguiAnimalCareTroughSimpleRowHeight + UguiAnimalCareGiftAutoRowHeight;
 
         private const float UguiAnimalCareRosterRowHeight = 42f;
         private const float UguiAnimalCareRosterRowsTopY = 34f;   // card-local, under the header
@@ -470,6 +478,7 @@ namespace HeartopiaMod
             {
                 // Toggle re-syncs (external IMGUI edits) — WithoutNotify only.
                 this.SyncUguiToggleFromField(handle.PreferFavoritesToggle, this.wildAnimalFeedPreferFavorites);
+                this.SyncUguiToggleFromField(handle.PreferSimpleFoodToggle, this.wildAnimalFeedPreferSimpleFood);
                 this.SyncUguiToggleFromField(handle.SkipFiveStarToggle, this.wildAnimalFeedSkipFiveStarFood);
                 this.SyncUguiToggleFromField(handle.SkipRareToggle, this.wildAnimalFeedSkipRareFood);
                 this.SyncUguiToggleFromField(handle.SkipEggToggle, this.wildAnimalFeedSkipEgg);
@@ -549,6 +558,16 @@ namespace HeartopiaMod
                 return;
             }
             this.wildAnimalFeedSkipEgg = value;
+            try { this.SaveKeybinds(false); } catch { }
+        }
+
+        private void OnUguiAnimalCarePreferSimpleFoodToggled(bool value)
+        {
+            if (value == this.wildAnimalFeedPreferSimpleFood)
+            {
+                return;
+            }
+            this.wildAnimalFeedPreferSimpleFood = value;
             try { this.SaveKeybinds(false); } catch { }
         }
 

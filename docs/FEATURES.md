@@ -2139,9 +2139,10 @@ Full pipeline: [BACKPACK_AND_ITEMS.md](./BACKPACK_AND_ITEMS.md#bag--warehouse-tr
 ### Wild animal feed (`WildAnimalFeedFeature`)
 
 - Scans **backpack** via `GetAllItem`; matches food allowed for the animal **group** (fullness table per `staticId` + star).
-- **Skip 5 Star Food** (default on): never uses 5★ food. This, Skip Rare Food and Skip Egg are saved in the config.
+- **Skip 5 Star Food** (default on): never uses 5★ food. This, Skip Rare Food, Skip Egg and Prefer Simple Food are saved in the config.
 - **Skip Rare Food** (default on): never uses the 31 fish that cannot be caught in sunny weather (rain/snow and/or rainbow only) — `WildAnimalFeedRareFishStaticIds`, generated with `tools/HeartopiaTables/conditional_spawns.py --weather-not 1` — and never uses an item whose `TableEntity.rarity` is 5.
-- Picks food with highest score: bond EXP (favorites weighted) + fullness contribution.
+- **Prefer Simple Food** (default on): feeds the group's first remaining `TableAnimalGroup.favoriteFood` after Skip filters, then the next favorite, and so on. If Prefer Favorite Food is off, favorite foods are used only when no other allowed food remains.
+- With Prefer Simple Food off, picks food with highest score: bond EXP (favorites weighted) + fullness contribution.
 - Manual **Feed**; separate from daily quests.
 
 ### Wild animal gifts (`WildAnimalGiftFeature`)
