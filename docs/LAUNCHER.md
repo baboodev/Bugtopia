@@ -7,6 +7,8 @@ build, its own release assets. The mod does not know it exists.
 - Source: `launcher/`
 - Build: `launcher/build-launchers.ps1`
 - Publish only: `ci/publish-launcher.ps1`
+- GitHub release kit: `ci/build-github-release.ps1`
+- GitHub release upload: `ci/publish-github-release.ps1`
 - Related: [BUILD_AND_RUN.md](BUILD_AND_RUN.md) for the mod's own build
 
 ---
@@ -266,11 +268,12 @@ pwsh launcher/build-launchers.ps1 -NoLink
 
 `-NoLink` adds `Bugtopia-Launcher-<version>-offline-nolink.exe`: the offline build with the BepInEx
 mod compiled `-p:Telegram=false` inside it. It publishes into its own `bin\offline-nolink\`, and the
-script fails if that plugin still carries a Telegram trace - the same check CI runs on
-`bugtopia-bepinex-nolink.dll`. CI builds it on every tag and attaches it to the release.
+script fails if that plugin still carries a Telegram trace - the same check
+`ci/build-github-release.ps1` runs on `bugtopia-bepinex-nolink.dll`. The GitHub release kit
+attaches that dll.
 
-`ci/publish-launcher.ps1` is the publish half on its own — CI calls it directly, so a local build
-and a release build cannot drift apart. It refuses to publish when a payload file is missing or when
+`ci/publish-launcher.ps1` is the publish half on its own — the GitHub release build calls it
+directly, so a local launcher build and a release build cannot drift apart. It refuses to publish when a payload file is missing or when
 a launcher is running from the build output, both of which the build only warns about.
 
 ### Prerequisites
@@ -290,17 +293,22 @@ under `bin\<flavour>\x64\`. Both scripts already do this.
 
 ---
 
-## 9. CI
+## 9. GitHub release
 
-`.github/workflows/releaseship.yml` runs on `v*` tags only and builds the mod first, so
-the offline launcher embeds `dist\bugtopia-bepinex.dll` — the exact file the release publishes, not
-a second copy built beside it. The offline-nolink launcher embeds `dist\bugtopia-bepinex-nolink.dll`,
-built with `-p:Telegram=false` and checked for Telegram traces; that
-DLL is attached to the release as `bugtopia-bepinex-nolink.dll`. The tracked disk plugins
-(`plugins\*\*.csproj`) are built once against `dist\bugtopia-bepinex.dll` and attached to the
-release as their own dll; copy them into `%LocalLow%\Bugtopia\Plugins` and turn Enabled on.
-`internal-plugins` is not in the checkout, so it is not built or published. All three exes go into
-the artifacts and onto the release, named from the tag:
+GitHub Actions does not build or publish releases. Build the kit locally from the **loader**
+worktree. The numeric version and the launcher file names come from the nearest tag on **main**.
+
+```powershell
+powershell -File ci/build-github-release.ps1
+powershell -File ci/publish-github-release.ps1 -NotesPath release\github\notes.md
+```
+
+The build stages the same assets CI used to attach. The offline launcher embeds
+`bugtopia-bepinex.dll` — the exact file the release publishes. The offline-nolink launcher embeds
+`bugtopia-bepinex-nolink.dll`, built with `-p:Telegram=false` and checked for Telegram traces.
+Tracked disk plugins (`plugins\*\*.csproj` listed by `git ls-files`) are built once against
+`bugtopia-bepinex.dll`. `internal-plugins` is not published. Untracked probe plugins are skipped.
+All three exes are named from the main tag:
 
 ```
 Bugtopia-Launcher-2.8.3-offline.exe

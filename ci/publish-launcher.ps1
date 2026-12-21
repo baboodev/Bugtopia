@@ -24,9 +24,9 @@
     Where the finished exes go. Defaults to release\ beside the repository.
 
 .PARAMETER PluginDll
-    The mod to embed in the offline build. Defaults to the local BepInEx build; CI points it at the
-    same bugtopia-bepinex.dll the release ships, so the launcher carries the published file rather
-    than a second copy built beside it.
+    The mod to embed in the offline build. Defaults to the local BepInEx build; a GitHub release
+    points it at the same bugtopia-bepinex.dll the release ships, so the launcher carries the
+    published file rather than a second copy built beside it.
 
 .PARAMETER NoLinkPluginDll
     A BepInEx plugin built with -p:Telegram=false. Given one, the offline-nolink launcher is
@@ -34,8 +34,12 @@
     that build shares an output folder with the regular one, so no fixed path can be trusted to hold it.
 
 .PARAMETER VersionLabel
-    Names the output files with this instead of the version resource inside them. CI passes the tag,
-    which drops the commit hash a release asset has no use for.
+    Names the output files with this instead of the version resource inside them. A GitHub release
+    passes the tag from main, which drops the commit hash a release asset has no use for.
+
+.PARAMETER VersionFromRef
+    Numeric version from another ref's nearest tag. GitHub release builds pass "main" so a loader
+    worktree still stamps the main tag.
 
 .PARAMETER SkipPayloadCheck
     Publish even when a payload file is missing. The build only warns about those, which is right
@@ -46,6 +50,7 @@ param(
     [string]$PluginDll = "",
     [string]$NoLinkPluginDll = "",
     [string]$VersionLabel = "",
+    [string]$VersionFromRef = "",
     [switch]$SkipPayloadCheck
 )
 
@@ -151,8 +156,9 @@ foreach ($flavour in $flavours) {
     # vcvars is quiet on success but still prints its own vswhere grumble; the exit code is what
     # decides here, so both streams go to nul.
     $name = $flavour.Name
+    $versionArg = if ($VersionFromRef) { "-p:VersionFromRef=`"$VersionFromRef`"" } else { "" }
     $command = "`"$($vcvars.FullName)`" >nul 2>&1 && dotnet publish `"$project`" -c Release " +
-               "-p:IlcUseEnvironmentalTools=true $($flavour.Args) --nologo -v minimal"
+               "-p:IlcUseEnvironmentalTools=true $($flavour.Args) $versionArg --nologo -v minimal"
 
     $output = cmd /c $command
     if ($LASTEXITCODE -ne 0) {
@@ -172,7 +178,7 @@ foreach ($flavour in $flavours) {
     }
 
     # 2.8.2+57579db is the informational version; the plus is legal in a filename but awkward in a
-    # URL, so it becomes a dash. A caller that knows better - CI, which has the tag - says so.
+    # URL, so it becomes a dash. A caller that knows better - a GitHub release, which has the tag - says so.
     $version = if ($VersionLabel) { $VersionLabel } else { $exe.VersionInfo.ProductVersion }
     if ([string]::IsNullOrWhiteSpace($version)) { $version = "unversioned" }
     $version = $version.Replace("+", "-")

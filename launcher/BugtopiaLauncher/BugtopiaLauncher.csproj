@@ -103,7 +103,7 @@
   <Target Name="GenerateLauncherVersion" BeforeTargets="BeforeCompile">
     <MakeDir Directories="$(BaseIntermediateOutputPath)" />
     <Exec WorkingDirectory="$(MSBuildProjectDirectory)"
-          Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(ResolveBuildVersionScript)&quot; -OutputPath &quot;$(LauncherVersionFile)&quot;" />
+          Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(ResolveBuildVersionScript)&quot; -OutputPath &quot;$(LauncherVersionFile)&quot; -VersionFromRef &quot;$(VersionFromRef)&quot;" />
     <ItemGroup>
       <Compile Include="$(LauncherVersionFile)" />
       <FileWrites Include="$(LauncherVersionFile)" />

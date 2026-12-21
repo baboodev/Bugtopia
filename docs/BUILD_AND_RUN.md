@@ -87,7 +87,7 @@ Output (auto-deploys to `BepInEx/plugins` when that folder exists):
 buddy/bin/BepInEx/Release/bugtopia.dll
 ```
 
-The same command compiles every `plugins/*/*.csproj`, and every `internal-plugins/*/*.csproj` when that folder exists, and copies each dll into `%LocalLow%/Bugtopia/Plugins`. It does not enable them. `-p:BuildPlugins=false` skips the plugin projects. A GitHub release attaches the tracked plugin dlls, built against `bugtopia-bepinex.dll`. See [PLUGINS.md](PLUGINS.md).
+The same command compiles every `plugins/*/*.csproj`, and every `internal-plugins/*/*.csproj` when that folder exists, and copies each dll into `%LocalLow%/Bugtopia/Plugins`. It does not enable them. `-p:BuildPlugins=false` skips the plugin projects. A GitHub release attaches the tracked plugin dlls, built against `bugtopia-bepinex.dll`. Build that kit from the loader worktree with `ci/build-github-release.ps1`. See [PLUGINS.md](PLUGINS.md).
 
 ```powershell
 cd buddy

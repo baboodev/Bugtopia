@@ -68,8 +68,10 @@ Bugtopia/
 │   ├── BugtopiaLaunch/       ← storage tree, injection, profiles, downloads
 │   ├── BugtopiaLauncher/     ← the app (NativeAOT, native Win32 window in Win32/)
 │   └── Directory.Build.props ← per-flavour bin\ and obj\
-├── ci/                       ← build scripts used by the workflow
+├── ci/                       ← local build and GitHub release scripts
 │   ├── publish-launcher.ps1  ← publishes both launchers into release/
+│   ├── build-github-release.ps1 ← stages the GitHub release kit from the loader worktree
+│   ├── publish-github-release.ps1 ← uploads that kit to a GitHub release
 │   └── resolve-build-version.ps1  ← the version stamp, shared by mod and launcher
 ├── ilspy-dumps/              ← offline Mono decompile (gitignored, ~20k .cs)
 └── gameassembly-dumps/       ← offline IL2CPP decompile (gitignored)
@@ -114,7 +116,7 @@ dotnet build buddy.csproj -c Release                          # default Loader=B
 
 One-off path override: add `-p:HeartopiaDir="C:\Games\Heartopia"`. Shipping build (hides loader console): `-c ReleaseShip`.
 
-That build also compiles every `plugins\*\*.csproj`, and every `internal-plugins\*\*.csproj` when that folder exists, against the dll it just produced, then copies each dll into `%LocalLow%\Bugtopia\Plugins`. It does not write `.enabled`. A missing `internal-plugins` folder is skipped. `-p:BuildPlugins=false` skips both. The release workflow builds the tracked plugins once, against the published BepInEx dll, and attaches them to the release. `internal-plugins` is not in the repository, so that workflow does not build it.
+That build also compiles every `plugins\*\*.csproj`, and every `internal-plugins\*\*.csproj` when that folder exists, against the dll it just produced, then copies each dll into `%LocalLow%\Bugtopia\Plugins`. It does not write `.enabled`. A missing `internal-plugins` folder is skipped. `-p:BuildPlugins=false` skips both. A GitHub release is built locally from the loader worktree (`ci/build-github-release.ps1`) and uploaded with `ci/publish-github-release.ps1`. The version comes from the nearest tag on main. The tracked plugins are built once against the published BepInEx dll and attached to the release. `internal-plugins` is not in the repository, so it is not built or published.
 
 ### Build the launcher
 
