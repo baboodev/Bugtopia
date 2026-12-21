@@ -8,9 +8,12 @@ namespace HeartopiaMod
     // trigger percent of effective max. Default 0 repairs only at durability zero.
     // Sends HomelandProtocolManager.Repair(uint) — the same static the resort Repair
     // button eventually puts on the wire — without occupying the player and without
-    // PlayerStateRepair.StartRepair. Other eligibility matches repair@btn. EventCenter
-    // hooks plus world-ready / toggle-on / threshold-change catch-up drive the queue;
-    // there is no OnUpdate scan. One Repair is in flight at a time.
+    // PlayerStateRepair.StartRepair. Other eligibility matches repair@btn, plus a
+    // skip while any child MetaPoint has OccupyNetId != 0 (the detail panel's
+    // customer-in-use count). EventCenter hooks plus world-ready / toggle-on /
+    // threshold-change catch-up drive the queue; MetaPoint updates already raise
+    // SimulationObjectStatusChangedEvent on the parent. There is no OnUpdate scan.
+    // One Repair is in flight at a time.
     public partial class HeartopiaComplete
     {
         private const string ResortAutoRepairTag = "ResortSimulationAutoRepair";
@@ -91,6 +94,19 @@ namespace HeartopiaMod
         private IntPtr resortAutoRepairNetworkEntityRefClass;
         private IntPtr resortAutoRepairNetworkEntityRefNetIdGetter;
         private IntPtr resortAutoRepairNetworkEntityRefEntityGetter;
+        private IntPtr resortAutoRepairMetaPointClass;
+        private IntPtr resortAutoRepairTryGetMetaPoint;
+        private IntPtr resortAutoRepairEcsEntityClass;
+        private IntPtr resortAutoRepairEntityGetWorld;
+        private IntPtr resortAutoRepairEcsWorldClass;
+        private IntPtr resortAutoRepairWorldGetEntityGetter;
+        private IntPtr resortAutoRepairEntityGetterClass;
+        private IntPtr resortAutoRepairGetChildren;
+        private IntPtr resortAutoRepairEnumerableGetCount;
+        private IntPtr resortAutoRepairEnumerableGetEnumerator;
+        private IntPtr resortAutoRepairEnumeratorMoveNext;
+        private IntPtr resortAutoRepairEnumeratorGetCurrent;
+        private IntPtr resortAutoRepairEnumeratorDispose;
 
         internal string GetResortAutoRepairStatus()
         {
@@ -637,7 +653,8 @@ namespace HeartopiaMod
                 if (this.TryResortAutoRepairEntityHas(unboxed, this.resortAutoRepairHasMaintain)
                     || this.TryResortAutoRepairIsSquirrelMaintain(unboxed)
                     || this.TryResortAutoRepairObjectMaintenanceState(netId)
-                    || this.TryResortAutoRepairHasReservedMaintenance(entityObj, netId))
+                    || this.TryResortAutoRepairHasReservedMaintenance(entityObj, netId)
+                    || this.TryResortAutoRepairIsInUse(netId))
                 {
                     return false;
                 }
@@ -937,6 +954,65 @@ namespace HeartopiaMod
                 1U,
                 ref this.resortAutoRepairHasMaintain);
 
+            if (this.resortAutoRepairMetaPointClass == IntPtr.Zero)
+            {
+                this.resortAutoRepairMetaPointClass = this.FindAuraMonoClassInImages(
+                    "XDT.Scene.Shared.Modules.Meta",
+                    "MetaPointComponent",
+                    AuraMonoAllGameImageNames);
+            }
+
+            this.TryInflateResortAutoRepairEntityMethod(
+                this.resortAutoRepairEntityTryGetOpen,
+                this.resortAutoRepairMetaPointClass,
+                2U,
+                ref this.resortAutoRepairTryGetMetaPoint);
+
+            if (this.resortAutoRepairEcsEntityClass == IntPtr.Zero)
+            {
+                this.resortAutoRepairEcsEntityClass = this.FindAuraMonoClassInImages(
+                    "XD.GameGerm.Ecs",
+                    "EcsEntity",
+                    AuraMonoAllGameImageNames);
+            }
+
+            if (this.resortAutoRepairEcsEntityClass != IntPtr.Zero
+                && this.resortAutoRepairEntityGetWorld == IntPtr.Zero)
+            {
+                this.resortAutoRepairEntityGetWorld = this.FindAuraMonoMethodOnHierarchy(
+                    this.resortAutoRepairEcsEntityClass, "get_World", 0);
+            }
+
+            if (this.resortAutoRepairEcsWorldClass == IntPtr.Zero)
+            {
+                this.resortAutoRepairEcsWorldClass = this.FindAuraMonoClassInImages(
+                    "XD.GameGerm.Ecs",
+                    "EcsWorld",
+                    AuraMonoAllGameImageNames);
+            }
+
+            if (this.resortAutoRepairEcsWorldClass != IntPtr.Zero
+                && this.resortAutoRepairWorldGetEntityGetter == IntPtr.Zero)
+            {
+                this.resortAutoRepairWorldGetEntityGetter = this.FindAuraMonoMethodOnHierarchy(
+                    this.resortAutoRepairEcsWorldClass, "get_EntityGetter", 0);
+            }
+
+            if (this.resortAutoRepairEntityGetterClass == IntPtr.Zero)
+            {
+                this.resortAutoRepairEntityGetterClass = this.FindAuraMonoClassInImages(
+                    "XD.GameGerm.Ecs.Boost.Components",
+                    "EntityGetter",
+                    AuraMonoAllGameImageNames);
+            }
+
+            if (this.resortAutoRepairEntityGetterClass != IntPtr.Zero
+                && this.resortAutoRepairGetChildren == IntPtr.Zero)
+            {
+                this.resortAutoRepairGetChildren = this.FindAuraMonoMethodOnHierarchy(
+                    this.resortAutoRepairEntityGetterClass, "GetChildren", 2);
+            }
+
             if (this.resortAutoRepairTableDataClass == IntPtr.Zero)
             {
                 this.resortAutoRepairTableDataClass = this.FindAuraMonoClassByFullName("TableData");
@@ -1147,6 +1223,12 @@ namespace HeartopiaMod
                 && this.resortAutoRepairTryGetAssistantTarget != IntPtr.Zero
                 && this.resortAutoRepairHasDurability != IntPtr.Zero
                 && this.resortAutoRepairHasMaintain != IntPtr.Zero
+                && this.resortAutoRepairMetaPointClass != IntPtr.Zero
+                && this.resortAutoRepairTryGetMetaPoint != IntPtr.Zero
+                && this.resortAutoRepairEntityGetWorld != IntPtr.Zero
+                && this.resortAutoRepairWorldGetEntityGetter != IntPtr.Zero
+                && this.resortAutoRepairGetChildren != IntPtr.Zero
+                && this.resortAutoRepairEntityGetNetId != IntPtr.Zero
                 && this.resortAutoRepairGetSimulationPutItem != IntPtr.Zero
                 && this.resortAutoRepairObjectTypeGetter != IntPtr.Zero
                 && this.resortAutoRepairGetEffectiveMaxDurability != IntPtr.Zero
@@ -1169,7 +1251,12 @@ namespace HeartopiaMod
                 && AuraMonoMethodParamCountIs(this.resortAutoRepairCheckInteractPermission, 3U)
                 && AuraMonoMethodParamCountIs(this.resortAutoRepairCanManage, 0U)
                 && AuraMonoMethodParamCountIs(this.resortAutoRepairIsInResortSimulation, 0U)
-                && AuraMonoMethodParamCountIs(this.resortAutoRepairGetUnixTime, 0U);
+                && AuraMonoMethodParamCountIs(this.resortAutoRepairGetUnixTime, 0U)
+                && AuraMonoMethodParamCountIs(this.resortAutoRepairTryGetMetaPoint, 2U)
+                && AuraMonoMethodParamCountIs(this.resortAutoRepairEntityGetWorld, 0U)
+                && AuraMonoMethodParamCountIs(this.resortAutoRepairWorldGetEntityGetter, 0U)
+                && AuraMonoMethodParamCountIs(this.resortAutoRepairGetChildren, 2U)
+                && AuraMonoMethodParamCountIs(this.resortAutoRepairEntityGetNetId, 1U);
             return this.resortAutoRepairResolveReady;
         }
 
@@ -2054,6 +2141,336 @@ namespace HeartopiaMod
             {
                 AuraMonoPinFree(pin);
             }
+        }
+
+        // Same occupancy the detail panel prints as current/slots: a child
+        // MetaPoint with OccupyNetId != 0. Children come from
+        // EntityGetter.GetChildren; MetaPoint is an ECS struct, so
+        // Entities.GetComponents<T> (ViewComponent) is the wrong query.
+        private unsafe bool TryResortAutoRepairIsInUse(uint furnitureNetId)
+        {
+            if (furnitureNetId == 0U
+                || this.resortAutoRepairTryGetMetaPoint == IntPtr.Zero
+                || this.resortAutoRepairEntityGetWorld == IntPtr.Zero
+                || this.resortAutoRepairWorldGetEntityGetter == IntPtr.Zero
+                || this.resortAutoRepairGetChildren == IntPtr.Zero)
+            {
+                return true;
+            }
+
+            if (!this.TryResortAutoRepairGetNetworkEntity(furnitureNetId, out IntPtr furnitureObj)
+                || furnitureObj == IntPtr.Zero)
+            {
+                return true;
+            }
+
+            uint furniturePin = AuraMonoPinNew(furnitureObj);
+            try
+            {
+                if (furniturePin == 0U)
+                {
+                    return true;
+                }
+
+                IntPtr furnitureUnboxed = this.TryUnboxResortAutoRepairValueArg(furnitureObj);
+                if (furnitureUnboxed == IntPtr.Zero
+                    || !this.TryResortAutoRepairEntityIsAlive(furnitureUnboxed))
+                {
+                    return true;
+                }
+
+                if (!TryAuraInvoke(
+                        this.resortAutoRepairEntityGetWorld,
+                        furnitureUnboxed,
+                        IntPtr.Zero,
+                        out IntPtr worldObj,
+                        out _)
+                    || worldObj == IntPtr.Zero)
+                {
+                    return true;
+                }
+
+                uint worldPin = AuraMonoPinNew(worldObj);
+                try
+                {
+                    if (worldPin == 0U
+                        || !TryAuraInvoke(
+                            this.resortAutoRepairWorldGetEntityGetter,
+                            worldObj,
+                            IntPtr.Zero,
+                            out IntPtr getterObj,
+                            out _)
+                        || getterObj == IntPtr.Zero)
+                    {
+                        return true;
+                    }
+
+                    uint getterPin = AuraMonoPinNew(getterObj);
+                    try
+                    {
+                        if (getterPin == 0U)
+                        {
+                            return true;
+                        }
+
+                        byte policy = 0;
+                        IntPtr* childArgs = stackalloc IntPtr[2];
+                        childArgs[0] = furnitureUnboxed;
+                        childArgs[1] = (IntPtr)(&policy);
+                        if (!TryAuraInvoke(
+                                this.resortAutoRepairGetChildren,
+                                getterObj,
+                                (IntPtr)childArgs,
+                                out IntPtr enumerableObj,
+                                out _)
+                            || enumerableObj == IntPtr.Zero)
+                        {
+                            return true;
+                        }
+
+                        uint enumerablePin = AuraMonoPinNew(enumerableObj);
+                        try
+                        {
+                            if (enumerablePin == 0U
+                                || !this.TryResortAutoRepairEnsureChildWalkMethods(enumerableObj))
+                            {
+                                return true;
+                            }
+
+                            IntPtr enumerableSelf = this.TryUnboxResortAutoRepairValueArg(enumerableObj);
+                            if (enumerableSelf == IntPtr.Zero
+                                || !TryAuraInvoke(
+                                    this.resortAutoRepairEnumerableGetCount,
+                                    enumerableSelf,
+                                    IntPtr.Zero,
+                                    out IntPtr countBoxed,
+                                    out _)
+                                || countBoxed == IntPtr.Zero
+                                || !this.TryUnboxMonoInt32(countBoxed, out int childCount))
+                            {
+                                return true;
+                            }
+
+                            if (childCount <= 0)
+                            {
+                                return false;
+                            }
+
+                            if (childCount > 256)
+                            {
+                                return true;
+                            }
+
+                            if (!TryAuraInvoke(
+                                    this.resortAutoRepairEnumerableGetEnumerator,
+                                    enumerableSelf,
+                                    IntPtr.Zero,
+                                    out IntPtr enumeratorObj,
+                                    out _)
+                                || enumeratorObj == IntPtr.Zero)
+                            {
+                                return true;
+                            }
+
+                            uint enumeratorPin = AuraMonoPinNew(enumeratorObj);
+                            try
+                            {
+                                if (enumeratorPin == 0U
+                                    || !this.TryResortAutoRepairEnsureEnumeratorMethods(enumeratorObj))
+                                {
+                                    return true;
+                                }
+
+                                IntPtr enumeratorSelf = this.TryUnboxResortAutoRepairValueArg(enumeratorObj);
+                                if (enumeratorSelf == IntPtr.Zero)
+                                {
+                                    return true;
+                                }
+
+                                int walked = 0;
+                                while (walked < childCount && walked < 256)
+                                {
+                                    walked++;
+                                    if (!TryAuraInvoke(
+                                            this.resortAutoRepairEnumeratorMoveNext,
+                                            enumeratorSelf,
+                                            IntPtr.Zero,
+                                            out IntPtr movedBoxed,
+                                            out _)
+                                        || movedBoxed == IntPtr.Zero
+                                        || !this.TryUnboxMonoBoolean(movedBoxed, out bool hasNext))
+                                    {
+                                        return true;
+                                    }
+
+                                    if (!hasNext)
+                                    {
+                                        break;
+                                    }
+
+                                    if (!TryAuraInvoke(
+                                            this.resortAutoRepairEnumeratorGetCurrent,
+                                            enumeratorSelf,
+                                            IntPtr.Zero,
+                                            out IntPtr childObj,
+                                            out _)
+                                        || childObj == IntPtr.Zero)
+                                    {
+                                        continue;
+                                    }
+
+                                    uint childPin = AuraMonoPinNew(childObj);
+                                    try
+                                    {
+                                        if (childPin == 0U)
+                                        {
+                                            return true;
+                                        }
+
+                                        IntPtr childUnboxed = this.TryUnboxResortAutoRepairValueArg(childObj);
+                                        if (childUnboxed == IntPtr.Zero
+                                            || !this.TryResortAutoRepairEntityIsAlive(childUnboxed)
+                                            || !this.TryResortAutoRepairTryGetComponent(
+                                                childUnboxed,
+                                                this.resortAutoRepairTryGetMetaPoint,
+                                                out IntPtr metaBoxed)
+                                            || metaBoxed == IntPtr.Zero)
+                                        {
+                                            continue;
+                                        }
+
+                                        uint metaPin = AuraMonoPinNew(metaBoxed);
+                                        try
+                                        {
+                                            if (metaPin == 0U
+                                                || !this.TryGetMonoUInt32Member(
+                                                    metaBoxed, "OccupyNetId", out uint occupyNetId))
+                                            {
+                                                return true;
+                                            }
+
+                                            if (occupyNetId != 0U)
+                                            {
+                                                return true;
+                                            }
+                                        }
+                                        finally
+                                        {
+                                            AuraMonoPinFree(metaPin);
+                                        }
+                                    }
+                                    finally
+                                    {
+                                        AuraMonoPinFree(childPin);
+                                    }
+                                }
+
+                                return false;
+                            }
+                            finally
+                            {
+                                if (this.resortAutoRepairEnumeratorDispose != IntPtr.Zero)
+                                {
+                                    IntPtr enumeratorSelf = this.TryUnboxResortAutoRepairValueArg(enumeratorObj);
+                                    if (enumeratorSelf != IntPtr.Zero)
+                                    {
+                                        TryAuraInvoke(
+                                            this.resortAutoRepairEnumeratorDispose,
+                                            enumeratorSelf,
+                                            IntPtr.Zero,
+                                            out _,
+                                            out _);
+                                    }
+                                }
+
+                                AuraMonoPinFree(enumeratorPin);
+                            }
+                        }
+                        finally
+                        {
+                            AuraMonoPinFree(enumerablePin);
+                        }
+                    }
+                    finally
+                    {
+                        AuraMonoPinFree(getterPin);
+                    }
+                }
+                finally
+                {
+                    AuraMonoPinFree(worldPin);
+                }
+            }
+            finally
+            {
+                AuraMonoPinFree(furniturePin);
+            }
+        }
+
+        private bool TryResortAutoRepairEnsureChildWalkMethods(IntPtr enumerableObj)
+        {
+            if (this.resortAutoRepairEnumerableGetCount != IntPtr.Zero
+                && this.resortAutoRepairEnumerableGetEnumerator != IntPtr.Zero)
+            {
+                return AuraMonoMethodParamCountIs(this.resortAutoRepairEnumerableGetCount, 0U)
+                    && AuraMonoMethodParamCountIs(this.resortAutoRepairEnumerableGetEnumerator, 0U);
+            }
+
+            if (enumerableObj == IntPtr.Zero || auraMonoObjectGetClass == null)
+            {
+                return false;
+            }
+
+            IntPtr enumerableClass = auraMonoObjectGetClass(enumerableObj);
+            if (enumerableClass == IntPtr.Zero)
+            {
+                return false;
+            }
+
+            this.resortAutoRepairEnumerableGetCount = this.FindAuraMonoMethodOnHierarchy(
+                enumerableClass, "get_Count", 0);
+            this.resortAutoRepairEnumerableGetEnumerator = this.FindAuraMonoMethodOnHierarchy(
+                enumerableClass, "GetEnumerator", 0);
+            return this.resortAutoRepairEnumerableGetCount != IntPtr.Zero
+                && this.resortAutoRepairEnumerableGetEnumerator != IntPtr.Zero
+                && AuraMonoMethodParamCountIs(this.resortAutoRepairEnumerableGetCount, 0U)
+                && AuraMonoMethodParamCountIs(this.resortAutoRepairEnumerableGetEnumerator, 0U);
+        }
+
+        private bool TryResortAutoRepairEnsureEnumeratorMethods(IntPtr enumeratorObj)
+        {
+            if (this.resortAutoRepairEnumeratorMoveNext != IntPtr.Zero
+                && this.resortAutoRepairEnumeratorGetCurrent != IntPtr.Zero
+                && this.resortAutoRepairEnumeratorDispose != IntPtr.Zero)
+            {
+                return AuraMonoMethodParamCountIs(this.resortAutoRepairEnumeratorMoveNext, 0U)
+                    && AuraMonoMethodParamCountIs(this.resortAutoRepairEnumeratorGetCurrent, 0U)
+                    && AuraMonoMethodParamCountIs(this.resortAutoRepairEnumeratorDispose, 0U);
+            }
+
+            if (enumeratorObj == IntPtr.Zero || auraMonoObjectGetClass == null)
+            {
+                return false;
+            }
+
+            IntPtr enumeratorClass = auraMonoObjectGetClass(enumeratorObj);
+            if (enumeratorClass == IntPtr.Zero)
+            {
+                return false;
+            }
+
+            this.resortAutoRepairEnumeratorMoveNext = this.FindAuraMonoMethodOnHierarchy(
+                enumeratorClass, "MoveNext", 0);
+            this.resortAutoRepairEnumeratorGetCurrent = this.FindAuraMonoMethodOnHierarchy(
+                enumeratorClass, "get_Current", 0);
+            this.resortAutoRepairEnumeratorDispose = this.FindAuraMonoMethodOnHierarchy(
+                enumeratorClass, "Dispose", 0);
+            return this.resortAutoRepairEnumeratorMoveNext != IntPtr.Zero
+                && this.resortAutoRepairEnumeratorGetCurrent != IntPtr.Zero
+                && this.resortAutoRepairEnumeratorDispose != IntPtr.Zero
+                && AuraMonoMethodParamCountIs(this.resortAutoRepairEnumeratorMoveNext, 0U)
+                && AuraMonoMethodParamCountIs(this.resortAutoRepairEnumeratorGetCurrent, 0U)
+                && AuraMonoMethodParamCountIs(this.resortAutoRepairEnumeratorDispose, 0U);
         }
     }
 }

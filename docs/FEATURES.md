@@ -2577,7 +2577,8 @@ trigger percent of effective max (default 0 = durability zero only; 100 = any da
 below max), and
 `HomelandSystem.CheckInteractPermission(InteractId.SimulationRepair=988)`. Pieces with
 `SimulationObjectMaintainComponent`, squirrel maintain, reserved assistant maintenance,
-or a refused netId are skipped. Work runs only while
+a refused netId, or a child `MetaPointComponent` whose `OccupyNetId != 0` (someone
+currently occupying a point on the object) are skipped. Work runs only while
 `SimulationModeUtil.IsInResortSimulation` and the matching hotel-role toggle is on.
 Interaction 988 has staminaCost 0. One Repair is in flight at a time.
 `RepairResultEvent` with a non-zero `errorCode` (`RepairBuildItemFailed=91`) moves that
