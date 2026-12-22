@@ -59,8 +59,10 @@ One job, each step skipped when its result is already on disk:
 2. **Adopt or clear what is already installed.** A doorstop-style BepInEx install or a MelonLoader
    one boots from inside `il2cpp_init`, before the injection, and the bootstrap will not start a
    second runtime in one process — so an existing install replaces this launcher rather than
-   coexisting with it. A BepInEx tree is *moved* into storage, interop and all; MelonLoader is
-   removed. Never without a modal yes.
+   coexisting with it. A BepInEx tree is *moved* into an empty storage tree, interop and all.
+   When storage already holds that tree, the install is *copied* in and files already there stay,
+   so a prepared plugin is not replaced and a missing `unity-libs` or `interop` still arrives.
+   MelonLoader is removed. Never without a modal yes.
 3. **Fetch BepInEx** (online build) or use the archive the user chose (offline build).
 4. **Lay out the storage tree** — see §5. After that, the files the launcher carries — the
    bootstrap, the generator shim and, in the offline build, the mod — are rewritten only when a

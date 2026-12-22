@@ -794,7 +794,8 @@ namespace Bugtopia.Launcher
 
             if (install.BepInExRoot != null)
             {
-                text.Append("\n\n").Append(Localization.T("Move")).Append("\n    ").Append(install.BepInExRoot);
+                text.Append("\n\n").Append(Localization.T(install.CopiesInto(storage) ? "Copy" : "Move"))
+                    .Append("\n    ").Append(install.BepInExRoot);
                 if (install.RuntimeRoot != null)
                     text.Append("\n    ").Append(install.RuntimeRoot);
                 text.Append("\n").Append(Localization.T("into")).Append("\n    ").Append(storage.Root);

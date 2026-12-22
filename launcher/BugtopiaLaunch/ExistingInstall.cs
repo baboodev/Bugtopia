@@ -195,9 +195,19 @@ namespace Bugtopia.Launch
         }
 
         /// <summary>
-        /// Moves one folder, declining rather than merging when the destination already holds files.
-        /// A storage tree that is already laid out is the one the user has been running; silently
-        /// burying it under an older copy would be the wrong way to resolve that.
+        /// True when adopting this install copies into a storage tree that already holds files,
+        /// rather than moving into an empty one. The dialog uses it so it does not say "move".
+        /// </summary>
+        public bool CopiesInto(StorageLayout storage)
+        {
+            return Occupied(BepInExRoot, storage.BepInExRoot) || Occupied(RuntimeRoot, storage.Runtime);
+        }
+
+        /// <summary>
+        /// Moves one folder into an empty destination. When the destination already holds files,
+        /// copies whatever is missing and leaves both trees. Files already in storage stay: that
+        /// tree is the one this launcher prepared, and a whole-tree replace would bury its plugin
+        /// under the older install. The copy is what brings interop and unity-libs across.
         /// </summary>
         private static void MoveTree(string source, string destination, Action<string> log)
         {
@@ -212,7 +222,8 @@ namespace Bugtopia.Launch
 
             if (Directory.Exists(destination) && HasAnyEntry(destination))
             {
-                log("  kept the existing " + destination + " and left " + source + " alone");
+                CopyMissing(source, destination);
+                log("  copied " + source + " -> " + destination + " (files already there were left as they are)");
                 return;
             }
 
@@ -231,6 +242,28 @@ namespace Bugtopia.Launch
             }
 
             log("  moved " + source + " -> " + destination);
+        }
+
+        private static bool Occupied(string source, string destination)
+        {
+            return source != null && destination != null && !SamePath(source, destination) &&
+                   Directory.Exists(source) && Directory.Exists(destination) && HasAnyEntry(destination);
+        }
+
+        /// <summary>Copies files the destination does not already have. Existing files are not replaced.</summary>
+        private static void CopyMissing(string source, string destination)
+        {
+            Directory.CreateDirectory(destination);
+
+            foreach (string file in Directory.EnumerateFiles(source))
+            {
+                string target = Path.Combine(destination, Path.GetFileName(file));
+                if (!File.Exists(target))
+                    File.Copy(file, target);
+            }
+
+            foreach (string dir in Directory.EnumerateDirectories(source))
+                CopyMissing(dir, Path.Combine(destination, Path.GetFileName(dir)));
         }
 
         private static void CopyTree(string source, string destination)
