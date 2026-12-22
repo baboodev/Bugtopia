@@ -1447,11 +1447,11 @@ namespace Bugtopia.Launcher
                 string.IsNullOrWhiteSpace(settings.BepInExArchive)
                     ? settings.BepInExSource ?? ""
                     : settings.BepInExArchive);
-            w.WriteString("storage", string.IsNullOrWhiteSpace(settings.Storage)
+            w.WriteString("storage", StorageLayout.BaseOf(string.IsNullOrWhiteSpace(settings.Storage)
                 ? LauncherSettings.DefaultStorage
-                : settings.Storage);
+                : settings.Storage));
             w.WriteString("defaultStorage", LauncherSettings.DefaultStorage);
-            // Where this build's tree actually is: the folder above, or the CN build's sibling of it.
+            // Where this build's tree actually is: runtime or runtime-cn under the base above.
             w.WriteString("storageRoot", StorageRoot());
             w.WriteString("version", HeartopiaMod.ModBuildVersion.Display);
             // Both are online-only. Nothing in an offline build can learn about a newer one, and
@@ -1629,18 +1629,18 @@ namespace Bugtopia.Launcher
                     !games.Exists(g => SamePath(g, settings.GameFolder)))
                     games.Add(settings.GameFolder);
 
-                string storageRoot = string.IsNullOrWhiteSpace(settings.Storage)
+                string storageBase = StorageLayout.BaseOf(string.IsNullOrWhiteSpace(settings.Storage)
                     ? LauncherSettings.DefaultStorage
-                    : settings.Storage;
-                LogPack.Write(zipPath, storageRoot, games, Log);
+                    : settings.Storage);
+                LogPack.Write(zipPath, storageBase, games, Log);
             });
         }
 
         private StorageLayout RequireStorage() => new StorageLayout(StorageRoot());
 
         /// <summary>
-        /// Where the build being launched keeps its tree: the chosen folder, or for the CN build the
-        /// sibling <see cref="StorageLayout.RootFor"/> derives from it.
+        /// Where the build being launched keeps its tree: <c>runtime</c> or <c>runtime-cn</c> under
+        /// the base folder <see cref="StorageLayout.RootFor"/> derives from the storage field.
         /// </summary>
         private string StorageRoot()
         {

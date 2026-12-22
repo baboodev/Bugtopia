@@ -70,22 +70,43 @@ namespace Bugtopia.Launch
         public bool HasInterop => File.Exists(InteropHash);
 
         /// <summary>
-        /// The storage root for one build of the game. The global builds share the chosen folder; the
-        /// CN build gets a sibling of it with <c>-cn</c> appended. The interop assemblies are generated
-        /// from one GameAssembly.dll and the two builds do not ship the same one, so a shared tree
-        /// would rebuild them - for minutes - on every switch between the two.
+        /// The storage tree for one build. <paramref name="root"/> is the base folder — the default is
+        /// <c>%LocalLow%\Bugtopia</c> — and the tree is <c>runtime</c> under it, or <c>runtime-cn</c>
+        /// for the CN build. A saved path that already ends in one of those names is the old field
+        /// value and is treated as its parent. The two trees stay apart because each build's interop
+        /// is generated from its own GameAssembly.dll.
         /// </summary>
         public static string RootFor(string root, GameInstall install)
         {
-            if (install == null || install.Edition == GameEdition.Global || string.IsNullOrWhiteSpace(root))
+            if (string.IsNullOrWhiteSpace(root))
+                return root;
+
+            string leaf = install != null && install.Edition == GameEdition.TapTapCn ? "runtime-cn" : "runtime";
+            return Path.Combine(BaseOf(root), leaf);
+        }
+
+        /// <summary>
+        /// The folder the storage field shows. A trailing <c>runtime</c> or <c>runtime-cn</c> is the
+        /// tree, not the base, and is removed.
+        /// </summary>
+        public static string BaseOf(string root)
+        {
+            if (string.IsNullOrWhiteSpace(root))
                 return root;
 
             char[] separators = { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar };
             string full = Path.GetFullPath(root);
             string drive = Path.GetPathRoot(full) ?? "";
             string trimmed = full.TrimEnd(separators);
-            // A drive root has no sibling to have; its CN tree goes inside it instead.
-            return trimmed.Length <= drive.TrimEnd(separators).Length ? Path.Combine(drive, "cn") : trimmed + "-cn";
+            if (trimmed.Length <= drive.TrimEnd(separators).Length)
+                return drive;
+
+            string name = Path.GetFileName(trimmed);
+            if (name.Equals("runtime", StringComparison.OrdinalIgnoreCase) ||
+                name.Equals("runtime-cn", StringComparison.OrdinalIgnoreCase))
+                return Path.GetDirectoryName(trimmed) ?? drive;
+
+            return trimmed;
         }
     }
 }

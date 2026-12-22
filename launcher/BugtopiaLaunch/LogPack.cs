@@ -21,7 +21,7 @@ namespace Bugtopia.Launch
         /// Writes <paramref name="zipPath"/>. Returns how many files went in.
         /// Missing paths are listed in <c>manifest.txt</c> and skipped.
         /// </summary>
-        public static int Write(string zipPath, string storageRoot, IEnumerable<string> gameFolders, Action<string> log)
+        public static int Write(string zipPath, string storageBase, IEnumerable<string> gameFolders, Action<string> log)
         {
             if (string.IsNullOrWhiteSpace(zipPath))
                 throw new ArgumentException("Zip path is required.", nameof(zipPath));
@@ -128,20 +128,14 @@ namespace Bugtopia.Launch
             WantLogsIn(logsDir, "mod/Logs", recurse: false, logsOnly: false);
             WantNewestIn(Path.Combine(logsDir, "archive"), "mod/Logs/archive", ArchiveKeep);
 
-            string globalRoot = string.IsNullOrWhiteSpace(storageRoot) ? KnownPaths.DefaultStorage : storageRoot;
-            WantTree(globalRoot, "runtime");
-            string cnRoot = StorageLayout.RootFor(
-                globalRoot, new GameInstall(globalRoot, GameEdition.TapTapCn, GameInstall.CnProduct));
-            if (!SamePath(cnRoot, globalRoot))
-                WantTree(cnRoot, "runtime-cn");
-
-            void WantTree(string root, string tree)
+            string baseFolder = string.IsNullOrWhiteSpace(storageBase) ? KnownPaths.DefaultStorage : storageBase;
+            foreach (string tree in new[] { "runtime", "runtime-cn" })
             {
-                if (string.IsNullOrWhiteSpace(root) || !Directory.Exists(root))
+                string root = Path.Combine(baseFolder, tree);
+                if (!Directory.Exists(root))
                 {
-                    if (!string.IsNullOrWhiteSpace(root))
-                        missing.Add(root);
-                    return;
+                    missing.Add(root);
+                    continue;
                 }
 
                 WantLogsIn(Path.Combine(root, "bin"), tree + "/bin", recurse: false);
@@ -259,20 +253,6 @@ namespace Bugtopia.Launch
         {
             string name = Path.GetFileName(path);
             return name.EndsWith(".log", StringComparison.OrdinalIgnoreCase);
-        }
-
-        private static bool SamePath(string a, string b)
-        {
-            if (string.IsNullOrWhiteSpace(a) || string.IsNullOrWhiteSpace(b))
-                return false;
-            try
-            {
-                return string.Equals(Path.GetFullPath(a), Path.GetFullPath(b), StringComparison.OrdinalIgnoreCase);
-            }
-            catch (Exception)
-            {
-                return string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
-            }
         }
 
         private static string GameLabel(string folder, int index, HashSet<string> used)

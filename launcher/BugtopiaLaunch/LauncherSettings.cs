@@ -97,7 +97,7 @@ namespace Bugtopia.Launch
         [JsonPropertyName("autoLaunch")]
         public bool AutoLaunch { get; set; } = true;
 
-        /// <summary><c>%LocalLow%\Bugtopia\runtime</c> — beside the mod's own user data.</summary>
+        /// <summary><c>%LocalLow%\Bugtopia</c> — the base; <c>runtime</c> and <c>runtime-cn</c> hang off it.</summary>
         public static string DefaultStorage => KnownPaths.DefaultStorage;
 
         public static string DefaultPath => KnownPaths.LauncherSettingsFile;

@@ -217,11 +217,10 @@ namespace Bugtopia.Launcher.Win32
                 SetButtonText(exGameSelect, CurrentInstallIndex() >= 0 ? InstallOptions()[CurrentInstallIndex()] : S("gameName"));
             Enable(exGameSelect, !busy);
 
-            // The CN build keeps its tree beside the chosen folder: say where, since the field does not.
+            // The field is the base. The build in use gets runtime or runtime-cn under it.
             string storageRoot = S("storageRoot");
-            storageHint = storageRoot.Length > 0 && !string.Equals(storageRoot.TrimEnd('\\'), S("storage").TrimEnd('\\'),
-                                                                   StringComparison.OrdinalIgnoreCase)
-                ? Localization.F("{0} keeps its own copy beside it, in {1} - its game code differs, so the interop assemblies cannot be shared.", S("gameName"), storageRoot)
+            storageHint = storageRoot.Length > 0
+                ? Localization.F("{0} uses {1}.", S("gameName"), storageRoot)
                 : "";
 
             string sourceLead = Localization.T("The Unity.IL2CPP win-x64 archive — the zip as downloaded, or a folder already unpacked from it. ");

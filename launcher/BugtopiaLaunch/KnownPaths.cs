@@ -52,8 +52,11 @@ namespace Bugtopia.Launch
         /// <summary><c>%LocalLow%\Bugtopia</c> — where the mod already keeps its own user data.</summary>
         public static string BugtopiaData => Path.Combine(LocalLow, "Bugtopia");
 
-        /// <summary>The default storage root: <c>%LocalLow%\Bugtopia\runtime</c>.</summary>
-        public static string DefaultStorage => Path.Combine(BugtopiaData, "runtime");
+        /// <summary>
+        /// The default storage base: <c>%LocalLow%\Bugtopia</c>. The tree for a build is
+        /// <c>runtime</c> or <c>runtime-cn</c> under it, chosen by <see cref="StorageLayout.RootFor"/>.
+        /// </summary>
+        public static string DefaultStorage => BugtopiaData;
 
         /// <summary>Where the launcher keeps its own settings and log, beside the mod's data.</summary>
         public static string LauncherSettingsFile => Path.Combine(BugtopiaData, "launcher.json");

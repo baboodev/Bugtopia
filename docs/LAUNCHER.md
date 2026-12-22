@@ -121,7 +121,7 @@ One job, each step skipped when its result is already on disk:
 | Save profiles | `%LocalLow%\xd\Heartopia\XD` | `%LocalLow%\xd\心动小镇\XD` |
 | Server | chosen per profile (`GetRecommendZoneServer_h3995072540` under `HKCU\Software\xd\Heartopia`) | none — one region, no such value; the list is hidden |
 | Started by | the launcher, directly | the TapTap client, through the link above |
-| Storage tree | the chosen folder | its sibling with `-cn` appended — see §5 |
+| Storage tree | `runtime` under the storage base | `runtime-cn` under the same base — see §5 |
 
 The profiles are the same mechanism in both — the `PC` folder, parked siblings, `active_profile.txt`
 — only the product name in the path differs, since it is Unity's `persistentDataPath`.
@@ -149,7 +149,7 @@ the real check happens in the generator on the next launch.
 
 ## 5. Storage tree
 
-Default `%LocalLow%\Bugtopia\runtime`, chosen in the launcher. Its shape is forced, not designed:
+Default tree `%LocalLow%\Bugtopia\runtime`. Its shape is forced, not designed:
 BepInEx derives its root from the **grandparent of the preloader DLL** and hangs everything off it.
 
 ```
@@ -168,11 +168,13 @@ runtime/
 
 Deleting `runtime/` undoes the whole installation.
 
-The TapTap CN build gets a tree of its own beside the chosen one — `runtime-cn` for the default, or
-`<chosen>-cn` (`<drive>:\cn` for a drive root). The interop assemblies are generated from one
-`GameAssembly.dll`, and the CN build does not ship the global one's, so a shared tree would have the
-generator rebuild them, for minutes, on every switch between the two. Each tree is prepared from the
-same BepInEx source; expert mode says where the CN one is under the storage field.
+The storage field is the base, `%LocalLow%\Bugtopia` unless another folder is chosen. The global
+build uses `runtime` under that base and the TapTap CN build uses `runtime-cn`. A path saved by an
+older launcher that already ends in `runtime` or `runtime-cn` is read as the base above it. The
+interop assemblies are generated from one `GameAssembly.dll`, and the CN build does not ship the
+global one's, so a shared tree would have the generator rebuild them, for minutes, on every switch
+between the two. Each tree is prepared from the same BepInEx source; the line under the storage
+field names the tree for the build currently selected.
 
 ---
 
@@ -342,8 +344,8 @@ window opens still leaves an account of it. Those lines, and the expert log box 
 are English regardless of the window language.
 
 Expert mode has **Collect logs**. It asks where to save `bugtopia_logs.zip` and packs every log
-the launcher, BepInEx and the mod have written: `launcher.log`, the chosen storage tree and its
-CN sibling (`runtime` / `runtime-cn` for the default), `%LocalLow%\Bugtopia\Logs` and the 100 newest
+the launcher, BepInEx and the mod have written: `launcher.log`, both `runtime` and `runtime-cn`
+trees, `%LocalLow%\Bugtopia\Logs` and the 100 newest
 files in `Logs\archive\`, Unity `Player.log` for both game editions, and any leftover
 `BepInEx\*.log` in a detected game folder. Crash dumps (`*.dmp`) are left out. `manifest.txt` in
 the zip lists what was packed, missing, or unreadable.
