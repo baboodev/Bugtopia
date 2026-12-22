@@ -17,7 +17,7 @@ namespace Bugtopia.Launcher.Win32
                           IdStorageBrowse = 125, IdStorageDefault = 126,
                           IdProfile = 129, IdProfileCreate = 130, IdServer = 131, IdProfileOk = 132, IdProfileCancel = 133,
                           IdModVersion = 134, IdModLoad = 135, IdModInstall = 136, IdForce = 137, IdPrepare = 138, IdGenerate = 139,
-                          IdExGameSelect = 140;
+                          IdExGameSelect = 140, IdCollectLogs = 142;
 
         /// <summary>input[type=text] and #log: rgba(15,23,42,0.6) over the card, flattened so a text box can use it as its brush.</summary>
         private const uint FieldBg = 0x0e1628;
@@ -49,7 +49,7 @@ namespace Bugtopia.Launcher.Win32
 
         private Button exGameSelect, exDetect, exBrowseGame, sourceZip, sourceFolder, dlBepInEx, storageBrowse, storageDefault,
                        profileSelect, profileCreate, serverSelect, profileOk, profileCancel, modSelect, modLoad,
-                       modInstall, force, prepare, generate;
+                       modInstall, force, prepare, generate, collectLogs;
 
         private bool newProfileShown;
         private bool profilesAvailable;
@@ -111,6 +111,7 @@ namespace Bugtopia.Launcher.Win32
             force = AddButton(IdForce, ButtonKind.Checkbox, Localization.T("Force regenerate"));
             prepare = AddButton(IdPrepare, ButtonKind.SecondaryLarge, Localization.T("Prepare"));
             generate = AddButton(IdGenerate, ButtonKind.SecondaryLarge, Localization.T("Generate interop"));
+            collectLogs = AddButton(IdCollectLogs, ButtonKind.SecondaryLarge, Localization.T("Collect logs"));
 
             fields = new[] { fieldGame, fieldSource, fieldStorage, fieldNewProfile };
             ExpertFontsChanged();
@@ -136,6 +137,7 @@ namespace Bugtopia.Launcher.Win32
             SetButtonText(force, Localization.T("Force regenerate"));
             SetButtonText(prepare, Localization.T("Prepare"));
             SetButtonText(generate, Localization.T("Generate interop"));
+            SetButtonText(collectLogs, Localization.T("Collect logs"));
             string shown = profileNames.Count == 0 ? Localization.T("No profiles found")
                          : profileNames.Exists(n => n == activeProfile) ? activeProfile
                          : profileNames[0];
@@ -247,6 +249,7 @@ namespace Bugtopia.Launcher.Win32
 
             Enable(prepare, !busy && S("source").Length > 0);
             Enable(generate, !busy && prepared && gameOk);
+            Enable(collectLogs, !busy);
             Enable(dlBepInEx, !busy);
             Enable(sourceZip, !busy);
         }
@@ -401,6 +404,7 @@ namespace Bugtopia.Launcher.Win32
                 case IdStorageDefault: save("storage", S("defaultStorage")); break;
                 case IdModLoad: run("modReleases"); break;
                 case IdPrepare: run("prepare"); break;
+                case IdCollectLogs: run("collectLogs"); break;
 
                 case IdModInstall:
                 {
@@ -626,6 +630,10 @@ namespace Bugtopia.Launcher.Win32
 
             // The banner always speaks in this view.
             y = LayoutBanner(y, padX, width) + gap;
+
+            var collectSize = Measure(collectLogs);
+            PlaceScrolled(collectLogs, padX, y, collectSize.Width, collectSize.Height, true);
+            y += collectSize.Height + gap;
 
             // The footer is measured first: the log takes whatever height is left, but never less than 96px.
             var forceSize = Measure(force);

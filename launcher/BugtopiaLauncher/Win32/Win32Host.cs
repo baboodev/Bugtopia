@@ -1585,6 +1585,9 @@ namespace Bugtopia.Launcher.Win32
         public string PickFile(string title, string filterName, string[] extensions) =>
             FileDialogs.PickFile(Hwnd, title, filterName, extensions);
 
+        public string PickSaveFile(string title, string defaultName, string filterName, string[] extensions) =>
+            FileDialogs.PickSave(Hwnd, title, defaultName, filterName, extensions);
+
         /// <summary>The switch between the two views asks for this: the expert view is taller.</summary>
         public void Resize(int width, int height) => PostMessageW(Hwnd, WM_RESIZE_REQUEST, width, height);
 

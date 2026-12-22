@@ -278,6 +278,10 @@ namespace Bugtopia.Launcher
                     RunJob(id, "Generate interop", () => GenerateInterop(force));
                     break;
 
+                case "collectLogs":
+                    CollectLogs(id);
+                    break;
+
                 case "play":
                     // Closes on success only. A launch that failed has something to say, and the
                     // window is the only place it can say it.
@@ -335,7 +339,7 @@ namespace Bugtopia.Launcher
         // Simple mode is sized to what it actually shows, and an online build shows one row more:
         // the mod it fetches rather than carries.
         internal static int WindowHeight(bool expert) =>
-            expert ? 760 : Downloads.PluginFromGitHub ? 690 : 610;
+            expert ? 800 : Downloads.PluginFromGitHub ? 690 : 610;
 
         /// <summary>Which view the window should open in, read before the window exists.</summary>
         internal bool Expert => settings.Expert;
@@ -1588,6 +1592,49 @@ namespace Bugtopia.Launcher
         }
 
         // ---- helpers ---------------------------------------------------------
+
+        /// <summary>
+        /// Asks where to write the zip on this thread, then packs on a worker. The dialog is
+        /// modal and STA; the copy itself can wait on a log the game still holds open.
+        /// Cancel is not a failure: the window stays as it was.
+        /// </summary>
+        private void CollectLogs(string id)
+        {
+            if (busy)
+            {
+                Fail(id, "Another operation is still running.");
+                return;
+            }
+
+            string dest = dialogs.PickSaveFile("Save logs", LogPack.DefaultFileName, "Zip archives", new[] { "zip" });
+            if (string.IsNullOrEmpty(dest))
+            {
+                Reply(id, WriteState);
+                return;
+            }
+
+            if (!dest.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+                dest += ".zip";
+
+            string zipPath = dest;
+            RunJob(id, "Collect logs", () =>
+            {
+                var games = new List<string>();
+                foreach (GameInstall install in installs)
+                {
+                    if (!string.IsNullOrWhiteSpace(install.Folder))
+                        games.Add(install.Folder);
+                }
+                if (!string.IsNullOrWhiteSpace(settings.GameFolder) &&
+                    !games.Exists(g => SamePath(g, settings.GameFolder)))
+                    games.Add(settings.GameFolder);
+
+                string storageRoot = string.IsNullOrWhiteSpace(settings.Storage)
+                    ? LauncherSettings.DefaultStorage
+                    : settings.Storage;
+                LogPack.Write(zipPath, storageRoot, games, Log);
+            });
+        }
 
         private StorageLayout RequireStorage() => new StorageLayout(StorageRoot());
 

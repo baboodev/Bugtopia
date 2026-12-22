@@ -5,6 +5,7 @@ namespace Bugtopia.Launcher
     {
         string PickFolder(string title, string current);
         string PickFile(string title, string filterName, string[] extensions);
+        string PickSaveFile(string title, string defaultName, string filterName, string[] extensions);
 
         /// <summary>Resizes the window, for the switch between the simple and expert views.</summary>
         void Resize(int width, int height);

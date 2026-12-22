@@ -341,6 +341,13 @@ The launcher writes every line it shows to its own file first, so a launcher tha
 window opens still leaves an account of it. Those lines, and the expert log box that mirrors them,
 are English regardless of the window language.
 
+Expert mode has **Collect logs**. It asks where to save `bugtopia_logs.zip` and packs every log
+the launcher, BepInEx and the mod have written: `launcher.log`, the chosen storage tree and its
+CN sibling (`runtime` / `runtime-cn` for the default), `%LocalLow%\Bugtopia\Logs` and the 100 newest
+files in `Logs\archive\`, Unity `Player.log` for both game editions, and any leftover
+`BepInEx\*.log` in a detected game folder. Crash dumps (`*.dmp`) are left out. `manifest.txt` in
+the zip lists what was packed, missing, or unreadable.
+
 ---
 
 ## 11. Traps
