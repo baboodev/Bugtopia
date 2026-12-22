@@ -132,6 +132,11 @@ namespace HeartopiaMod
             public GameObject ResortRepairStatusLabel;
             public string ResortRepairStatusShown;
 
+            // -------- Resort Shop Price Sort --------
+            public Toggle ResortShopPriceSortToggle;
+            public GameObject ResortShopPriceSortStatusLabel;
+            public string ResortShopPriceSortStatusShown;
+
             // -------- Carpet Stamp --------
             public GameObject CarpetStatusLabel;
             public string CarpetStatusRaw;        // raw carpetStampStatus reference last composed
@@ -163,7 +168,7 @@ namespace HeartopiaMod
         // Lights section was inserted above the carpet block (a fixed-height 156px block:
         // header/hint/slider-row/buttons/status). Every fixed-height insert only shifts this
         // constant and the four carpet chrome positions; the relayout never moves the regions.
-        private const float UguiExtraCarpetRowsTopY = 796f;
+        private const float UguiExtraCarpetRowsTopY = 902f;
 
         // ----------------------------------------------------------------------------------------
         // Builder
@@ -360,32 +365,52 @@ namespace HeartopiaMod
                 handle.ResortRepairStatusShown, 13f);
             PlaceUguiTopLeft(handle.ResortRepairStatusLabel, 8f, 656f, panelW, 20f);
 
+            // ==================== Part 2e — Resort Shop Price Sort ====================
+            GameObject resortShopSortHeader = this.CreateUguiLabel(scrollContent, "ResortShopPriceSortHeader",
+                this.L("Resort Shop Price Sort"), 14f, headerColor, false);
+            this.TrySetUguiLabelBold(resortShopSortHeader);
+            PlaceUguiTopLeft(resortShopSortHeader, 8f, 682f, 460f, 24f);
+
+            GameObject resortShopSortHint = this.CreateUguiBodyLabel(scrollContent, "ResortShopPriceSortHint",
+                this.L("Sort the resort build shop by the price shown on each card, unlocked first."), 13f);
+            PlaceUguiTopLeft(resortShopSortHint, 8f, 710f, panelW, 20f);
+
+            handle.ResortShopPriceSortToggle = this.CreateUguiCheckbox(scrollContent, "ResortShopPriceSortToggle",
+                this.L("Sort resort shop by price"), this.simulationShopPriceSortEnabled,
+                new System.Action<bool>(this.SetSimulationShopPriceSortEnabled));
+            PlaceUguiTopLeft(handle.ResortShopPriceSortToggle.gameObject, 8f, 734f, panelW, 24f);
+
+            handle.ResortShopPriceSortStatusShown = this.LF("Status: {0}", this.GetSimulationShopPriceSortStatus());
+            handle.ResortShopPriceSortStatusLabel = this.CreateUguiBodyLabel(scrollContent, "ResortShopPriceSortStatus",
+                handle.ResortShopPriceSortStatusShown, 13f);
+            PlaceUguiTopLeft(handle.ResortShopPriceSortStatusLabel, 8f, 762f, panelW, 20f);
+
             // ==================== Part 3 — Carpet Stamp ====================
 
             // CarpetStampFeature.cs:470-472.
             GameObject carpetHeader = this.CreateUguiLabel(scrollContent, "CarpetHeader",
                 this.L("Carpet Stamp (Slippery Rug)"), 14f, headerColor, false);
             this.TrySetUguiLabelBold(carpetHeader);
-            PlaceUguiTopLeft(carpetHeader, 8f, 682f, 460f, 24f);
+            PlaceUguiTopLeft(carpetHeader, 8f, 788f, 460f, 24f);
 
             // :475 — a plain default GUI.Label → kit body label (the Radar credits mapping).
             GameObject carpetHint = this.CreateUguiBodyLabel(scrollContent, "CarpetHint",
                 this.L("Scan party carpets on the map, send a single step-on (server speed buff)."), 13f);
-            PlaceUguiTopLeft(carpetHint, 8f, 710f, panelW, 20f);
+            PlaceUguiTopLeft(carpetHint, 8f, 816f, panelW, 20f);
 
             // :478-483 primary Scan / :485 plain-button Step On Nearest → Secondary tier.
             GameObject scanButton = this.CreateUguiPrimaryButton(scrollContent, "ScanCarpetsButton",
                 this.L("Scan Carpets"), new System.Action(this.OnUguiExtraCarpetScanClicked));
-            PlaceUguiTopLeft(scanButton, 8f, 734f, 200f, 30f);
+            PlaceUguiTopLeft(scanButton, 8f, 840f, 200f, 30f);
             GameObject stepNearestButton = this.CreateUguiSecondaryButton(scrollContent, "StepOnNearestButton",
                 this.L("Step On Nearest"), new System.Action(this.OnUguiExtraCarpetStepOnNearestClicked));
-            PlaceUguiTopLeft(stepNearestButton, 218f, 734f, 200f, 30f);
+            PlaceUguiTopLeft(stepNearestButton, 218f, 840f, 200f, 30f);
 
             // :514 — live status line ("Status: " prefix is a source literal).
             handle.CarpetStatusRaw = this.carpetStampStatus;
             handle.CarpetStatusLabel = this.CreateUguiBodyLabel(scrollContent, "CarpetStatus",
                 "Status: " + this.carpetStampStatus, 13f);
-            PlaceUguiTopLeft(handle.CarpetStatusLabel, 8f, 770f, panelW, 20f);
+            PlaceUguiTopLeft(handle.CarpetStatusLabel, 8f, 876f, panelW, 20f);
 
             // :548-551 — overflow label (position/visibility owned by the relayout).
             handle.CarpetOverflowLabel = this.CreateUguiBodyLabel(scrollContent, "CarpetOverflow", "", 13f);
@@ -551,6 +576,7 @@ namespace HeartopiaMod
             this.SyncUguiToggleFromField(handle.ResortLandToggle, this.resortAutoConfirmLandEnabled);
             this.SyncUguiToggleFromField(handle.ResortRepairToggle, this.resortAutoRepairEnabled);
             this.SyncUguiToggleFromField(handle.ResortRepairGuestToggle, this.resortAutoRepairGuestEnabled);
+            this.SyncUguiToggleFromField(handle.ResortShopPriceSortToggle, this.simulationShopPriceSortEnabled);
             if (handle.ResortRepairTriggerSlider != null
                 && Mathf.RoundToInt(handle.ResortRepairTriggerSlider.value) != this.resortAutoRepairTriggerPercent)
             {
@@ -640,6 +666,13 @@ namespace HeartopiaMod
                     {
                         handle.ResortRepairStatusShown = resortRepairStatus;
                         this.SetUguiLabelText(handle.ResortRepairStatusLabel, resortRepairStatus);
+                    }
+
+                    string resortShopSortStatus = this.LF("Status: {0}", this.GetSimulationShopPriceSortStatus());
+                    if (!string.Equals(resortShopSortStatus, handle.ResortShopPriceSortStatusShown, StringComparison.Ordinal))
+                    {
+                        handle.ResortShopPriceSortStatusShown = resortShopSortStatus;
+                        this.SetUguiLabelText(handle.ResortShopPriceSortStatusLabel, resortShopSortStatus);
                     }
                 }
 

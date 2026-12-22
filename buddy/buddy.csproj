@@ -416,6 +416,7 @@
     <Compile Include="FurnitureLightRadiusFeature.cs" />
     <Compile Include="ResortSimulationAutoConfirmFeature.cs" />
     <Compile Include="ResortSimulationAutoRepairFeature.cs" />
+    <Compile Include="SimulationShopPriceSortFeature.cs" />
     <Compile Include="SandRoughSelectHook.cs" />
     <Compile Include="SeaCleanQteFeature.cs" />
     <Compile Include="CleanupBossFeature.cs" />

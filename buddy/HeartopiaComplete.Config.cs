@@ -540,6 +540,8 @@ namespace HeartopiaMod
             this.resortAutoRepairEnabled = config.resortAutoRepairEnabled;
             this.resortAutoRepairGuestEnabled = config.resortAutoRepairGuestEnabled;
             this.resortAutoRepairTriggerPercent = Mathf.Clamp(config.resortAutoRepairTriggerPercent, 0, 100);
+            this.simulationShopPriceSortEnabled = config.simulationShopPriceSortEnabled;
+            simulationShopPriceSortActive = this.simulationShopPriceSortEnabled && simulationShopPriceSortDetour != null;
             try
             {
                 string path = this.GetConfigPath();
@@ -572,6 +574,11 @@ namespace HeartopiaMod
                 if (xml.IndexOf("resortAutoRepairTriggerPercent", StringComparison.Ordinal) < 0)
                 {
                     this.resortAutoRepairTriggerPercent = 0;
+                }
+
+                if (xml.IndexOf("simulationShopPriceSortEnabled", StringComparison.Ordinal) < 0)
+                {
+                    this.simulationShopPriceSortEnabled = false;
                 }
             }
             catch
@@ -1168,6 +1175,7 @@ namespace HeartopiaMod
             data.resortAutoRepairEnabled = this.resortAutoRepairEnabled;
             data.resortAutoRepairGuestEnabled = this.resortAutoRepairGuestEnabled;
             data.resortAutoRepairTriggerPercent = this.resortAutoRepairTriggerPercent;
+            data.simulationShopPriceSortEnabled = this.simulationShopPriceSortEnabled;
 
             data.CustomTeleports = new List<CustomTeleportEntry>();
             foreach (CustomTeleportEntry entry in this.customTeleportList)
@@ -1455,6 +1463,7 @@ namespace HeartopiaMod
                         else if (line.Contains("resortAutoRepairGuestEnabled")) this.resortAutoRepairGuestEnabled = line.IndexOf("true", StringComparison.OrdinalIgnoreCase) >= 0 || GetJsonInt(line, "\"resortAutoRepairGuestEnabled\":") != 0;
                         else if (line.Contains("resortAutoRepairTriggerPercent")) this.resortAutoRepairTriggerPercent = Mathf.Clamp(GetJsonInt(line, "\"resortAutoRepairTriggerPercent\":"), 0, 100);
                         else if (line.Contains("resortAutoRepairEnabled")) this.resortAutoRepairEnabled = line.IndexOf("true", StringComparison.OrdinalIgnoreCase) >= 0 || GetJsonInt(line, "\"resortAutoRepairEnabled\":") != 0;
+                        else if (line.Contains("simulationShopPriceSortEnabled")) this.simulationShopPriceSortEnabled = line.IndexOf("true", StringComparison.OrdinalIgnoreCase) >= 0 || GetJsonInt(line, "\"simulationShopPriceSortEnabled\":") != 0;
                     }
                     this.ResetNetCookDishLimitToDefault();
                     this.SyncLodOverrideAfterConfigLoad();

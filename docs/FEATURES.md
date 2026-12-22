@@ -62,7 +62,7 @@ Tab index **1** is unused in the main tab bar (historical gap).
 | Homeland Farm | Crop-box farming: auto farm, water/weed/harvest/sow/fertilize in radius, seed/fertilizer selection |
 | Pictures | Decrypt / re-encrypt `ScreenCapture` cache (Photo, Draw, …). Draw files get a color preview via game `ColorLut`; index maps kept in `Draw/.index/` |
 | Extras | Ice skating: network "Perfect Ice Skating" sequences (`IceSkatingSequenceFeature`) + real-time **Auto Ice Skating** bot (`AutoIceSkatingFeature`) |
-| Extra | Open Craft panel; **Clear Missed Calls** — empty the watch's missed-call list (`ClearMissedCallsFeature`); **Analog Move** gamepad-stick → character bridge (`MovementInputFeature`); **Furniture Lights** — radius slider + Turn ON/OFF for every light piece (campfires/lanterns) in the current house, whoever placed it (`FurnitureLightRadiusFeature`); hotkeys **Furniture Lights ON** / **Furniture Lights OFF**; **Carpet Stamp** — scan party carpets + send a single step-on/step-off (`CarpetStampFeature`); **Resort Auto-Confirm** — confirm finished placed-object construction and land/area unlock (`ResortSimulationAutoConfirmFeature`); **Resort Auto-Repair** — repair every eligible damaged object in the current hotel (`ResortSimulationAutoRepairFeature`) |
+| Extra | Open Craft panel; **Clear Missed Calls** — empty the watch's missed-call list (`ClearMissedCallsFeature`); **Analog Move** gamepad-stick → character bridge (`MovementInputFeature`); **Furniture Lights** — radius slider + Turn ON/OFF for every light piece (campfires/lanterns) in the current house, whoever placed it (`FurnitureLightRadiusFeature`); hotkeys **Furniture Lights ON** / **Furniture Lights OFF**; **Carpet Stamp** — scan party carpets + send a single step-on/step-off (`CarpetStampFeature`); **Resort Auto-Confirm** — confirm finished placed-object construction and land/area unlock (`ResortSimulationAutoConfirmFeature`); **Resort Auto-Repair** — repair every eligible damaged object in the current hotel (`ResortSimulationAutoRepairFeature`); **Resort Shop Price Sort** — sort the resort build shop by card price, unlocked first (`SimulationShopPriceSortFeature`) |
 
 **Hobby** (sidebar category immediately after New Features)
 
@@ -2588,6 +2588,21 @@ netId to refused. Heal is a later durability read with `Value >=` effective max.
 when either toggle turns on, and when the trigger percent changes while a toggle is on.
 Homeland auto-repair skips resort-placed items while in the
 resort so the same piece is not sent twice.
+
+---
+
+## New Features — Extra (Resort Shop Price Sort)
+
+**Tab:** New Features → Extra. **Source:** `SimulationShopPriceSortFeature.cs`.
+
+Default-off toggle reorders the Whimsy Resort build shop
+(`SimulationBuildStatusPanel` / `SimulationCatalogPartLogic`). Unlocked items stay
+above locked ones. Inside each group the list is sorted by the card price
+(`SimulationShopModifiers.GetPurchasePrice`) ascending, then the vanilla
+`orderIndex` / `itemStaticId` tie-break. A Mono `NativeDetour` on
+`CompareShopItems` replaces the vanilla comparer used by `GetVisibleItems`. The paint
+page and homeland `BuildStatusPanel` are unchanged. Turning the toggle flips the
+open catalog through `RefreshUI`.
 
 ---
 

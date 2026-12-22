@@ -463,6 +463,8 @@ namespace HeartopiaMod
             this.RegisterWorldReadyCallback(ResortAutoConfirmWorldReadyName, this.TryResortAutoConfirmOnWorldReady);
             // Resort object auto-repair: EventCenter hooks + catch-up of damaged hotel pieces.
             this.RegisterWorldReadyCallback(ResortAutoRepairWorldReadyName, this.TryResortAutoRepairOnWorldReady);
+            // Resort shop catalog: NativeDetour on CompareShopItems for the Extra-tab price sort.
+            this.RegisterWorldReadyCallback(SimulationShopPriceSortWorldReadyName, this.TryInstallSimulationShopPriceSortOnWorldReady);
             // The hook-state report is emitted by the canary itself, alongside every reading it
             // logs — no separate callback, so the two can never drift apart in the log.
         }

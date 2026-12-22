@@ -775,6 +775,8 @@ namespace HeartopiaMod
             public bool resortAutoRepairGuestEnabled = false;
             // Resort repair trigger percent of effective max. Default 0 = durability zero only.
             public int resortAutoRepairTriggerPercent = 0;
+            // Resort shop catalog price sort (SimulationShopPriceSortFeature.cs). Default off.
+            public bool simulationShopPriceSortEnabled = false;
         }
 
     }
