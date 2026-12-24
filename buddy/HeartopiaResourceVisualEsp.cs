@@ -489,6 +489,8 @@ namespace HeartopiaMod
                 case "Snow Pile":
                 // Photographable Roly-Poly Acorn (RolyPolyPhotoMarkerFeature.cs).
                 case "Roly-Poly Acorn":
+                // Current unphotographed Wall-Climbing Santa (SantaPhotoMarkerFeature.cs).
+                case "Santa's Trail":
                     return true;
             }
 

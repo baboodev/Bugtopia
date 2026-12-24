@@ -1121,7 +1121,8 @@ namespace HeartopiaMod
                 || string.Equals(label, "Dog Poop", StringComparison.Ordinal)
                 || string.Equals(label, "Honey Mushroom", StringComparison.Ordinal)
                 || string.Equals(label, "Snow Pile", StringComparison.Ordinal)
-                || string.Equals(label, "Roly-Poly Acorn", StringComparison.Ordinal);
+                || string.Equals(label, "Roly-Poly Acorn", StringComparison.Ordinal)
+                || string.Equals(label, SantaTrailCanonicalLabel, StringComparison.Ordinal);
         }
 
         // Called when the ESP/Game segmented control changes.
@@ -1374,7 +1375,8 @@ namespace HeartopiaMod
                 Vector3 pos = child.position;
                 float distSqr = (pos - camPos).sqrMagnitude;
                 bool rolyPolyAcorn = string.Equals(label, RolyPolyAcornCanonicalLabel, StringComparison.Ordinal);
-                if (cam != null && !rolyPolyAcorn)
+                bool santaTrail = string.Equals(label, SantaTrailCanonicalLabel, StringComparison.Ordinal);
+                if (cam != null && !rolyPolyAcorn && !santaTrail)
                 {
                     float itemMaxDistance = string.Equals(label, "Bubble", StringComparison.Ordinal)
                         ? Mathf.Max(BubbleRadarMaxDistance, maxDistance)
@@ -1393,7 +1395,8 @@ namespace HeartopiaMod
                 if (string.Equals(label, "Bird", StringComparison.Ordinal)
                     || string.Equals(label, "Insect", StringComparison.Ordinal)
                     || string.Equals(label, "Repair Kit", StringComparison.Ordinal)
-                    || string.Equals(label, RolyPolyAcornCanonicalLabel, StringComparison.Ordinal))
+                    || string.Equals(label, RolyPolyAcornCanonicalLabel, StringComparison.Ordinal)
+                    || string.Equals(label, SantaTrailCanonicalLabel, StringComparison.Ordinal))
                 {
                     speciesItemId = this.GetMapSpeciesItemIdForMarker(child.gameObject, metadata, label);
                 }
@@ -1449,7 +1452,8 @@ namespace HeartopiaMod
             {
                 MapTrackCandidate cand = this.mapTrackCandidates[i];
                 bool rolyPolyAcorn = string.Equals(cand.Label, RolyPolyAcornCanonicalLabel, StringComparison.Ordinal);
-                if (!rolyPolyAcorn && acceptedNonRolyPoly >= limit)
+                bool santaTrail = string.Equals(cand.Label, SantaTrailCanonicalLabel, StringComparison.Ordinal);
+                if (!rolyPolyAcorn && !santaTrail && acceptedNonRolyPoly >= limit)
                 {
                     continue;
                 }
@@ -1503,10 +1507,17 @@ namespace HeartopiaMod
                     type = MapTrackTypeFurniture;
                     staticId = cand.SpeciesItemId;
                 }
+                else if (string.Equals(cand.Label, SantaTrailCanonicalLabel, StringComparison.Ordinal)
+                    && cand.SpeciesItemId > 0)
+                {
+                    type = MapTrackTypeFurniture;
+                    staticId = cand.SpeciesItemId;
+                }
                 else if (type == MapTrackTypeNavigationPoint
                     && !string.Equals(cand.Label, "Bubble", StringComparison.Ordinal)
                     && !string.Equals(cand.Label, "Repair Kit", StringComparison.Ordinal)
-                    && !string.Equals(cand.Label, RolyPolyAcornCanonicalLabel, StringComparison.Ordinal))
+                    && !string.Equals(cand.Label, RolyPolyAcornCanonicalLabel, StringComparison.Ordinal)
+                    && !string.Equals(cand.Label, SantaTrailCanonicalLabel, StringComparison.Ordinal))
                 {
                     bool didMatch = this.TryMatchCollectable(cand.Position, out int resStaticId, out int resProduceId, out bool resOnCooldown, out float resMatchSqr);
                     if (didMatch && resOnCooldown && resMatchSqr <= MapResCooldownMatchSqr)
@@ -1654,7 +1665,7 @@ namespace HeartopiaMod
                 this.mapTrackDesiredType[cand.Token] = type;
                 this.mapTrackDesiredStaticId[cand.Token] = staticId;
                 this.mapTrackDesiredTargetNet[cand.Token] = desiredTargetNet;
-                if (!rolyPolyAcorn)
+                if (!rolyPolyAcorn && !santaTrail)
                 {
                     acceptedNonRolyPoly++;
                 }

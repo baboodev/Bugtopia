@@ -3111,6 +3111,7 @@ namespace HeartopiaMod
             this.trackedWildGiftAnimalMarkers.Clear();
             this.trackedRepairKitMarkers.Clear();
             this.trackedRolyPolyMarkers.Clear();
+            this.trackedSantaTrailMarkers.Clear();
             this.ClearHideAndSeekMorphMarkers();
             this.ClearInsectRadarMarkers();
             this.ClearBirdRadarMarkers();

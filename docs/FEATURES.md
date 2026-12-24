@@ -1978,6 +1978,15 @@ See [BACKPACK_AND_ITEMS.md](./BACKPACK_AND_ITEMS.md#pet-feed-detail).
   map each color is a **Furniture**-route track with that entity staticId, ignoring radar distance
   and the nearest-N cap. The row hides when Date 10444 ends. Saved in
   `RadarConfigData.showRolyPolyAcornRadar`. Source: `RolyPolyPhotoMarkerFeature.cs`.
+- **Events → Santa's Trail** (`showSantaTrailRadar`) — while Date **50284** is live and activity
+  **1160** is alive, marks the current unphotographed Wall-Climbing Santa (entities **520830–520832**).
+  The marker stays only when `TryGetPhotoCheckinTarget(1160)` succeeds and
+  `CompletedCount <= CurrentTargetIndex`. Positions come from `ClientLocalEntityManager`
+  `_entityNetIdDic[mapResourceId]` (**11446–11453**), then the session cache, then
+  `MapEntityPointsAsset` `mapPosId` **10604–10611**. ESP label **Santa's Trail**; on the game map
+  the Santa is a **Furniture**-route track with that entity staticId, ignoring radar distance and
+  the nearest-N cap. The row hides when Date 50284 ends or 1160 is no longer alive. Saved in
+  `RadarConfigData.showSantaTrailRadar`. Source: `SantaPhotoMarkerFeature.cs`.
 - **Misc → Dog Poop** — pet droppings (Entity 7100). Not a prefab scan: markers come from the
   `PickableComponent` view scan in `PetPoopFeature.cs` (see Pet Care → Dog poop pickup),
   keyed by netId, named `PetPoopMarker_<netId>` so the radar's per-scan child sweep keeps them.
@@ -2219,6 +2228,14 @@ on the live `PaidResourceStageSystem` source — the same path as the panel clic
 `GroupedMissionClaimCommand` internally. `ReceiveReward` is not sent for these entries. Auto-claim arms
 on world-ready, on `RefreshActivityTasks`, and on `Event<GroupedMissionSnapshotEvent>`. **Claim All Daily**
 is unchanged. Phase quests 7000700–7000717 stay on the existing CanSubmit activity-mission submit.
+
+**Santa's Trail** (SequentialPhotoCheckin, activity 1160): photographing the current Santa is automatic
+(`CompletePhotoCheckinCommand` on the vanilla photo path). Progress rewards **237–244** stay `WaitClaim`
+until claimed on the event page. **Auto-Claim Rewards** takes those nodes through
+`DailyClaimsAutoClaimActivity(1160)` → `ReceiveReward`. Auto-claim arms on world-ready, on
+`UpdateActivityNodesProgress` when `activityId` is 1160, and on `UpdateActivityNodesState` (payload 0;
+the drain still filters 1160). **Claim All Daily** already ReceiveRewards WaitClaim on alive ids,
+including 1160.
 
 When **Auto-Claim Rewards** is on, every CanSubmit Whimsy Resort Business Goal (`TaskSystem.IsSimulationGoalTask`, `SimulationTaskChain` category 0) is submitted through `SubmitGameTaskNetworkCommand.GameTaskId`.
 

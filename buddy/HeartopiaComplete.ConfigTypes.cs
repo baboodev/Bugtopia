@@ -681,6 +681,7 @@ namespace HeartopiaMod
             public bool showPetPoopRadar;
             public bool showSnowPileRadar;
             public bool showRolyPolyAcornRadar;
+            public bool showSantaTrailRadar;
             public bool showOtherPlayersRadar;
             // Enabled festival gather static ids (empty = none). Absent on old configs.
             public List<int> eventGatherRadarEnabledIds = new List<int>();
