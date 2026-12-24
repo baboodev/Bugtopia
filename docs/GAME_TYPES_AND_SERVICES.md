@@ -111,6 +111,7 @@ Reference implementation: `buddy/DailyClaimsFeature.cs` — `TryDailyClaimsAuraM
 | Feature | Read state | Claim action |
 |---------|------------|--------------|
 | Sign-in / activity nodes | `IOperationActivityCenterService.GetAliveActivityIds()` + `GetActivityNodeStateById(id)` | `OperationActivityProtocolMananger.ReceiveReward` or `SendCommand(ClaimActivityNodeRewardWithSelectNetworkCommand)` |
+| Harvest of Gratitude / PaidResource grouped nodes | `PaidResourceStageSystem.TryGetSource` + `IPaidResourceStageSource.Capture` (`Visible`, `Status`, Open stages, WaitClaim nodes) | `IPaidResourceStageSource.TryRequestNodeReward(stageIndex, nodeIndex)` — not `ReceiveReward` |
 | Town guide | `ITownGuidesService.GetAllChapterInfo(List<GuidesChapterInfo>)` | `TownGuidesProtocolManager.GetNodeReward` / `GetChapterReward` or `SendCommand(GetNodeRewardCommand)` |
 | Mail | `IMailClientService.IsAnyRewardable()` / `GetMails()` + `IsMailRewardable(mail)` | `MailProtocolManager.RequestAllRewards` |
 | Mini BP | `BattlePassSystem.GetFreeBattlePassSlots()` / `GetPayBattlePassSlots()` — count `BattlePassSlot.state == CanGet` | `BattlePassProtocolManager.GetAllRewards` |
@@ -130,6 +131,9 @@ Reference implementation: `buddy/DailyClaimsFeature.cs` — `TryDailyClaimsAuraM
 | BP client service | `ClientSystem.BattlePass.BattlePassClientService` |
 | Service locator | `XDTDataAndProtocol.ProtocolService.EcsService` |
 | Activity node enum | `XDT.Scene.Shared.Modules.OperationActivityCenter.ActivityNodeState` (`Lock=0, Unlock=1, WaitClaim=2, Finished=3`) |
+| PaidResource stage system | `XDTLevelAndEntity.GameplaySystem.GameActivity.PaidResourceStageSystem` |
+| PaidResource grouped source | `XDTLevelAndEntity.GameplaySystem.GameActivity.PaidResourceGroupedStageSource` / `IPaidResourceStageSource` |
+| Grouped snapshot event | `ScriptsRefactory.DataAndProtocol.Events.Event<GroupedMissionSnapshotEvent>` |
 | Town guide chapter struct | `XDT.Scene.Shared.Modules.TownGuides.GuidesChapterInfo` |
 | BP slot enum | `XDTGameSystem.GameplaySystem.BattlePass.BattlePassSlotEnum` (`Got=0, CanGet=1, CanNotGet=2, Lock=3`) |
 

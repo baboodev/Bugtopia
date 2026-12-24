@@ -129,6 +129,22 @@ namespace HeartopiaMod
         private readonly HashSet<int> dailyClaimsFriendshipFireActivityIds = new HashSet<int>();
         private bool dailyClaimsFriendshipFireActivityIdsLoaded;
 
+        // Harvest of Gratitude and any other PaidResource grouped progress bar. Nodes are
+        // WaitClaim on PaidResourceGroupedStageSource, claimed by TryRequestNodeReward —
+        // ReceiveReward is the wrong command for these entries. Live/table id 1156 is the
+        // fallback when TableActivityInfos has not loaded yet.
+        private const int DailyClaimsGroupedPaidResourceFallbackActivityId = 1156;
+        private const int DailyClaimsPaidResourceReadStatusReady = 0;
+        private const int DailyClaimsPaidResourceStageStateOpen = 1;
+        private const int DailyClaimsPaidResourceRequestDispatchSent = 0;
+        private readonly HashSet<int> dailyClaimsGroupedPaidResourceActivityIds = new HashSet<int>();
+        private bool dailyClaimsGroupedPaidResourceActivityIdsLoaded;
+        private IntPtr dailyClaimsAuraPaidResourceStageSystemClass = IntPtr.Zero;
+        private readonly List<IntPtr> dailyClaimsGroupedStageBuffer = new List<IntPtr>(4);
+        private readonly List<uint> dailyClaimsGroupedStagePinBuffer = new List<uint>(4);
+        private readonly List<IntPtr> dailyClaimsGroupedNodeBuffer = new List<IntPtr>(8);
+        private readonly List<uint> dailyClaimsGroupedNodePinBuffer = new List<uint>(8);
+
         // Every live puzzle-sign panel (Little Pony, Goat, Sanrio, Little Pony 2026, …) is
         // PuzzleSignActivity, registered under GameActivity(1041), with its own activityId.
         // LittlePonySignWidget.OnClickPuzzle sends UncoverPuzzle; the reward line is ReceiveReward,
@@ -4078,6 +4094,481 @@ namespace HeartopiaMod
 
             this.DailyClaimsEnsureFriendshipFireActivityIds(out _);
             return this.dailyClaimsFriendshipFireActivityIds.Contains(activityId);
+        }
+
+        // ==========================================================================================
+        // Harvest of Gratitude / PaidResource grouped progress-bar nodes
+        //
+        // PaidResourceActivityPartLogic.ClaimNode calls IPaidResourceStageSource.TryRequestNodeReward,
+        // which fills GroupedMissionClaimCommand (PeriodStart, RequestId) internally. ReceiveReward
+        // is the sign-in / activity-node path and is the wrong API for these entries.
+        // ==========================================================================================
+
+        private IntPtr DailyClaimsResolvePaidResourceStageSystemClass()
+        {
+            if (this.dailyClaimsAuraPaidResourceStageSystemClass != IntPtr.Zero)
+            {
+                return this.dailyClaimsAuraPaidResourceStageSystemClass;
+            }
+
+            this.dailyClaimsAuraPaidResourceStageSystemClass = this.FindAuraMonoClassInImages(
+                "XDTLevelAndEntity.GameplaySystem.GameActivity",
+                "PaidResourceStageSystem",
+                DailyClaimsLevelEntityActivityImages);
+            if (this.dailyClaimsAuraPaidResourceStageSystemClass == IntPtr.Zero)
+            {
+                this.dailyClaimsAuraPaidResourceStageSystemClass = this.FindAuraMonoClassByFullNameExhaustive(
+                    "XDTLevelAndEntity.GameplaySystem.GameActivity.PaidResourceStageSystem");
+            }
+
+            return this.dailyClaimsAuraPaidResourceStageSystemClass;
+        }
+
+        private bool TryDailyClaimsGetPaidResourceStageSystem(out IntPtr system, out string status)
+        {
+            system = IntPtr.Zero;
+            status = "PaidResourceStageSystem unavailable";
+            if (!this.EnsureAuraMonoApiReady() || !this.AttachAuraMonoThread())
+            {
+                return false;
+            }
+
+            IntPtr systemClass = this.DailyClaimsResolvePaidResourceStageSystemClass();
+            if (systemClass == IntPtr.Zero)
+            {
+                status = "AuraMono PaidResourceStageSystem class missing";
+                return false;
+            }
+
+            system = this.TryGetAuraMonoDataModuleInstance(systemClass);
+            if (system == IntPtr.Zero)
+            {
+                status = "AuraMono DataModule<PaidResourceStageSystem>.Instance missing";
+                return false;
+            }
+
+            status = "AuraMono PaidResourceStageSystem";
+            return true;
+        }
+
+        private bool DailyClaimsEnsureGroupedPaidResourceActivityIds(out string status)
+        {
+            if (this.dailyClaimsGroupedPaidResourceActivityIdsLoaded
+                && this.dailyClaimsGroupedPaidResourceActivityIds.Count > 0)
+            {
+                status = "cached " + this.dailyClaimsGroupedPaidResourceActivityIds.Count;
+                return true;
+            }
+
+            this.dailyClaimsGroupedPaidResourceActivityIds.Clear();
+            bool walked = this.DailyClaimsForEachTableRow("TableActivityInfos", row =>
+            {
+                if (!this.TryGetMonoStringMember(row, "activityTypeEnum", out string activityType)
+                    || !string.Equals(activityType, "ActiveMissionActivity", StringComparison.Ordinal)
+                    || !this.TryGetMonoStringMember(row, "activityWidget", out string activityWidget)
+                    || !string.Equals(activityWidget, "PaidResourceActivityWidget", StringComparison.Ordinal))
+                {
+                    return;
+                }
+
+                if (this.TryGetMonoInt32Member(row, "id", out int activityId) && activityId > 0)
+                {
+                    this.dailyClaimsGroupedPaidResourceActivityIds.Add(activityId);
+                }
+            }, out status);
+
+            if (!walked)
+            {
+                this.dailyClaimsGroupedPaidResourceActivityIds.Add(DailyClaimsGroupedPaidResourceFallbackActivityId);
+                status = status + "; fallback activityId=" + DailyClaimsGroupedPaidResourceFallbackActivityId;
+            }
+
+            this.dailyClaimsGroupedPaidResourceActivityIdsLoaded = walked
+                || this.dailyClaimsGroupedPaidResourceActivityIds.Count > 0;
+            return this.dailyClaimsGroupedPaidResourceActivityIds.Count > 0;
+        }
+
+        private bool DailyClaimsIsGroupedPaidResourceActivity(int activityId)
+        {
+            if (activityId <= 0)
+            {
+                return false;
+            }
+
+            this.DailyClaimsEnsureGroupedPaidResourceActivityIds(out _);
+            return this.dailyClaimsGroupedPaidResourceActivityIds.Contains(activityId);
+        }
+
+        private unsafe bool DailyClaimsTryPaidResourceTryGetSource(
+            IntPtr system,
+            int activityId,
+            out IntPtr source,
+            out string status)
+        {
+            source = IntPtr.Zero;
+            status = "TryGetSource unavailable";
+            if (system == IntPtr.Zero
+                || activityId <= 0
+                || !this.EnsureAuraMonoApiReady()
+                || !this.AttachAuraMonoThread()
+                || auraMonoRuntimeInvoke == null
+                || auraMonoObjectGetClass == null)
+            {
+                return false;
+            }
+
+            IntPtr method = this.FindAuraMonoMethodOnHierarchy(
+                auraMonoObjectGetClass(system),
+                "TryGetSource",
+                2);
+            if (method == IntPtr.Zero || !AuraMonoMethodParamCountIs(method, 2U))
+            {
+                status = "TryGetSource AuraMono method missing";
+                return false;
+            }
+
+            int id = activityId;
+            IntPtr* sourceSlot = stackalloc IntPtr[1];
+            sourceSlot[0] = IntPtr.Zero;
+            IntPtr* invokeArgs = stackalloc IntPtr[2];
+            invokeArgs[0] = (IntPtr)(&id);
+            invokeArgs[1] = (IntPtr)sourceSlot;
+
+            IntPtr boxed = IntPtr.Zero;
+            if (!TryAuraInvoke(method, system, (IntPtr)invokeArgs, out boxed, out string invokeError))
+            {
+                status = "TryGetSource invoke failed: " + (invokeError ?? string.Empty);
+                return false;
+            }
+
+            if (boxed == IntPtr.Zero || !this.TryUnboxMonoBoolean(boxed, out bool found) || !found)
+            {
+                status = "TryGetSource miss activityId=" + activityId;
+                return false;
+            }
+
+            source = sourceSlot[0];
+            if (source == IntPtr.Zero)
+            {
+                status = "TryGetSource null source activityId=" + activityId;
+                return false;
+            }
+
+            status = "TryGetSource ok";
+            return true;
+        }
+
+        private bool DailyClaimsTryPaidResourceCapture(IntPtr source, out IntPtr snapshot, out string status)
+        {
+            snapshot = IntPtr.Zero;
+            status = "Capture unavailable";
+            if (source == IntPtr.Zero
+                || !this.EnsureAuraMonoApiReady()
+                || !this.AttachAuraMonoThread()
+                || auraMonoRuntimeInvoke == null
+                || auraMonoObjectGetClass == null)
+            {
+                return false;
+            }
+
+            IntPtr method = this.FindAuraMonoMethodOnHierarchy(auraMonoObjectGetClass(source), "Capture", 0);
+            if (method == IntPtr.Zero || !AuraMonoMethodParamCountIs(method, 0U))
+            {
+                status = "Capture AuraMono method missing";
+                return false;
+            }
+
+            if (!TryAuraInvoke(method, source, IntPtr.Zero, out snapshot, out string invokeError)
+                || snapshot == IntPtr.Zero)
+            {
+                status = "Capture invoke failed: " + (invokeError ?? string.Empty);
+                snapshot = IntPtr.Zero;
+                return false;
+            }
+
+            status = "Capture ok";
+            return true;
+        }
+
+        private struct DailyClaimsGroupedPaidResourceNode
+        {
+            public int ActivityId;
+            public int StageIndex;
+            public int NodeIndex;
+        }
+
+        // Pins source/snapshot/stage/node for the walk, then scalarizes WaitClaim pairs.
+        // awaitingSync is true when TryGetSource missed or Capture Status is not Ready.
+        private bool DailyClaimsTryCollectGroupedPaidResourceWaitClaimNodes(
+            List<DailyClaimsGroupedPaidResourceNode> nodes,
+            out bool awaitingSync,
+            out string status)
+        {
+            nodes.Clear();
+            awaitingSync = false;
+            if (!this.DailyClaimsEnsureGroupedPaidResourceActivityIds(out string tableStatus))
+            {
+                status = "grouped PaidResource ids: " + tableStatus;
+                return false;
+            }
+
+            if (!this.TryDailyClaimsGetPaidResourceStageSystem(out IntPtr system, out string systemStatus))
+            {
+                awaitingSync = true;
+                status = systemStatus + " (" + tableStatus + ")";
+                return false;
+            }
+
+            int skipped = 0;
+            uint systemPin = AuraMonoPinNew(system);
+            try
+            {
+            foreach (int activityId in this.dailyClaimsGroupedPaidResourceActivityIds)
+            {
+                if (!this.DailyClaimsTryPaidResourceTryGetSource(system, activityId, out IntPtr source, out string sourceStatus))
+                {
+                    awaitingSync = true;
+                    skipped++;
+                    continue;
+                }
+
+                uint sourcePin = AuraMonoPinNew(source);
+                uint snapshotPin = 0;
+                try
+                {
+                    if (!this.DailyClaimsTryPaidResourceCapture(source, out IntPtr snapshot, out string captureStatus))
+                    {
+                        awaitingSync = true;
+                        skipped++;
+                        continue;
+                    }
+
+                    snapshotPin = AuraMonoPinNew(snapshot);
+                    if (!this.TryGetMonoInt32Member(snapshot, "Status", out int readStatus)
+                        || readStatus != DailyClaimsPaidResourceReadStatusReady)
+                    {
+                        awaitingSync = true;
+                        skipped++;
+                        continue;
+                    }
+
+                    if (!this.TryGetMonoBoolMember(snapshot, "Visible", out bool visible) || !visible)
+                    {
+                        skipped++;
+                        continue;
+                    }
+
+                    if (!this.TryGetMonoObjectMember(snapshot, "Stages", out IntPtr stagesObj)
+                        || stagesObj == IntPtr.Zero)
+                    {
+                        skipped++;
+                        continue;
+                    }
+
+                    uint stagesPin = AuraMonoPinNew(stagesObj);
+                    this.dailyClaimsGroupedStageBuffer.Clear();
+                    this.dailyClaimsGroupedStagePinBuffer.Clear();
+                    try
+                    {
+                        if (!this.TryEnumerateAuraMonoCollectionItems(
+                            stagesObj,
+                            this.dailyClaimsGroupedStageBuffer,
+                            this.dailyClaimsGroupedStagePinBuffer))
+                        {
+                            skipped++;
+                            continue;
+                        }
+
+                        for (int s = 0; s < this.dailyClaimsGroupedStageBuffer.Count; s++)
+                        {
+                            IntPtr stage = this.dailyClaimsGroupedStageBuffer[s];
+                            if (stage == IntPtr.Zero)
+                            {
+                                continue;
+                            }
+
+                            if (!this.TryGetMonoInt32Member(stage, "State", out int stageState)
+                                || stageState != DailyClaimsPaidResourceStageStateOpen)
+                            {
+                                continue;
+                            }
+
+                            int stageIndex = s;
+                            this.TryGetMonoInt32Member(stage, "StageIndex", out stageIndex);
+
+                            if (!this.TryGetMonoObjectMember(stage, "Nodes", out IntPtr nodesObj)
+                                || nodesObj == IntPtr.Zero)
+                            {
+                                continue;
+                            }
+
+                            uint nodesPin = AuraMonoPinNew(nodesObj);
+                            this.dailyClaimsGroupedNodeBuffer.Clear();
+                            this.dailyClaimsGroupedNodePinBuffer.Clear();
+                            try
+                            {
+                                if (!this.TryEnumerateAuraMonoCollectionItems(
+                                    nodesObj,
+                                    this.dailyClaimsGroupedNodeBuffer,
+                                    this.dailyClaimsGroupedNodePinBuffer))
+                                {
+                                    continue;
+                                }
+
+                                for (int n = 0; n < this.dailyClaimsGroupedNodeBuffer.Count; n++)
+                                {
+                                    IntPtr node = this.dailyClaimsGroupedNodeBuffer[n];
+                                    if (node == IntPtr.Zero)
+                                    {
+                                        continue;
+                                    }
+
+                                    if (!this.TryGetMonoObjectMember(node, "State", out IntPtr boxedNodeState)
+                                        || boxedNodeState == IntPtr.Zero
+                                        || !this.TryUnboxMonoInt32(boxedNodeState, out int nodeState)
+                                        || nodeState != DailyClaimsActivityNodeStateWaitClaim)
+                                    {
+                                        continue;
+                                    }
+
+                                    if (this.TryGetMonoBoolMember(node, "IsRequestPending", out bool pending)
+                                        && pending)
+                                    {
+                                        continue;
+                                    }
+
+                                    int nodeIndex = n;
+                                    this.TryGetMonoInt32Member(node, "NodeIndex", out nodeIndex);
+                                    nodes.Add(new DailyClaimsGroupedPaidResourceNode
+                                    {
+                                        ActivityId = activityId,
+                                        StageIndex = stageIndex,
+                                        NodeIndex = nodeIndex
+                                    });
+                                }
+                            }
+                            finally
+                            {
+                                FreeAuraMonoPins(this.dailyClaimsGroupedNodePinBuffer);
+                                this.dailyClaimsGroupedNodeBuffer.Clear();
+                                AuraMonoPinFree(nodesPin);
+                            }
+                        }
+                    }
+                    finally
+                    {
+                        FreeAuraMonoPins(this.dailyClaimsGroupedStagePinBuffer);
+                        this.dailyClaimsGroupedStageBuffer.Clear();
+                        AuraMonoPinFree(stagesPin);
+                    }
+                }
+                finally
+                {
+                    AuraMonoPinFree(snapshotPin);
+                    AuraMonoPinFree(sourcePin);
+                }
+            }
+            }
+            finally
+            {
+                AuraMonoPinFree(systemPin);
+            }
+
+            status = tableStatus + ", waitClaim=" + nodes.Count + ", skipped=" + skipped
+                + ", awaitingSync=" + awaitingSync;
+            return true;
+        }
+
+        private unsafe bool TryClaimDailyClaimsPaidResourceNodeReward(
+            int activityId,
+            int stageIndex,
+            int nodeIndex,
+            out string status)
+        {
+            status = "TryRequestNodeReward unavailable";
+            if (!this.TryDailyClaimsGetPaidResourceStageSystem(out IntPtr system, out string systemStatus))
+            {
+                status = systemStatus;
+                return false;
+            }
+
+            if (!this.DailyClaimsTryPaidResourceTryGetSource(system, activityId, out IntPtr source, out string sourceStatus))
+            {
+                status = sourceStatus;
+                return false;
+            }
+
+            uint sourcePin = AuraMonoPinNew(source);
+            try
+            {
+                IntPtr method = this.FindAuraMonoMethodOnHierarchy(
+                    auraMonoObjectGetClass(source),
+                    "TryRequestNodeReward",
+                    2);
+                if (method == IntPtr.Zero || !AuraMonoMethodParamCountIs(method, 2U))
+                {
+                    status = "TryRequestNodeReward AuraMono method missing";
+                    return false;
+                }
+
+                int stageArg = stageIndex;
+                int nodeArg = nodeIndex;
+                IntPtr* invokeArgs = stackalloc IntPtr[2];
+                invokeArgs[0] = (IntPtr)(&stageArg);
+                invokeArgs[1] = (IntPtr)(&nodeArg);
+                if (!TryAuraInvoke(method, source, (IntPtr)invokeArgs, out IntPtr boxed, out string invokeError)
+                    || boxed == IntPtr.Zero
+                    || !this.TryUnboxMonoInt32(boxed, out int dispatch))
+                {
+                    status = "TryRequestNodeReward invoke failed: " + (invokeError ?? string.Empty);
+                    return false;
+                }
+
+                if (dispatch != DailyClaimsPaidResourceRequestDispatchSent)
+                {
+                    status = "TryRequestNodeReward dispatch=" + dispatch
+                        + " activityId=" + activityId
+                        + " stageIndex=" + stageIndex
+                        + " nodeIndex=" + nodeIndex;
+                    return false;
+                }
+
+                status = "TryRequestNodeReward sent activityId=" + activityId
+                    + " stageIndex=" + stageIndex
+                    + " nodeIndex=" + nodeIndex;
+                return true;
+            }
+            finally
+            {
+                AuraMonoPinFree(sourcePin);
+            }
+        }
+
+        private int DailyClaimsClaimGroupedPaidResourceRewards(out string status, out bool awaitingSync)
+        {
+            awaitingSync = false;
+            List<DailyClaimsGroupedPaidResourceNode> nodes = new List<DailyClaimsGroupedPaidResourceNode>(12);
+            if (!this.DailyClaimsTryCollectGroupedPaidResourceWaitClaimNodes(nodes, out awaitingSync, out status))
+            {
+                return 0;
+            }
+
+            int sent = 0;
+            for (int i = 0; i < nodes.Count; i++)
+            {
+                DailyClaimsGroupedPaidResourceNode node = nodes[i];
+                if (this.TryClaimDailyClaimsPaidResourceNodeReward(
+                    node.ActivityId,
+                    node.StageIndex,
+                    node.NodeIndex,
+                    out _))
+                {
+                    sent++;
+                }
+            }
+
+            status = status + ", sent=" + sent;
+            return sent;
         }
 
         private bool TryClaimDailyClaimsFriendshipFireCommission(

@@ -2210,6 +2210,16 @@ arms on `DataUpdated`/`DataCreated` of `FriendshipFireActivityComponent` and wal
 `RedPointEnum.ChildActivity` nodes whose id is in `TableFriendshipFireConfigs`. Contribution milestones
 on the bottom bar stay on the normal `ReceiveReward` / WaitClaim activity sweep.
 
+**Harvest of Gratitude** (PaidResource grouped progress bar, live/table id 1156): **Auto-Claim Rewards**
+takes Open-stage nodes that are `WaitClaim` and not `IsRequestPending`. Discovery walks
+`TableActivityInfos` rows whose `activityTypeEnum` is `ActiveMissionActivity` and `activityWidget` is
+`PaidResourceActivityWidget` (`PaidResourceGroupedTableSource.IsConfiguredEntry`); 1156 is the fallback
+if that table walk fails. The claim is `IPaidResourceStageSource.TryRequestNodeReward(stageIndex, nodeIndex)`
+on the live `PaidResourceStageSystem` source — the same path as the panel click, which fills
+`GroupedMissionClaimCommand` internally. `ReceiveReward` is not sent for these entries. Auto-claim arms
+on world-ready, on `RefreshActivityTasks`, and on `Event<GroupedMissionSnapshotEvent>`. **Claim All Daily**
+is unchanged. Phase quests 7000700–7000717 stay on the existing CanSubmit activity-mission submit.
+
 When **Auto-Claim Rewards** is on, every CanSubmit Whimsy Resort Business Goal (`TaskSystem.IsSimulationGoalTask`, `SimulationTaskChain` category 0) is submitted through `SubmitGameTaskNetworkCommand.GameTaskId`.
 
 Details and troubleshooting: [BACKPACK_AND_ITEMS.md](./BACKPACK_AND_ITEMS.md#daily-quests-detail).

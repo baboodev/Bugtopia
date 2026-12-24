@@ -206,6 +206,16 @@ namespace HeartopiaMod
             "DataCreated<FriendshipFireActivityComponent>";
         private const float DailyClaimsAutoFriendshipFireMinIntervalSeconds = 3f;
 
+        // Harvest of Gratitude snapshot apply. Event.Value holds lists, so payloadBytes is 0
+        // (the struct exceeds EventPayloadCap). Handler only arms the grouped pending flag.
+        private const string DailyClaimsGroupedMissionSnapshotHookName =
+            "Event<GroupedMissionSnapshotEvent>";
+        private const int DailyClaimsGroupedMissionSnapshotEventBytes = 0;
+        // TryGetSource misses while the grouped session is down or the entry is out of period.
+        // Without this backstop a re-armed pending flag would consume every 0.4 s drain and
+        // starve mail / town guide / catch-up sign-in.
+        private const float DailyClaimsAutoGroupedPaidResourceMinIntervalSeconds = 3f;
+
         private const string DailyClaimsAutoWorldReadyCallbackName = "DailyClaimsAutoClaim";
 
         // One send per tick at this spacing — the same "no burst the game never produces" rule the
@@ -269,6 +279,8 @@ namespace HeartopiaMod
         private float dailyClaimsAutoStickerNextAllowedAt;
         private bool dailyClaimsAutoPendingFriendshipFire;
         private float dailyClaimsAutoFriendshipFireNextAllowedAt;
+        private bool dailyClaimsAutoPendingGroupedPaidResource;
+        private float dailyClaimsAutoGroupedPaidResourceNextAllowedAt;
         private bool dailyClaimsAutoPendingBattlePass;
         private float dailyClaimsAutoBattlePassNextAllowedAt;
         private bool dailyClaimsAutoPendingWhalefall;
@@ -391,18 +403,20 @@ namespace HeartopiaMod
                     DailyClaimsLoopTaskUpdateEventBytes,
                     this.OnDailyClaimsAutoLoopTaskUpdateEvent);
                 bool friendshipFire = this.TryRegisterDailyClaimsFriendshipFireHooks();
+                bool groupedPaidResource = this.TryRegisterDailyClaimsGroupedPaidResourceHook();
 
                 this.dailyClaimsAutoHooksRegistered =
                     redPoint || activityTasks || mail || dream || sticker || battlePass
                     || taskUpdated || seaCycle || socialReport || loopTask || hobby || puzzle
-                    || friendshipFire;
+                    || friendshipFire || groupedPaidResource;
                 this.DailyClaimsLog("auto-claim hooks registered: redPoint=" + redPoint
                     + " activityTasks=" + activityTasks + " mail=" + mail + " dream=" + dream
                     + " sticker=" + sticker + " battlePass=" + battlePass
                     + " taskUpdated=" + taskUpdated + " seaCycle=" + seaCycle
                     + " socialReport=" + socialReport + " loopTask=" + loopTask
                     + " hobby=" + hobby + " puzzle=" + puzzle
-                    + " friendshipFire=" + friendshipFire);
+                    + " friendshipFire=" + friendshipFire
+                    + " groupedPaidResource=" + groupedPaidResource);
 
                 if (!this.dailyClaimsAutoHooksRegistered)
                 {
@@ -410,6 +424,11 @@ namespace HeartopiaMod
                     // catch-up-only forever.
                     return false;
                 }
+            }
+
+            if (!this.gameEventHooksByName.ContainsKey(DailyClaimsGroupedMissionSnapshotHookName))
+            {
+                this.TryRegisterDailyClaimsGroupedPaidResourceHook();
             }
 
             // The pre-login red-point burst is already gone by now (see the file header), so queue a
@@ -448,6 +467,11 @@ namespace HeartopiaMod
             // Friendship Fire ChildActivity dots are computed from the component that syncs at
             // login; DataUpdated has usually already fired before the closed-generic hook exists.
             this.dailyClaimsAutoPendingFriendshipFire = true;
+
+            // Grouped PaidResource snapshot apply is a closed Event<T> whose lists exceed
+            // EventPayloadCap, so the hook only arms a flag. Login sync usually lands before
+            // the hook exists, so world-ready also queues the catch-up pass.
+            this.dailyClaimsAutoPendingGroupedPaidResource = true;
 
             // And for a hobby that was already sitting on enough exp when the session started.
             this.dailyClaimsAutoPendingHobby = true;
@@ -576,6 +600,9 @@ namespace HeartopiaMod
             // Fires on any state change of an operation-activity task, not just "became claimable",
             // so the drain re-checks the state before submitting.
             this.dailyClaimsAutoCatchUpTasks = true;
+            // Quest completion is what unlocks Harvest of Gratitude progress-bar nodes; the
+            // grouped snapshot follows this event.
+            this.dailyClaimsAutoPendingGroupedPaidResource = true;
         }
 
         private void OnDailyClaimsAutoSeaCycleLevelUpdatedEvent(GameEventSnapshot e)
@@ -1284,6 +1311,38 @@ namespace HeartopiaMod
             }
 
             this.dailyClaimsAutoPendingFriendshipFire = true;
+        }
+
+        private bool TryRegisterDailyClaimsGroupedPaidResourceHook()
+        {
+            if (!this.EnsureAuraMonoApiReady() || !this.AttachAuraMonoThread())
+            {
+                return false;
+            }
+
+            IntPtr arg = this.FindAuraMonoClassByFullName(
+                "XDT.Scene.Shared.Modules.OperationActivityCenter.GroupedMissionSnapshotEvent");
+            if (arg == IntPtr.Zero)
+            {
+                return false;
+            }
+
+            return this.TryRegisterDailyClaimsClosedDataHook(
+                "ScriptsRefactory.DataAndProtocol.Events.Event`1",
+                arg,
+                DailyClaimsGroupedMissionSnapshotEventBytes,
+                DailyClaimsGroupedMissionSnapshotHookName,
+                this.OnDailyClaimsAutoGroupedMissionSnapshotEvent);
+        }
+
+        private void OnDailyClaimsAutoGroupedMissionSnapshotEvent(GameEventSnapshot e)
+        {
+            if (!this.dailyClaimsAutoClaimEnabled)
+            {
+                return;
+            }
+
+            this.dailyClaimsAutoPendingGroupedPaidResource = true;
         }
 
         // Lit ChildActivity dots whose id is a FriendshipFire activity. Same shape as the sticker
@@ -2509,6 +2568,27 @@ namespace HeartopiaMod
                 return true;
             }
 
+            if (this.dailyClaimsAutoPendingGroupedPaidResource
+                && Time.realtimeSinceStartup >= this.dailyClaimsAutoGroupedPaidResourceNextAllowedAt)
+            {
+                this.dailyClaimsAutoPendingGroupedPaidResource = false;
+                this.dailyClaimsAutoGroupedPaidResourceNextAllowedAt =
+                    Time.realtimeSinceStartup + DailyClaimsAutoGroupedPaidResourceMinIntervalSeconds;
+                Breadcrumbs.Phase("dc.groupedpaid");
+                int groupedSent = this.DailyClaimsClaimGroupedPaidResourceRewards(
+                    out string groupedStatus,
+                    out bool groupedAwaitingSync);
+                if (groupedAwaitingSync)
+                {
+                    // Source or Capture is not Ready yet; the next snapshot / task refresh retries.
+                    // The interval above keeps that retry from occupying every drain slot.
+                    this.dailyClaimsAutoPendingGroupedPaidResource = true;
+                }
+
+                this.DailyClaimsAutoReport(groupedSent > 0, "harvest of gratitude", groupedStatus);
+                return true;
+            }
+
             if (this.dailyClaimsAutoPendingBattlePass
                 && Time.realtimeSinceStartup >= this.dailyClaimsAutoBattlePassNextAllowedAt)
             {
@@ -2931,6 +3011,12 @@ namespace HeartopiaMod
             for (int i = 0; i < alive.Count; i++)
             {
                 int activityId = alive[i];
+                if (this.DailyClaimsIsGroupedPaidResourceActivity(activityId))
+                {
+                    lines.Add("activityId=" + activityId + " skipped ReceiveReward (grouped PaidResource)");
+                    continue;
+                }
+
                 nodeParts.Clear();
                 if (!this.DailyClaimsTryGetActivityNodeStateNames(binding, activityId, nodeParts, out string nodeStatus))
                 {
@@ -2983,7 +3069,9 @@ namespace HeartopiaMod
             int sent = 0;
             List<string> nodeParts = this.dailyClaimsNodeStateBuffer;
             nodeParts.Clear();
-            if (this.DailyClaimsTryGetActivityNodeStateNames(binding, activityId, nodeParts, out string nodeStatus))
+            string nodeStatus = "grouped PaidResource ReceiveReward skipped";
+            if (!this.DailyClaimsIsGroupedPaidResourceActivity(activityId)
+                && this.DailyClaimsTryGetActivityNodeStateNames(binding, activityId, nodeParts, out nodeStatus))
             {
                 for (int n = 0; n < nodeParts.Count; n++)
                 {
