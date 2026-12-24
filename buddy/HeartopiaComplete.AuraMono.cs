@@ -1879,6 +1879,11 @@ namespace HeartopiaMod
             {
                 imageNames = new[] { "XDTBaseService", "XDTBaseService.dll", "Client", "Client.dll", "Assembly-CSharp", "Assembly-CSharp.dll" };
             }
+            else if (!string.IsNullOrEmpty(nameSpace) && nameSpace.StartsWith("Core.ResourceLoad", StringComparison.Ordinal))
+            {
+                // LoaderManager moved out of XDTLevelAndEntity into XDTDataAndProtocol under Core.ResourceLoad.
+                imageNames = new[] { "XDTDataAndProtocol", "XDTDataAndProtocol.dll", "Client", "Client.dll" };
+            }
             else if (!string.IsNullOrEmpty(nameSpace) && nameSpace.StartsWith("XDTGUI.Module", StringComparison.Ordinal))
             {
                 imageNames = new[] { "XDTLevelAndEntity", "XDTLevelAndEntity.dll", "XDTGameUI", "XDTGameUI.dll", "Client", "Client.dll", "Assembly-CSharp", "Assembly-CSharp.dll" };

@@ -773,19 +773,19 @@ namespace HeartopiaMod
 
             if (this.musicPlayerAudioManagerClass == IntPtr.Zero)
             {
-                IntPtr image = this.FindAuraMonoImage(new[] { "XDTViewBase", "XDTViewBase.dll" });
+                IntPtr image = this.FindAuraMonoImage(new[] { "XDTBaseService", "XDTBaseService.dll" });
                 this.musicPlayerAudioManagerClass = image != IntPtr.Zero
-                    ? auraMonoClassFromName(image, "ScriptsRefactory.ViewBase.Audio", "AudioManager")
+                    ? auraMonoClassFromName(image, "XDTBaseService.Services.Audio", "AudioManager")
                     : IntPtr.Zero;
                 if (this.musicPlayerAudioManagerClass == IntPtr.Zero)
                 {
-                    this.musicPlayerAudioManagerClass = this.FindAuraMonoClassByFullName("ScriptsRefactory.ViewBase.Audio.AudioManager");
+                    this.musicPlayerAudioManagerClass = this.FindAuraMonoClassByFullName("XDTBaseService.Services.Audio.AudioManager");
                 }
             }
 
             if (this.musicPlayerAudioManagerClass == IntPtr.Zero)
             {
-                error = "AudioManager class not found (XDTViewBase image loads in-world)";
+                error = "AudioManager class not found (XDTBaseService image loads in-world)";
                 return false;
             }
 

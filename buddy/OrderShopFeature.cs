@@ -22,11 +22,11 @@ namespace HeartopiaMod
     // "Building Permit: Vibrant Adjustable Window". Cached per id.
     //
     // OPEN PATH: ShopSystem.GeOrderShopMachineState() (1 no order / 2 in transit / 3 arrived) picks
-    // the panel the order machine itself would open (OpenOrderShopPanelCommand), then
-    // UIManager.OpenView(Type, null) — where the machine's own path ends too (OpenInteractPanel ->
-    // G2UOpenInteractPanelEvent -> DefaultModule.NoticeOpen -> PanelDef lookup -> OpenView). None of
-    // the three panels has a PanelLogic, so a bare OpenView is the vanilla path, not an empty shell.
-    // Verified live 2026-09-30, far from the machine.
+    // the panel the order machine itself would open. UIEventBridge.OnShopModuleOpen then starts the
+    // matching PanelLogic: arrived -> StartLogic<OrderShopBuyPanelLogic>(), no order ->
+    // StartLogic<OrderShopItemPanelLogic>(), in transit -> StartLogic<ShowOrderedShopItemPanelLogic>().
+    // All three logics live in XDTGame.UI.Panel. A bare OpenView of the panel Type starts
+    // ImplicitPanelLogic and leaves an empty shell; this path invokes UIManager.StartLogic(Type, Intent).
     //
     // Polled, not event-driven: the only signals are DataUpdated/DataRemoved<SubscriptionComponent>
     // — generic event structs with an empty payload — and the page needs the data only while it is
@@ -470,7 +470,7 @@ namespace HeartopiaMod
         }
 
         // "OPEN ORDER PANEL": the panel the order machine would open right now, from anywhere.
-        // Returns true when OpenView was invoked; `userStatus` is a short plain line for the page.
+        // Returns true when StartLogic was invoked; `userStatus` is a short plain line for the page.
         private bool TryOpenOrderShopPanel(out string userStatus)
         {
             userStatus = this.L("Could not open the order panel — see bugtopia.log.");
@@ -492,13 +492,14 @@ namespace HeartopiaMod
             string panel = state == OrderShopStateArrived
                 ? "OrderShopBuyPanel"
                 : state == OrderShopStateInTransit ? "ShowOrderedShopItemPanel" : "OrderShopItemPanel";
+            string logicTypeName = "XDTGame.UI.Panel." + panel + "Logic";
 
-            bool opened = this.TryOpenAuraPanelByTypeNameViaMono("XDTGame.UI.Panel." + panel, "Opened " + panel + ".");
-            FeatureLog.Life(OrderShopLogTag, "Open order panel: state " + state + " -> " + panel
-                + (opened ? " opened." : " FAILED: " + (this.forceOpenShopStatus ?? "unknown")));
+            bool opened = this.TryStartOrderShopPanelLogicViaUiManager(logicTypeName, out string openError);
+            FeatureLog.Life(OrderShopLogTag, "Open order panel: state " + state + " -> " + logicTypeName
+                + (opened ? " opened." : " FAILED: " + (openError ?? "unknown")));
             if (!opened)
             {
-                FeatureLog.Fail(OrderShopLogTag, "OpenView(" + panel + ") failed: " + (this.forceOpenShopStatus ?? "unknown"));
+                FeatureLog.Fail(OrderShopLogTag, "StartLogic(" + logicTypeName + ") failed: " + (openError ?? "unknown"));
                 return false;
             }
 
@@ -506,6 +507,130 @@ namespace HeartopiaMod
             this.orderShopNextPollAt = 0f;
             userStatus = this.L("Order panel opened.");
             return true;
+        }
+
+        // UIManager.StartLogic(Type, Intent) — the non-generic body of StartLogic<T>().
+        // Inflating the generic and invoking it is unsafe on this Mono. Intent.Get(), no StartArgs,
+        // matching UIEventBridge.OnShopModuleOpen.
+        private unsafe bool TryStartOrderShopPanelLogicViaUiManager(string logicTypeName, out string error)
+        {
+            error = null;
+            IntPtr uiManagerClass = this.FindAuraMonoClassByFullName("XDTGame.Core.UIManager");
+            if (uiManagerClass == IntPtr.Zero)
+            {
+                uiManagerClass = this.FindAuraMonoClassInImages(
+                    "XDTGame.Core",
+                    "UIManager",
+                    new string[] { "XDTGameUI", "XDTGameUI.dll", "XDTLevelAndEntity", "XDTLevelAndEntity.dll", "Client", "Client.dll" });
+            }
+            if (uiManagerClass == IntPtr.Zero)
+            {
+                error = "UIManager class not found.";
+                return false;
+            }
+
+            IntPtr getInstanceMethod = this.FindAuraMonoMethodOnHierarchy(uiManagerClass, "get_Instance", 0);
+            if (getInstanceMethod == IntPtr.Zero)
+            {
+                error = "UIManager.Instance getter not found.";
+                return false;
+            }
+
+            IntPtr startLogicMethod = this.FindAuraMonoMethodOnHierarchy(uiManagerClass, "StartLogic", 2);
+            if (startLogicMethod == IntPtr.Zero)
+            {
+                error = "UIManager.StartLogic(Type, Intent) not found.";
+                return false;
+            }
+
+            IntPtr intentClass = this.FindAuraMonoClassByFullName("XDTGame.Framework.UI.Intent");
+            if (intentClass == IntPtr.Zero)
+            {
+                intentClass = this.FindAuraMonoClassInImages(
+                    "XDTGame.Framework.UI",
+                    "Intent",
+                    new string[] { "XDTGameUI", "XDTGameUI.dll", "Client", "Client.dll" });
+            }
+            if (intentClass == IntPtr.Zero)
+            {
+                error = "Intent class not found.";
+                return false;
+            }
+
+            IntPtr intentGetMethod = this.FindAuraMonoMethodOnHierarchy(intentClass, "Get", 0);
+            if (intentGetMethod == IntPtr.Zero)
+            {
+                error = "Intent.Get() not found.";
+                return false;
+            }
+
+            if (!this.TryCreateAuraMonoSystemTypeObject(logicTypeName, out IntPtr typeObj) || typeObj == IntPtr.Zero)
+            {
+                error = logicTypeName + " Type object not found.";
+                return false;
+            }
+
+            uint typePin = AuraMonoPinNew(typeObj);
+            uint managerPin = 0;
+            uint intentPin = 0;
+            try
+            {
+                IntPtr exc = IntPtr.Zero;
+                IntPtr uiManagerObj = auraMonoRuntimeInvoke(getInstanceMethod, IntPtr.Zero, IntPtr.Zero, ref exc);
+                if (exc != IntPtr.Zero || uiManagerObj == IntPtr.Zero)
+                {
+                    error = "UIManager instance unavailable.";
+                    return false;
+                }
+
+                managerPin = AuraMonoPinNew(uiManagerObj);
+                exc = IntPtr.Zero;
+                IntPtr intentObj = auraMonoRuntimeInvoke(intentGetMethod, IntPtr.Zero, IntPtr.Zero, ref exc);
+                if (exc != IntPtr.Zero)
+                {
+                    error = "Intent.Get() raised an exception.";
+                    return false;
+                }
+                if (intentObj == IntPtr.Zero)
+                {
+                    error = "Intent.Get() returned null.";
+                    return false;
+                }
+
+                intentPin = AuraMonoPinNew(intentObj);
+                IntPtr typeArg = typePin != 0 ? AuraMonoPinTarget(typePin) : typeObj;
+                IntPtr managerArg = managerPin != 0 ? AuraMonoPinTarget(managerPin) : uiManagerObj;
+                IntPtr intentArg = intentPin != 0 ? AuraMonoPinTarget(intentPin) : intentObj;
+                if (typeArg == IntPtr.Zero || managerArg == IntPtr.Zero || intentArg == IntPtr.Zero)
+                {
+                    error = "Order shop arguments lost before StartLogic.";
+                    return false;
+                }
+
+                IntPtr* args = stackalloc IntPtr[2];
+                args[0] = typeArg;
+                args[1] = intentArg;
+                exc = IntPtr.Zero;
+                IntPtr started = auraMonoRuntimeInvoke(startLogicMethod, managerArg, (IntPtr)args, ref exc);
+                if (exc != IntPtr.Zero)
+                {
+                    error = "UIManager.StartLogic(Type, Intent) raised an exception.";
+                    return false;
+                }
+                if (started == IntPtr.Zero)
+                {
+                    error = "UIManager.StartLogic(Type, Intent) returned null.";
+                    return false;
+                }
+
+                return true;
+            }
+            finally
+            {
+                AuraMonoPinFree(intentPin);
+                AuraMonoPinFree(managerPin);
+                AuraMonoPinFree(typePin);
+            }
         }
 
         // "1d 22h 35m" — minute-granular, like the research countdowns.

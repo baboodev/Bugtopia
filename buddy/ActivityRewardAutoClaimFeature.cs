@@ -50,9 +50,9 @@ namespace HeartopiaMod
     // hiding it is the player's call, not a side effect of automation.
     public partial class HeartopiaComplete
     {
-        // `ActivityEventRewardType rewardType` @0. Success-only, and it carries no netId.
+        // `uint activityNetId` @0, `ActivityEventRewardType rewardType` @4. Success-only.
         private const string ActivityRewardRefreshEventName = "XDTDataAndProtocol.Events.ActivityRewardRefreshEvent";
-        private const int ActivityRewardRefreshEventPayloadBytes = 4;
+        private const int ActivityRewardRefreshEventPayloadBytes = 8;
 
         // Re-registration size for the auto-decline half's SelfActivityChangedEvent. EventPayloadCap
         // is 64 and every field we need sits well inside that.
@@ -322,15 +322,21 @@ namespace HeartopiaMod
             return sb.ToString();
         }
 
-        // Server ack. Success-only and it carries no netId, so it settles the oldest job still
-        // waiting on that reward type — jobs are deduped by netId and normally there is exactly one.
+        // Server ack. Success-only. Settle the job whose NetId matches activityNetId AND whose
+        // matching reward type is still waiting. A netId miss does not settle a different job.
         private void OnActivityRewardRefreshEventHook(GameEventSnapshot e)
         {
-            int rewardType = e.ReadInt32(0);
+            uint activityNetId = e.ReadUInt32(0);
+            int rewardType = e.ReadInt32(4);
 
             for (int i = 0; i < this.activityRewardJobs.Count; i++)
             {
                 ActivityRewardJob job = this.activityRewardJobs[i];
+                if (job.NetId != activityNetId)
+                {
+                    continue;
+                }
+
                 if (rewardType == ActivityRewardTypePersonal && job.PersonalSends > 0 && !job.PersonalDone)
                 {
                     job.PersonalDone = true;
@@ -354,7 +360,8 @@ namespace HeartopiaMod
 
             if (MasterLogActivityRewardClaim)
             {
-                ModLogger.Msg("[ActivityReward] ack type=" + rewardType + " matched no live job");
+                ModLogger.Msg("[ActivityReward] ack netId=" + activityNetId
+                    + " type=" + rewardType + " matched no live job");
             }
         }
 

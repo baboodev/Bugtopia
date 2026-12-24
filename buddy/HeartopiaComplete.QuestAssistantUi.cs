@@ -46,7 +46,7 @@ namespace HeartopiaMod
         private float questAssistantCollectMonitorNextCheckAt = 0f;
 
         // TalkToNpc auto-conclude watcher (2026-07-02 follow-up): after "Open dialogue" is clicked and
-        // OpenTaskDialogue succeeds, watches the focused condition's progress for a short bounded window to
+        // the dialogue StartLogic open succeeds, watches the focused condition's progress for a short bounded window to
         // answer empirically whether interacting with the dialogue actually counts toward
         // InteractWithNpc/EnterDialogNode progress (open question -- no server source available, see class
         // comment on QuestAssistantOnTalkToNpcClicked). Separate fields from the Collect monitor --
@@ -1575,9 +1575,9 @@ namespace HeartopiaMod
         }
 
         // Arms the TalkToNpc watcher — called only from QuestAssistantOnTalkToNpcClicked's success
-        // branch (after OpenTaskDialogue actually succeeded). Re-arming while a watch is already
+        // branch (after the dialogue StartLogic open actually succeeded). Re-arming while a watch is already
         // active intentionally OVERWRITES it rather than stacking or refusing: a second successful
-        // OpenTaskDialogue call means the old watch's premise (one dialogue-open action, wait for its
+        // dialogue StartLogic call means the old watch's premise (one dialogue-open action, wait for its
         // effect) is already stale, so continuing to time the OLD watch would attribute any later
         // change to the wrong click. Matches the Collect monitor's own precedent (no re-arm guard).
         private void QuestAssistantArmTalkToNpcMonitor(QuestSnapshot focused)
@@ -1612,7 +1612,7 @@ namespace HeartopiaMod
 
         // Checked from OnUpdate but a no-op unless questAssistantTalkToNpcMonitorActive — see field
         // comment above for why this is safe (only reachable after an explicit button click + a
-        // successful OpenTaskDialogue call this session). Independent of questAssistantCollectMonitorActive
+        // successful dialogue StartLogic call this session). Independent of questAssistantCollectMonitorActive
         // and of questAssistantWindowVisible — this deliberately keeps running even if the Quest Assistant
         // window is hidden mid-watch (OnUpdate gating has zero dependency on window visibility; the only
         // other reader of questAssistantWindowVisible is HeartopiaComplete.CameraInput.cs's unrelated
@@ -2134,7 +2134,7 @@ namespace HeartopiaMod
             // EnterDialogNode (Gossip) quests are credited by the server processing the
             // EnterDialogNode{NodeId} command — the game itself fires it from DialogueNodeNormal as the
             // player taps a dialogue node. Send it directly with the node id from the condition's
-            // typeParam (§52). For these we SKIP OpenTaskDialogue entirely: the credit is the command,
+            // typeParam (§52). For these we SKIP the dialogue StartLogic open entirely: the credit is the command,
             // and opening the panel out-of-band risks the known DialoguePanel-hang (NPC_ACCESS.md).
             int dialogNodeId = this.QuestAssistantActiveDialogNodeId(focused);
             if (dialogNodeId > 0)
@@ -2155,12 +2155,12 @@ namespace HeartopiaMod
                     : ("NPC #" + npcStaticId);
                 if (this.QuestAssistantTryOpenNpcDialogue(focused.TaskNetId, npcNetId, dialogueIsStaticId, dialogueStaticIdOrResId, targetName, out string uiStatus))
                 {
-                    this.QuestAssistantLog("TalkToNpc: OpenTaskDialogue OK dialogueId=" + dialogueStaticIdOrResId + " npcNetId=" + npcNetId + " taskNetId=" + focused.TaskNetId);
+                    this.QuestAssistantLog("TalkToNpc: DialoguePanelLogic StartLogic OK dialogueId=" + dialogueStaticIdOrResId + " npcNetId=" + npcNetId + " taskNetId=" + focused.TaskNetId);
                 }
                 else
                 {
                     // Non-fatal: the RPC (the part that credits progress) is already sent.
-                    this.QuestAssistantLog("TalkToNpc: OpenTaskDialogue FAILED (" + uiStatus + ") — talk RPC already sent, watching progress anyway");
+                    this.QuestAssistantLog("TalkToNpc: DialoguePanelLogic StartLogic FAILED (" + uiStatus + ") — talk RPC already sent, watching progress anyway");
                 }
             }
 
@@ -2822,12 +2822,233 @@ namespace HeartopiaMod
             return true;
         }
 
-        // Class/method pointers only — safe to cache raw (image lifetime). DialoguePanel is under
-        // XDTGame.UI.* — per AGENTS.md §12 ("Harmony on FindLoadedType(XDTGame.UI.*) — UI types often
-        // AuraMono-only"), resolved via AuraMono like the existing craft-panel opener
-        // (AnimalCareFeature.TryOpenCraftPanelViaAuraMonoInteract), not managed FindLoadedType.
+        // Class/method pointers only — safe to cache raw (image lifetime). XDTGame.UI.* types are
+        // AuraMono-only. Live opener is UIEventBridge.OnNpcTaskDialogueOpenRequested: Intent keys
+        // then UIManager.StartLogic(typeof(DialoguePanelLogic), intent). Non-generic StartLogic
+        // (Type, Intent) argc 2 — inflating StartLogic<T> is unsafe on this Mono.
         private IntPtr questAssistantDialoguePanelClass = IntPtr.Zero;
-        private IntPtr questAssistantOpenTaskDialogueMethod = IntPtr.Zero;
+        private IntPtr questAssistantUiManagerClass = IntPtr.Zero;
+        private IntPtr questAssistantUiManagerGetInstanceMethod = IntPtr.Zero;
+        private IntPtr questAssistantUiManagerGetViewMethod = IntPtr.Zero;
+        private IntPtr questAssistantUiManagerStartLogicMethod = IntPtr.Zero;
+        private IntPtr questAssistantIntentClass = IntPtr.Zero;
+        private IntPtr questAssistantIntentGetMethod = IntPtr.Zero;
+        private IntPtr questAssistantIntentAddIntMethod = IntPtr.Zero;
+        private IntPtr questAssistantIntentAddBoolMethod = IntPtr.Zero;
+        private IntPtr questAssistantIntentAddObjectMethod = IntPtr.Zero;
+        private bool questAssistantDialogueOpenApisResolved = false;
+
+        private bool QuestAssistantTryResolveDialogueOpenApis(out string status)
+        {
+            status = "ok";
+            if (this.questAssistantDialogueOpenApisResolved
+                && this.questAssistantUiManagerStartLogicMethod != IntPtr.Zero
+                && this.questAssistantIntentGetMethod != IntPtr.Zero
+                && this.questAssistantIntentAddIntMethod != IntPtr.Zero
+                && this.questAssistantIntentAddBoolMethod != IntPtr.Zero
+                && this.questAssistantIntentAddObjectMethod != IntPtr.Zero
+                && this.questAssistantUiManagerGetInstanceMethod != IntPtr.Zero)
+            {
+                return true;
+            }
+
+            IntPtr uiManagerClass = this.FindAuraMonoClassByFullName("XDTGame.Core.UIManager");
+            if (uiManagerClass == IntPtr.Zero)
+            {
+                uiManagerClass = this.FindAuraMonoClassInImages(
+                    "XDTGame.Core",
+                    "UIManager",
+                    new string[] { "XDTGameUI", "XDTGameUI.dll", "XDTLevelAndEntity", "XDTLevelAndEntity.dll", "Client", "Client.dll" });
+            }
+
+            if (uiManagerClass == IntPtr.Zero)
+            {
+                status = "UIManager class unresolved";
+                return false;
+            }
+
+            IntPtr getInstance = this.FindAuraMonoMethodOnHierarchy(uiManagerClass, "get_Instance", 0);
+            if (getInstance == IntPtr.Zero)
+            {
+                status = "UIManager.get_Instance missing";
+                return false;
+            }
+
+            IntPtr startLogic = this.FindAuraMonoMethodOnHierarchy(uiManagerClass, "StartLogic", 2);
+            if (startLogic == IntPtr.Zero)
+            {
+                status = "UIManager.StartLogic(Type, Intent) missing";
+                return false;
+            }
+
+            IntPtr intentClass = this.FindAuraMonoClassByFullName("XDTGame.Framework.UI.Intent");
+            if (intentClass == IntPtr.Zero)
+            {
+                intentClass = this.FindAuraMonoClassInImages(
+                    "XDTGame.Framework.UI",
+                    "Intent",
+                    new string[] { "XDTGameUI", "XDTGameUI.dll", "Client", "Client.dll" });
+            }
+
+            if (intentClass == IntPtr.Zero)
+            {
+                status = "Intent class unresolved";
+                return false;
+            }
+
+            IntPtr intentGet = this.FindAuraMonoMethodOnHierarchy(intentClass, "Get", 0);
+            IntPtr addInt = this.FindAuraMonoMethodOnHierarchy(intentClass, "AddInt", 2);
+            IntPtr addBool = this.FindAuraMonoMethodOnHierarchy(intentClass, "AddBool", 2);
+            IntPtr addObject = this.FindAuraMonoMethodOnHierarchy(intentClass, "AddObject", 2);
+            if (intentGet == IntPtr.Zero || addInt == IntPtr.Zero || addBool == IntPtr.Zero || addObject == IntPtr.Zero)
+            {
+                status = "Intent.Get/AddInt/AddBool/AddObject missing";
+                return false;
+            }
+
+            IntPtr panelClass = this.FindAuraMonoClassByFullName("XDTGame.UI.Panel.DialoguePanel");
+            if (panelClass == IntPtr.Zero)
+            {
+                panelClass = this.FindAuraMonoClassAcrossLoadedAssemblies("XDTGame.UI.Panel", "DialoguePanel");
+            }
+
+            this.questAssistantUiManagerClass = uiManagerClass;
+            this.questAssistantUiManagerGetInstanceMethod = getInstance;
+            this.questAssistantUiManagerGetViewMethod = this.FindAuraMonoMethodOnHierarchy(uiManagerClass, "GetView", 1);
+            this.questAssistantUiManagerStartLogicMethod = startLogic;
+            this.questAssistantIntentClass = intentClass;
+            this.questAssistantIntentGetMethod = intentGet;
+            this.questAssistantIntentAddIntMethod = addInt;
+            this.questAssistantIntentAddBoolMethod = addBool;
+            this.questAssistantIntentAddObjectMethod = addObject;
+            this.questAssistantDialoguePanelClass = panelClass;
+            this.questAssistantDialogueOpenApisResolved = true;
+            this.QuestAssistantLog("TalkToNpc: UIManager.StartLogic(Type, Intent) + Intent resolved OK");
+            return true;
+        }
+
+        private unsafe bool QuestAssistantTryIntentAddInt(IntPtr intentObj, string key, int value, out string status)
+        {
+            status = "ok";
+            IntPtr keyObj = auraMonoStringNew(this.auraMonoRootDomain, key);
+            if (keyObj == IntPtr.Zero)
+            {
+                status = "Intent key string alloc failed: " + key;
+                return false;
+            }
+
+            uint keyPin = AuraMonoPinNew(keyObj);
+            try
+            {
+                IntPtr keyArg = keyPin != 0 ? AuraMonoPinTarget(keyPin) : keyObj;
+                IntPtr intentArg = intentObj;
+                if (keyArg == IntPtr.Zero || intentArg == IntPtr.Zero)
+                {
+                    status = "Intent.AddInt args lost: " + key;
+                    return false;
+                }
+
+                int localValue = value;
+                IntPtr* args = stackalloc IntPtr[2];
+                args[0] = keyArg;
+                args[1] = (IntPtr)(&localValue);
+                IntPtr exc = IntPtr.Zero;
+                auraMonoRuntimeInvoke(this.questAssistantIntentAddIntMethod, intentArg, (IntPtr)args, ref exc);
+                if (exc != IntPtr.Zero)
+                {
+                    status = "Intent.AddInt(" + key + ") exc=0x" + exc.ToInt64().ToString("X");
+                    return false;
+                }
+
+                return true;
+            }
+            finally
+            {
+                AuraMonoPinFree(keyPin);
+            }
+        }
+
+        private unsafe bool QuestAssistantTryIntentAddBool(IntPtr intentObj, string key, bool value, out string status)
+        {
+            status = "ok";
+            IntPtr keyObj = auraMonoStringNew(this.auraMonoRootDomain, key);
+            if (keyObj == IntPtr.Zero)
+            {
+                status = "Intent key string alloc failed: " + key;
+                return false;
+            }
+
+            uint keyPin = AuraMonoPinNew(keyObj);
+            try
+            {
+                IntPtr keyArg = keyPin != 0 ? AuraMonoPinTarget(keyPin) : keyObj;
+                if (keyArg == IntPtr.Zero || intentObj == IntPtr.Zero)
+                {
+                    status = "Intent.AddBool args lost: " + key;
+                    return false;
+                }
+
+                bool localValue = value;
+                IntPtr* args = stackalloc IntPtr[2];
+                args[0] = keyArg;
+                args[1] = (IntPtr)(&localValue);
+                IntPtr exc = IntPtr.Zero;
+                auraMonoRuntimeInvoke(this.questAssistantIntentAddBoolMethod, intentObj, (IntPtr)args, ref exc);
+                if (exc != IntPtr.Zero)
+                {
+                    status = "Intent.AddBool(" + key + ") exc=0x" + exc.ToInt64().ToString("X");
+                    return false;
+                }
+
+                return true;
+            }
+            finally
+            {
+                AuraMonoPinFree(keyPin);
+            }
+        }
+
+        private unsafe bool QuestAssistantTryIntentAddObject(IntPtr intentObj, string key, IntPtr valueObj, out string status)
+        {
+            status = "ok";
+            IntPtr keyObj = auraMonoStringNew(this.auraMonoRootDomain, key);
+            if (keyObj == IntPtr.Zero)
+            {
+                status = "Intent key string alloc failed: " + key;
+                return false;
+            }
+
+            uint keyPin = AuraMonoPinNew(keyObj);
+            uint valuePin = AuraMonoPinNew(valueObj);
+            try
+            {
+                IntPtr keyArg = keyPin != 0 ? AuraMonoPinTarget(keyPin) : keyObj;
+                IntPtr valueArg = valuePin != 0 ? AuraMonoPinTarget(valuePin) : valueObj;
+                if (keyArg == IntPtr.Zero || intentObj == IntPtr.Zero)
+                {
+                    status = "Intent.AddObject args lost: " + key;
+                    return false;
+                }
+
+                IntPtr* args = stackalloc IntPtr[2];
+                args[0] = keyArg;
+                args[1] = valueArg;
+                IntPtr exc = IntPtr.Zero;
+                auraMonoRuntimeInvoke(this.questAssistantIntentAddObjectMethod, intentObj, (IntPtr)args, ref exc);
+                if (exc != IntPtr.Zero)
+                {
+                    status = "Intent.AddObject(" + key + ") exc=0x" + exc.ToInt64().ToString("X");
+                    return false;
+                }
+
+                return true;
+            }
+            finally
+            {
+                AuraMonoPinFree(valuePin);
+                AuraMonoPinFree(keyPin);
+            }
+        }
 
         private unsafe bool QuestAssistantTryOpenNpcDialogue(uint taskNetId, uint npcNetId, bool isStaticIdArg, int npcStaticId, string targetName, out string status)
         {
@@ -2838,66 +3059,166 @@ namespace HeartopiaMod
                 return false;
             }
 
-            if (this.questAssistantOpenTaskDialogueMethod == IntPtr.Zero)
+            if (!this.QuestAssistantTryResolveDialogueOpenApis(out status))
             {
-                IntPtr cls = this.FindAuraMonoClassByFullName("XDTGame.UI.Panel.DialoguePanel");
-                if (cls == IntPtr.Zero)
-                {
-                    cls = this.FindAuraMonoClassAcrossLoadedAssemblies("XDTGame.UI.Panel", "DialoguePanel");
-                }
-
-                if (cls == IntPtr.Zero)
-                {
-                    status = "DialoguePanel class unresolved";
-                    return false;
-                }
-
-                IntPtr method = this.FindAuraMonoMethodOnHierarchy(cls, "OpenTaskDialogue", 5);
-                if (method == IntPtr.Zero)
-                {
-                    status = "OpenTaskDialogue method missing";
-                    return false;
-                }
-
-                this.questAssistantDialoguePanelClass = cls;
-                this.questAssistantOpenTaskDialogueMethod = method;
-                this.QuestAssistantLog("TalkToNpc: DialoguePanel.OpenTaskDialogue resolved OK");
-            }
-
-            IntPtr nameObj = auraMonoStringNew(this.auraMonoRootDomain, targetName ?? string.Empty);
-            if (nameObj == IntPtr.Zero)
-            {
-                status = "targetName string alloc failed";
                 return false;
             }
 
-            // Argument order/types verified against DialoguePanel.OpenTaskDialogue's real signature
-            // (ilspy-dumps/XDTGameUI/XDTGame.UI.Panel/DialoguePanel.cs) and against the real caller
-            // (NpcComponent.OpenTalkUI, TalkType.task branch) — see class-level comment above.
-            uint localTaskNetId = taskNetId;
-            uint localNpcNetId = npcNetId;
-            bool isStaticId = isStaticIdArg;
-            int localStaticId = npcStaticId;
-            IntPtr* args = stackalloc IntPtr[5];
-            args[0] = (IntPtr)(&localTaskNetId);
-            args[1] = (IntPtr)(&localNpcNetId);
-            args[2] = (IntPtr)(&isStaticId);
-            args[3] = (IntPtr)(&localStaticId);
-            args[4] = nameObj;
-
-            IntPtr exc = IntPtr.Zero;
-            auraMonoRuntimeInvoke(this.questAssistantOpenTaskDialogueMethod, IntPtr.Zero, (IntPtr)args, ref exc);
-            if (exc != IntPtr.Zero)
+            if (!this.TryCreateAuraMonoSystemTypeObject("XDTGame.UI.Logics.Chat.DialoguePanelLogic", out IntPtr logicTypeObj)
+                || logicTypeObj == IntPtr.Zero)
             {
-                status = "OpenTaskDialogue exc=0x" + exc.ToInt64().ToString("X");
+                status = "DialoguePanelLogic Type object unresolved";
                 return false;
             }
 
-            // OpenTaskDialogue itself no-ops (does nothing, no exception) if a DialoguePanel is
-            // already open (M<IUIManager>.Inst.GetView<DialoguePanel>() == null guard) — can't detect
-            // that case from here; if nothing visibly happens in-game, that's the likely reason.
-            status = "invoked, no exception";
-            return true;
+            uint logicTypePin = AuraMonoPinNew(logicTypeObj);
+            uint managerPin = 0;
+            uint panelTypePin = 0;
+            uint intentPin = 0;
+            uint namePin = 0;
+            try
+            {
+                IntPtr exc = IntPtr.Zero;
+                IntPtr uiManagerObj = auraMonoRuntimeInvoke(this.questAssistantUiManagerGetInstanceMethod, IntPtr.Zero, IntPtr.Zero, ref exc);
+                if (exc != IntPtr.Zero || uiManagerObj == IntPtr.Zero)
+                {
+                    status = "UIManager instance unavailable";
+                    return false;
+                }
+
+                managerPin = AuraMonoPinNew(uiManagerObj);
+                IntPtr managerArg = managerPin != 0 ? AuraMonoPinTarget(managerPin) : uiManagerObj;
+                if (managerArg == IntPtr.Zero)
+                {
+                    status = "UIManager instance lost";
+                    return false;
+                }
+
+                // Already-open guard matching UIEventBridge: GetView<DialoguePanel>() == null.
+                // If GetView cannot be resolved or invoked, still attempt StartLogic.
+                if (this.questAssistantUiManagerGetViewMethod != IntPtr.Zero
+                    && this.TryCreateAuraMonoSystemTypeObject("XDTGame.UI.Panel.DialoguePanel", out IntPtr panelTypeObj)
+                    && panelTypeObj != IntPtr.Zero)
+                {
+                    panelTypePin = AuraMonoPinNew(panelTypeObj);
+                    IntPtr panelTypeArg = panelTypePin != 0 ? AuraMonoPinTarget(panelTypePin) : panelTypeObj;
+                    managerArg = managerPin != 0 ? AuraMonoPinTarget(managerPin) : uiManagerObj;
+                    if (panelTypeArg != IntPtr.Zero && managerArg != IntPtr.Zero)
+                    {
+                        IntPtr* getViewArgs = stackalloc IntPtr[1];
+                        getViewArgs[0] = panelTypeArg;
+                        exc = IntPtr.Zero;
+                        IntPtr existingView = auraMonoRuntimeInvoke(
+                            this.questAssistantUiManagerGetViewMethod, managerArg, (IntPtr)getViewArgs, ref exc);
+                        if (exc == IntPtr.Zero && existingView != IntPtr.Zero)
+                        {
+                            status = "already open";
+                            return true;
+                        }
+                    }
+                }
+
+                exc = IntPtr.Zero;
+                IntPtr intentObj = auraMonoRuntimeInvoke(this.questAssistantIntentGetMethod, IntPtr.Zero, IntPtr.Zero, ref exc);
+                if (exc != IntPtr.Zero || intentObj == IntPtr.Zero)
+                {
+                    status = "Intent.Get() failed";
+                    return false;
+                }
+
+                intentPin = AuraMonoPinNew(intentObj);
+                IntPtr intentArg = intentPin != 0 ? AuraMonoPinTarget(intentPin) : intentObj;
+                if (intentArg == IntPtr.Zero)
+                {
+                    status = "Intent lost after Get()";
+                    return false;
+                }
+
+                // Keys and casts match UIEventBridge.OnNpcTaskDialogueOpenRequested / DialoguePanelLogic.OnStart.
+                // Re-read the pinned Intent before each Add*: the previous invoke can move it.
+                intentArg = intentPin != 0 ? AuraMonoPinTarget(intentPin) : intentObj;
+                if (!this.QuestAssistantTryIntentAddInt(intentArg, "type", 6, out status))
+                {
+                    return false;
+                }
+
+                intentArg = intentPin != 0 ? AuraMonoPinTarget(intentPin) : intentObj;
+                if (!this.QuestAssistantTryIntentAddInt(intentArg, "netId", (int)npcNetId, out status))
+                {
+                    return false;
+                }
+
+                intentArg = intentPin != 0 ? AuraMonoPinTarget(intentPin) : intentObj;
+                if (!this.QuestAssistantTryIntentAddInt(intentArg, "taskNetId", (int)taskNetId, out status))
+                {
+                    return false;
+                }
+
+                intentArg = intentPin != 0 ? AuraMonoPinTarget(intentPin) : intentObj;
+                if (!this.QuestAssistantTryIntentAddBool(intentArg, "isStaticId", isStaticIdArg, out status))
+                {
+                    return false;
+                }
+
+                intentArg = intentPin != 0 ? AuraMonoPinTarget(intentPin) : intentObj;
+                if (!this.QuestAssistantTryIntentAddInt(intentArg, "staticIdOrResId", npcStaticId, out status))
+                {
+                    return false;
+                }
+
+                IntPtr nameObj = auraMonoStringNew(this.auraMonoRootDomain, targetName ?? string.Empty);
+                if (nameObj == IntPtr.Zero)
+                {
+                    status = "targetName string alloc failed";
+                    return false;
+                }
+
+                namePin = AuraMonoPinNew(nameObj);
+                IntPtr nameArg = namePin != 0 ? AuraMonoPinTarget(namePin) : nameObj;
+                intentArg = intentPin != 0 ? AuraMonoPinTarget(intentPin) : intentObj;
+                if (!this.QuestAssistantTryIntentAddObject(intentArg, "targetName", nameArg, out status))
+                {
+                    return false;
+                }
+
+                IntPtr logicTypeArg = logicTypePin != 0 ? AuraMonoPinTarget(logicTypePin) : logicTypeObj;
+                managerArg = managerPin != 0 ? AuraMonoPinTarget(managerPin) : uiManagerObj;
+                intentArg = intentPin != 0 ? AuraMonoPinTarget(intentPin) : intentObj;
+                if (logicTypeArg == IntPtr.Zero || managerArg == IntPtr.Zero || intentArg == IntPtr.Zero)
+                {
+                    status = "StartLogic arguments lost";
+                    return false;
+                }
+
+                IntPtr* startArgs = stackalloc IntPtr[2];
+                startArgs[0] = logicTypeArg;
+                startArgs[1] = intentArg;
+                exc = IntPtr.Zero;
+                IntPtr started = auraMonoRuntimeInvoke(
+                    this.questAssistantUiManagerStartLogicMethod, managerArg, (IntPtr)startArgs, ref exc);
+                if (exc != IntPtr.Zero)
+                {
+                    status = "UIManager.StartLogic(Type, Intent) exc=0x" + exc.ToInt64().ToString("X");
+                    return false;
+                }
+
+                if (started == IntPtr.Zero)
+                {
+                    status = "UIManager.StartLogic(Type, Intent) returned null";
+                    return false;
+                }
+
+                status = "invoked, no exception";
+                return true;
+            }
+            finally
+            {
+                AuraMonoPinFree(namePin);
+                AuraMonoPinFree(intentPin);
+                AuraMonoPinFree(panelTypePin);
+                AuraMonoPinFree(managerPin);
+                AuraMonoPinFree(logicTypePin);
+            }
         }
     }
 }

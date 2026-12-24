@@ -623,7 +623,7 @@ namespace HeartopiaMod
                 return;
             }
 
-            if (!this.TrySendVehicleTransformCommand(vehicleNetId, position, yaw, speed))
+            if (!this.TrySendVehicleTransformCommand(vehicleComponentObj, vehicleNetId, position, rotation, yaw, speed))
             {
                 return;
             }

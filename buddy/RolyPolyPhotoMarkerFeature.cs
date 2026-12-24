@@ -180,13 +180,31 @@ namespace HeartopiaMod
         }
 
         // TakingPictureResult carries a Texture2D, so the blittable-size helper cannot
-        // measure it. Size is last live field offset plus the Int64 width.
+        // measure the event. Size is the last live field offset plus that field's width.
         private bool TryMeasureRolyPolyTakingPicturePayload(out int payloadBytes)
         {
             payloadBytes = 0;
             if (this.rolyPolyTakingPictureClass == IntPtr.Zero)
             {
                 return false;
+            }
+
+            if (this.TryGetAuraMonoFieldRawOffset(
+                    this.rolyPolyTakingPictureClass, "capturedCameraRoll", out int rollRaw)
+                && rollRaw >= 0
+                && this.TryMeasureRolyPolyNullableSingleWidth(out int rollWidth)
+                && rollWidth > 0)
+            {
+                payloadBytes = rollRaw + rollWidth;
+                return payloadBytes > 0;
+            }
+
+            if (this.TryGetAuraMonoFieldRawOffset(
+                    this.rolyPolyTakingPictureClass, "photoCheckinTargetId", out int targetRaw)
+                && targetRaw >= 0)
+            {
+                payloadBytes = targetRaw + 4;
+                return payloadBytes > 0;
             }
 
             if (!this.TryGetAuraMonoFieldRawOffset(
@@ -198,6 +216,31 @@ namespace HeartopiaMod
 
             payloadBytes = lastRaw + 8;
             return payloadBytes > 0;
+        }
+
+        // Closed Nullable<float> width from live field offsets. CoreLib uses hasValue;
+        // older Mono uses has_value. Blittable measure walks both declared fields.
+        private bool TryMeasureRolyPolyNullableSingleWidth(out int width)
+        {
+            width = 0;
+            IntPtr coreImage = this.FindAuraMonoImage(
+                new[] { "mscorlib", "mscorlib.dll", "System.Private.CoreLib", "System.Private.CoreLib.dll" });
+            if (coreImage == IntPtr.Zero || auraMonoClassFromName == null)
+            {
+                return false;
+            }
+
+            IntPtr open = auraMonoClassFromName(coreImage, "System", "Nullable`1");
+            IntPtr single = auraMonoClassFromName(coreImage, "System", "Single");
+            if (open == IntPtr.Zero
+                || single == IntPtr.Zero
+                || !this.TryBindAuraMonoGenericClass(open, new[] { single }, out IntPtr closed)
+                || closed == IntPtr.Zero)
+            {
+                return false;
+            }
+
+            return this.TryMeasureAuraMonoBlittableSize(closed, false, out width) && width > 0;
         }
 
         private void OnRolyPolyPhotoMarkerDirty(GameEventSnapshot e)

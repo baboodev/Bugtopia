@@ -23,6 +23,10 @@ namespace HeartopiaMod
         private IntPtr vehicleTeleportTransformMethod;
         private bool vehicleTeleportTransformMethodResolved;
         private bool vehicleTeleportTransformMethodResolveFailed;
+        private IntPtr vehicleTeleportWorldToLocalMethod;
+        private bool vehicleTeleportWorldToLocalResolved;
+        private bool vehicleTeleportWorldToLocalResolveFailed;
+        private bool vehicleTeleportWorldToLocalFailLogged;
 
         private bool TryTeleportVehicleToLocation(Vector3 targetPos, Quaternion? targetRot)
         {
@@ -82,7 +86,8 @@ namespace HeartopiaMod
                 }
             }
 
-            this.TrySendVehicleTransformCommand(vehicleNetId, targetPos, yAxis, 0f);
+            Quaternion sendRot = targetRot.HasValue ? targetRot.Value : Quaternion.Euler(0f, yAxis, 0f);
+            this.TrySendVehicleTransformCommand(vehicleComponentObj, vehicleNetId, targetPos, sendRot, yAxis, 0f);
 
             this.vehicleTeleportComponentCache.Set(vehicleComponentObj);
             this.vehicleTeleportControllerCache.Set(vehicleControllerObj);
@@ -227,7 +232,7 @@ namespace HeartopiaMod
                 this.vehicleTeleportTransformMethod = this.FindVehicleBypassMethod(
                     protocolClass,
                     "VehicleTransform",
-                    4);
+                    6);
             }
 
             this.vehicleTeleportTransformMethodResolved = true;
@@ -240,10 +245,17 @@ namespace HeartopiaMod
             return true;
         }
 
-        // VehicleProtocolManager.VehicleTransform(netId, pos, yAxis, speed) — the same post the game
-        // makes from SelfVehicleController.PostStateCommand. Shared: the teleport warp sends one
-        // (speed 0), noclip streams them at the movement tick rate (NoclipFeature.cs).
-        private unsafe bool TrySendVehicleTransformCommand(uint vehicleNetId, Vector3 position, float yAxis, float vehicleSpeed)
+        // VehicleProtocolManager.VehicleTransform(netId, pos, yAxis, speed, platformNetId, platformVersion)
+        // — the same post the game makes from SelfVehicleController.PostStateCommand. Shared: the
+        // teleport warp sends one (speed 0), noclip streams them at the movement tick rate
+        // (NoclipFeature.cs). Optional Mono parameters still count, so the lookup and invoke use argc 6.
+        private unsafe bool TrySendVehicleTransformCommand(
+            IntPtr vehicleComponentObj,
+            uint vehicleNetId,
+            Vector3 position,
+            Quaternion rotation,
+            float yAxis,
+            float vehicleSpeed)
         {
             if (!this.EnsureAuraMonoApiReady() || !this.AttachAuraMonoThread() || auraMonoRuntimeInvoke == null)
             {
@@ -255,18 +267,235 @@ namespace HeartopiaMod
                 return false;
             }
 
+            uint platformNetId = 0u;
+            uint platformVersion = 0u;
+            this.TryPrepareVehicleTransformPlatformSpace(
+                vehicleComponentObj,
+                ref position,
+                ref rotation,
+                ref yAxis,
+                out platformNetId,
+                out platformVersion);
+
             uint netId = vehicleNetId;
             Vector3 pos = position;
             float axis = yAxis;
             float speed = vehicleSpeed;
+            uint platNetId = platformNetId;
+            uint platVersion = platformVersion;
             IntPtr exc = IntPtr.Zero;
-            IntPtr* args = stackalloc IntPtr[4];
+            IntPtr* args = stackalloc IntPtr[6];
             args[0] = (IntPtr)(&netId);
             args[1] = (IntPtr)(&pos);
             args[2] = (IntPtr)(&axis);
             args[3] = (IntPtr)(&speed);
+            args[4] = (IntPtr)(&platNetId);
+            args[5] = (IntPtr)(&platVersion);
             auraMonoRuntimeInvoke(this.vehicleTeleportTransformMethod, IntPtr.Zero, (IntPtr)args, ref exc);
             return exc == IntPtr.Zero;
+        }
+
+        // Mirrors SelfVehicleController.PostStateCommand: GetDrivingPlatform, read
+        // DrivingPlatformNetId / DrivingPlatformVersion, WorldToLocal when the Hierarchy exists.
+        // Unread ids stay 0. Conversion is skipped (world pose + 0,0) if WorldToLocal cannot run.
+        private void TryPrepareVehicleTransformPlatformSpace(
+            IntPtr vehicleComponentObj,
+            ref Vector3 position,
+            ref Quaternion rotation,
+            ref float yAxis,
+            out uint platformNetId,
+            out uint platformVersion)
+        {
+            platformNetId = 0u;
+            platformVersion = 0u;
+            if (vehicleComponentObj == IntPtr.Zero || auraMonoObjectGetClass == null || auraMonoRuntimeInvoke == null)
+            {
+                return;
+            }
+
+            uint componentPin = AuraMonoPinNew(vehicleComponentObj);
+            uint platformPin = 0u;
+            try
+            {
+                IntPtr componentObj = componentPin != 0u ? AuraMonoPinTarget(componentPin) : vehicleComponentObj;
+                if (componentObj == IntPtr.Zero)
+                {
+                    return;
+                }
+
+                if (!this.TryGetVehicleDrivingPlatform(componentObj, out IntPtr platformObj) || platformObj == IntPtr.Zero)
+                {
+                    return;
+                }
+
+                if (componentPin != 0u)
+                {
+                    IntPtr refreshedComponent = AuraMonoPinTarget(componentPin);
+                    if (refreshedComponent != IntPtr.Zero)
+                    {
+                        componentObj = refreshedComponent;
+                    }
+                }
+
+                platformPin = AuraMonoPinNew(platformObj);
+                if (platformPin != 0u)
+                {
+                    IntPtr pinnedPlatform = AuraMonoPinTarget(platformPin);
+                    if (pinnedPlatform != IntPtr.Zero)
+                    {
+                        platformObj = pinnedPlatform;
+                    }
+                }
+
+                if (!this.TryReadVehicleDrivingPlatformIds(componentObj, out platformNetId, out platformVersion)
+                    || platformNetId == 0u)
+                {
+                    platformNetId = 0u;
+                    platformVersion = 0u;
+                    return;
+                }
+
+                if (platformPin != 0u)
+                {
+                    IntPtr refreshedPlatform = AuraMonoPinTarget(platformPin);
+                    if (refreshedPlatform != IntPtr.Zero)
+                    {
+                        platformObj = refreshedPlatform;
+                    }
+                }
+
+                Vector3 localPos = position;
+                Quaternion localRot = rotation;
+                if (!this.TryInvokeMovePlatformWorldToLocal(platformObj, ref localPos, ref localRot))
+                {
+                    platformNetId = 0u;
+                    platformVersion = 0u;
+                    if (!this.vehicleTeleportWorldToLocalFailLogged)
+                    {
+                        this.vehicleTeleportWorldToLocalFailLogged = true;
+                        ModLogger.Msg("[VehicleTeleport] MovePlatformSpaceUtil.WorldToLocal unavailable; posting world pose with platform ids 0.");
+                    }
+
+                    return;
+                }
+
+                position = localPos;
+                rotation = localRot;
+                yAxis = localRot.eulerAngles.y;
+            }
+            finally
+            {
+                AuraMonoPinFree(platformPin);
+                AuraMonoPinFree(componentPin);
+            }
+        }
+
+        private bool TryGetVehicleDrivingPlatform(IntPtr vehicleComponentObj, out IntPtr platformObj)
+        {
+            platformObj = IntPtr.Zero;
+            IntPtr vehicleClass = auraMonoObjectGetClass(vehicleComponentObj);
+            if (vehicleClass == IntPtr.Zero)
+            {
+                return false;
+            }
+
+            IntPtr getPlatform = this.FindAuraMonoMethodOnHierarchy(vehicleClass, "GetDrivingPlatform", 0);
+            if (getPlatform == IntPtr.Zero)
+            {
+                return false;
+            }
+
+            IntPtr exc = IntPtr.Zero;
+            platformObj = auraMonoRuntimeInvoke(getPlatform, vehicleComponentObj, IntPtr.Zero, ref exc);
+            return exc == IntPtr.Zero;
+        }
+
+        private bool TryReadVehicleDrivingPlatformIds(IntPtr vehicleComponentObj, out uint platformNetId, out uint platformVersion)
+        {
+            platformNetId = 0u;
+            platformVersion = 0u;
+            if (!this.TryGetMonoUInt32Member(vehicleComponentObj, "DrivingPlatformNetId", out platformNetId)
+                && !this.TryGetMonoUInt32Member(vehicleComponentObj, "<DrivingPlatformNetId>k__BackingField", out platformNetId))
+            {
+                return false;
+            }
+
+            if (platformNetId == 0u)
+            {
+                platformVersion = 0u;
+                return true;
+            }
+
+            if (!this.TryGetMonoUInt32Member(vehicleComponentObj, "DrivingPlatformVersion", out platformVersion)
+                && !this.TryGetMonoUInt32Member(vehicleComponentObj, "<DrivingPlatformVersion>k__BackingField", out platformVersion))
+            {
+                platformVersion = 0u;
+            }
+
+            return true;
+        }
+
+        private bool TryEnsureVehicleTeleportWorldToLocalMethod()
+        {
+            if (this.vehicleTeleportWorldToLocalResolved)
+            {
+                return this.vehicleTeleportWorldToLocalMethod != IntPtr.Zero;
+            }
+
+            if (this.vehicleTeleportWorldToLocalResolveFailed)
+            {
+                return false;
+            }
+
+            IntPtr utilClass = this.ResolveVehicleBypassClass(
+                "XDTLevelAndEntity.Gameplay.Component.MovePlatform",
+                "MovePlatformSpaceUtil",
+                VehicleBypassLevelEntityImages,
+                "XDTLevelAndEntity.Gameplay.Component.MovePlatform.MovePlatformSpaceUtil");
+            if (utilClass == IntPtr.Zero)
+            {
+                utilClass = this.FindAuraMonoClassByFullName(
+                    "ScriptsRefactory.LevelAndEntity.Gameplay.Component.MovePlatform.MovePlatformSpaceUtil");
+            }
+
+            if (utilClass != IntPtr.Zero)
+            {
+                this.vehicleTeleportWorldToLocalMethod = this.FindVehicleBypassMethod(utilClass, "WorldToLocal", 3);
+            }
+
+            this.vehicleTeleportWorldToLocalResolved = true;
+            if (this.vehicleTeleportWorldToLocalMethod == IntPtr.Zero)
+            {
+                this.vehicleTeleportWorldToLocalResolveFailed = true;
+                return false;
+            }
+
+            return true;
+        }
+
+        private unsafe bool TryInvokeMovePlatformWorldToLocal(IntPtr platformObj, ref Vector3 position, ref Quaternion rotation)
+        {
+            if (platformObj == IntPtr.Zero || !this.TryEnsureVehicleTeleportWorldToLocalMethod())
+            {
+                return false;
+            }
+
+            Vector3 pos = position;
+            Quaternion rot = rotation;
+            IntPtr exc = IntPtr.Zero;
+            IntPtr* args = stackalloc IntPtr[3];
+            args[0] = platformObj;
+            args[1] = (IntPtr)(&pos);
+            args[2] = (IntPtr)(&rot);
+            auraMonoRuntimeInvoke(this.vehicleTeleportWorldToLocalMethod, IntPtr.Zero, (IntPtr)args, ref exc);
+            if (exc != IntPtr.Zero)
+            {
+                return false;
+            }
+
+            position = pos;
+            rotation = rot;
+            return true;
         }
     }
 }

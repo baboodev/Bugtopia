@@ -131,7 +131,7 @@ namespace HeartopiaMod
                 return false;
             }
 
-            if (!this.TryResolveGameLodService("XDTLevelAndEntity.BaseSystem.RenderingManager.IRenderingSystem",
+            if (!this.TryResolveGameLodService("XDTLevelAndEntity.RenderSystem.IRenderingSystem",
                 out IntPtr renderSystemObj, out uint renderPin, out status))
             {
                 return false;
@@ -200,7 +200,7 @@ namespace HeartopiaMod
                 return;
             }
 
-            if (!this.TryResolveGameLodService("XDTLevelAndEntity.BaseSystem.RenderingManager.IRenderingSystem",
+            if (!this.TryResolveGameLodService("XDTLevelAndEntity.RenderSystem.IRenderingSystem",
                 out IntPtr renderSystemObj, out uint renderPin, out string status))
             {
                 this.gameLodBrgRebuildStatus = status;

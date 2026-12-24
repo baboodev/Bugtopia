@@ -27,6 +27,10 @@ namespace HeartopiaMod
         private const string ResearchGameTimeUtilityTypeName = "XDTDataAndProtocol.ProtocolService.GameTimeUtility";
         private const string ResearchShopPanelTypeName = "XDTGame.UI.Panel.ResearchShopPanel";
         private const string ResearchControlPanelTypeName = "XDTGame.UI.Panel.ResearchControlPanel";
+        // UIEventBridge.OnResearchShopOpen / OnResearchPlatformOpen call StartLogic of these types.
+        // Bare OpenView of the panel Type starts ImplicitPanelLogic and leaves an empty shell.
+        private const string ResearchShopPanelLogicTypeName = "XDTGame.UI.Temp.Logics.Research.ResearchShopPanelLogic";
+        private const string ResearchControlPanelLogicTypeName = "XDTGame.UI.Temp.Logics.Research.ResearchControlPanelLogic";
 
         // EventCenter events dispatched by this tab (namespaces verified in ilspy-dumps).
         private const string ResearchEvInstrumentOpen = "XDTGameSystem.UI.ResearchInstrumentOpenEvent";     // {uint instrumentNetId@0}
@@ -1122,20 +1126,155 @@ namespace HeartopiaMod
 
             this.TryAutoArmResearchSpoofForPanelOpen();
             bool willNre = this.ResearchPanelsWillNreHere(out string nreWarning);
-            if (this.TryOpenAuraPanelByTypeName(panelTypeName, "Opened " + label + "."))
+            string logicTypeName = null;
+            if (string.Equals(panelTypeName, ResearchShopPanelTypeName, StringComparison.Ordinal))
             {
-                this.researchDiagStatus = "OpenView(" + label + ") invoked." + (willNre
+                logicTypeName = ResearchShopPanelLogicTypeName;
+            }
+            else if (string.Equals(panelTypeName, ResearchControlPanelTypeName, StringComparison.Ordinal))
+            {
+                logicTypeName = ResearchControlPanelLogicTypeName;
+            }
+
+            string openError = logicTypeName == null ? "unknown panel type" : null;
+            if (logicTypeName != null && this.TryStartResearchPanelLogicViaUiManager(logicTypeName, out openError))
+            {
+                this.researchDiagStatus = "StartLogic(" + label + ") invoked." + (willNre
                     ? " WARNING: " + nreWarning
                     : string.Empty);
                 this.ResearchLog(this.researchDiagStatus);
-                this.AddMenuNotification(willNre ? "OpenView sent, but the panel will NRE here — stand by the Research Institute." : this.researchDiagStatus,
+                this.AddMenuNotification(willNre ? "StartLogic sent, but the panel will NRE here — stand by the Research Institute." : this.researchDiagStatus,
                     willNre ? new Color(1f, 0.7f, 0.45f) : new Color(0.45f, 0.88f, 1f));
             }
             else
             {
-                this.researchDiagStatus = label + " OpenView failed: " + (this.forceOpenShopStatus ?? "unknown");
+                this.researchDiagStatus = label + " StartLogic failed: " + (openError ?? "unknown");
                 this.ResearchLog(this.researchDiagStatus);
                 this.AddMenuNotification(this.researchDiagStatus, new Color(1f, 0.55f, 0.45f));
+            }
+        }
+
+        // UIManager.StartLogic(Type, Intent) — the non-generic body of StartLogic<T>().
+        // Inflating the generic and invoking it is unsafe on this Mono. Intent.Get(), no StartArgs,
+        // matching UIEventBridge.OnResearchShopOpen / OnResearchPlatformOpen.
+        private unsafe bool TryStartResearchPanelLogicViaUiManager(string logicTypeName, out string error)
+        {
+            error = null;
+            IntPtr uiManagerClass = this.FindAuraMonoClassByFullName("XDTGame.Core.UIManager");
+            if (uiManagerClass == IntPtr.Zero)
+            {
+                uiManagerClass = this.FindAuraMonoClassInImages(
+                    "XDTGame.Core",
+                    "UIManager",
+                    new string[] { "XDTGameUI", "XDTGameUI.dll", "XDTLevelAndEntity", "XDTLevelAndEntity.dll", "Client", "Client.dll" });
+            }
+            if (uiManagerClass == IntPtr.Zero)
+            {
+                error = "UIManager class not found.";
+                return false;
+            }
+
+            IntPtr getInstanceMethod = this.FindAuraMonoMethodOnHierarchy(uiManagerClass, "get_Instance", 0);
+            if (getInstanceMethod == IntPtr.Zero)
+            {
+                error = "UIManager.Instance getter not found.";
+                return false;
+            }
+
+            IntPtr startLogicMethod = this.FindAuraMonoMethodOnHierarchy(uiManagerClass, "StartLogic", 2);
+            if (startLogicMethod == IntPtr.Zero)
+            {
+                error = "UIManager.StartLogic(Type, Intent) not found.";
+                return false;
+            }
+
+            IntPtr intentClass = this.FindAuraMonoClassByFullName("XDTGame.Framework.UI.Intent");
+            if (intentClass == IntPtr.Zero)
+            {
+                intentClass = this.FindAuraMonoClassInImages(
+                    "XDTGame.Framework.UI",
+                    "Intent",
+                    new string[] { "XDTGameUI", "XDTGameUI.dll", "Client", "Client.dll" });
+            }
+            if (intentClass == IntPtr.Zero)
+            {
+                error = "Intent class not found.";
+                return false;
+            }
+
+            IntPtr intentGetMethod = this.FindAuraMonoMethodOnHierarchy(intentClass, "Get", 0);
+            if (intentGetMethod == IntPtr.Zero)
+            {
+                error = "Intent.Get() not found.";
+                return false;
+            }
+
+            if (!this.TryCreateAuraMonoSystemTypeObject(logicTypeName, out IntPtr typeObj) || typeObj == IntPtr.Zero)
+            {
+                error = logicTypeName + " Type object not found.";
+                return false;
+            }
+
+            uint typePin = AuraMonoPinNew(typeObj);
+            uint managerPin = 0;
+            uint intentPin = 0;
+            try
+            {
+                IntPtr exc = IntPtr.Zero;
+                IntPtr uiManagerObj = auraMonoRuntimeInvoke(getInstanceMethod, IntPtr.Zero, IntPtr.Zero, ref exc);
+                if (exc != IntPtr.Zero || uiManagerObj == IntPtr.Zero)
+                {
+                    error = "UIManager instance unavailable.";
+                    return false;
+                }
+
+                managerPin = AuraMonoPinNew(uiManagerObj);
+                exc = IntPtr.Zero;
+                IntPtr intentObj = auraMonoRuntimeInvoke(intentGetMethod, IntPtr.Zero, IntPtr.Zero, ref exc);
+                if (exc != IntPtr.Zero)
+                {
+                    error = "Intent.Get() raised an exception.";
+                    return false;
+                }
+                if (intentObj == IntPtr.Zero)
+                {
+                    error = "Intent.Get() returned null.";
+                    return false;
+                }
+
+                intentPin = AuraMonoPinNew(intentObj);
+                IntPtr typeArg = typePin != 0 ? AuraMonoPinTarget(typePin) : typeObj;
+                IntPtr managerArg = managerPin != 0 ? AuraMonoPinTarget(managerPin) : uiManagerObj;
+                IntPtr intentArg = intentPin != 0 ? AuraMonoPinTarget(intentPin) : intentObj;
+                if (typeArg == IntPtr.Zero || managerArg == IntPtr.Zero || intentArg == IntPtr.Zero)
+                {
+                    error = "Research panel arguments lost before StartLogic.";
+                    return false;
+                }
+
+                IntPtr* args = stackalloc IntPtr[2];
+                args[0] = typeArg;
+                args[1] = intentArg;
+                exc = IntPtr.Zero;
+                IntPtr started = auraMonoRuntimeInvoke(startLogicMethod, managerArg, (IntPtr)args, ref exc);
+                if (exc != IntPtr.Zero)
+                {
+                    error = "UIManager.StartLogic(Type, Intent) raised an exception.";
+                    return false;
+                }
+                if (started == IntPtr.Zero)
+                {
+                    error = "UIManager.StartLogic(Type, Intent) returned null.";
+                    return false;
+                }
+
+                return true;
+            }
+            finally
+            {
+                AuraMonoPinFree(intentPin);
+                AuraMonoPinFree(managerPin);
+                AuraMonoPinFree(typePin);
             }
         }
 

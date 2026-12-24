@@ -18,7 +18,7 @@ namespace HeartopiaMod
     //     LayerDistanceCulling.Instance.enabled=false + LoaderManager.SetParam(max, 3, 20, 20,
     //     dist[4], dist[4], meshDis). Revert = the ObserverPanel.RevertBuildLoader recipe
     //     (re-read RenderLoadConfig getters, SetParam with defaults, culling back on).
-    //  2. BRG MESH QUALITY — AreaPriorityManager.UpdateGlobalLodBias raises the per-area LOD bias
+    //  2. BRG MESH QUALITY — IRenderingSystem.UpdateGlobalLodBias raises the per-area LOD bias
     //     (re-asserted, because SignificanceManager's low-FPS governor drops it to 0.2). NOTE: the
     //     obvious-looking alternative, BrgManager.ForeceLOD0, is a TRAP and was removed 2026-07-27 —
     //     it makes the game's native batch builder discard per-instance override materials, blanking
@@ -227,6 +227,9 @@ namespace HeartopiaMod
         private FeatureBreakerState gameLodNineCellBreaker;
 
         private static readonly string[] GameLodEngineWrapperImages = { "EngineWrapper", "EngineWrapper.dll" };
+        // Core.ResourceLoad lives in XDTDataAndProtocol. FindAuraMonoClassByFullName probes only the
+        // first loaded likely image, and Core.* falls through to a list whose first hit is XDTGameUI.
+        private static readonly string[] GameLodLoaderManagerImages = { "XDTDataAndProtocol", "XDTDataAndProtocol.dll" };
 
         // ----------------------------------------------------------------------------------------
         // Verbose resolve/apply logging — user-controllable from Settings → Logging → "Game LOD"
@@ -314,12 +317,13 @@ namespace HeartopiaMod
             allOk &= this.GameLodProbe("Managers._serviceDic field",
                 managersClass != IntPtr.Zero && this.FindAuraMonoFieldOnHierarchy(managersClass, "_serviceDic") != IntPtr.Zero);
 
+            IntPtr renderingSystemClass = this.FindAuraMonoClassByFullName("XDTLevelAndEntity.RenderSystem.IRenderingSystem");
             allOk &= this.GameLodProbe("IRenderingSystem interface class",
-                this.FindAuraMonoClassByFullName("XDTLevelAndEntity.BaseSystem.RenderingManager.IRenderingSystem") != IntPtr.Zero);
+                renderingSystemClass != IntPtr.Zero, GameLodPtr(renderingSystemClass));
             allOk &= this.GameLodProbe("IConfigManager interface class",
                 this.FindAuraMonoClassByFullName("XDTDataAndProtocol.Config.IConfigManager") != IntPtr.Zero);
 
-            IntPtr loaderClass = this.FindAuraMonoClassByFullName("XDTLevelAndEntity.BaseSystem.LoadManager.LoaderManager");
+            IntPtr loaderClass = this.GameLodResolveLoaderManagerClass();
             allOk &= this.GameLodProbe("LoaderManager class", loaderClass != IntPtr.Zero, GameLodPtr(loaderClass));
             allOk &= this.GameLodProbe("LoaderManager.SetParam(7)",
                 loaderClass != IntPtr.Zero && this.FindAuraMonoMethodOnHierarchy(loaderClass, "SetParam", 7) != IntPtr.Zero);
@@ -359,13 +363,9 @@ namespace HeartopiaMod
             }
             allOk &= this.GameLodProbe("BrgManager class", brgClass != IntPtr.Zero, GameLodPtr(brgClass));
 
-            // 2026-08-20: the RenderPriorityManager namespace was folded into the rewritten
-            // RenderingManager; the class itself is unchanged. Only this probe hardcodes the
-            // name — the functional path takes the class off the live object, so it never broke.
-            IntPtr areaPriorityClass = this.FindAuraMonoClassByFullName("XDTLevelAndEntity.BaseSystem.RenderingManager.Strategy.AreaPriorityManager");
-            allOk &= this.GameLodProbe("AreaPriorityManager class", areaPriorityClass != IntPtr.Zero, GameLodPtr(areaPriorityClass));
-            allOk &= this.GameLodProbe("AreaPriorityManager.UpdateGlobalLodBias(1)",
-                areaPriorityClass != IntPtr.Zero && this.FindAuraMonoMethodOnHierarchy(areaPriorityClass, "UpdateGlobalLodBias", 1) != IntPtr.Zero);
+            allOk &= this.GameLodProbe("IRenderingSystem.UpdateGlobalLodBias(1)",
+                renderingSystemClass != IntPtr.Zero
+                && this.FindAuraMonoMethodOnHierarchy(renderingSystemClass, "UpdateGlobalLodBias", 1) != IntPtr.Zero);
 
             if (this.gameLodTreeLoadClass == IntPtr.Zero)
             {
@@ -667,8 +667,7 @@ namespace HeartopiaMod
 
             if (this.gameLodLoaderManagerClass == IntPtr.Zero)
             {
-                this.gameLodLoaderManagerClass = this.FindAuraMonoClassByFullName(
-                    "XDTLevelAndEntity.BaseSystem.LoadManager.LoaderManager");
+                this.gameLodLoaderManagerClass = this.GameLodResolveLoaderManagerClass();
             }
             if (this.gameLodLoaderManagerClass == IntPtr.Zero)
             {
@@ -1219,6 +1218,19 @@ namespace HeartopiaMod
             return cache;
         }
 
+        private IntPtr GameLodResolveLoaderManagerClass()
+        {
+            IntPtr loaderClass = this.FindAuraMonoClassInImages(
+                "Core.ResourceLoad",
+                "LoaderManager",
+                GameLodLoaderManagerImages);
+            if (loaderClass == IntPtr.Zero)
+            {
+                loaderClass = this.FindAuraMonoClassByFullName("Core.ResourceLoad.LoaderManager");
+            }
+            return loaderClass;
+        }
+
         // Unity-side setting, plain interop: no AuraMono involved.
         private bool TryGameLodApplyTextureBudget(bool revert, out string status)
         {
@@ -1257,7 +1269,7 @@ namespace HeartopiaMod
         // ----------------------------------------------------------------------------------------
         private unsafe bool TryGameLodFurnitureApply(out string status)
         {
-            if (!this.TryResolveGameLodService("XDTLevelAndEntity.BaseSystem.RenderingManager.IRenderingSystem",
+            if (!this.TryResolveGameLodService("XDTLevelAndEntity.RenderSystem.IRenderingSystem",
                 out IntPtr renderSystemObj, out uint renderPin, out status))
             {
                 return false;
@@ -1448,7 +1460,7 @@ namespace HeartopiaMod
                             return false;
                         }
 
-                        if (!this.TryResolveGameLodService("XDTLevelAndEntity.BaseSystem.RenderingManager.IRenderingSystem",
+                        if (!this.TryResolveGameLodService("XDTLevelAndEntity.RenderSystem.IRenderingSystem",
                             out IntPtr renderSystemObj, out uint renderPin, out status))
                         {
                             return false;
@@ -1585,7 +1597,7 @@ namespace HeartopiaMod
         }
 
         // ----------------------------------------------------------------------------------------
-        // Section 2: BRG mesh quality (AreaPriorityManager global bias)
+        // Section 2: BRG mesh quality (IRenderingSystem global bias)
         //
         // TryGameLodSetForceLod0 used to live here and is gone — see the note in the apply tick.
         // Short version: BrgManager.ForeceLOD0 makes the game's own native batch builder throw away
@@ -1593,7 +1605,7 @@ namespace HeartopiaMod
         // ----------------------------------------------------------------------------------------
         private unsafe bool TryGameLodApplyBrgBias(float bias, out string status)
         {
-            if (!this.TryResolveGameLodService("XDTLevelAndEntity.BaseSystem.RenderingManager.IRenderingSystem",
+            if (!this.TryResolveGameLodService("XDTLevelAndEntity.RenderSystem.IRenderingSystem",
                 out IntPtr renderSystemObj, out uint renderPin, out status))
             {
                 return false;
@@ -1601,37 +1613,23 @@ namespace HeartopiaMod
 
             try
             {
-                if (!this.TryGameLodInvokeObject(renderSystemObj, "get_AreaPriorityManager", out IntPtr areaObj) || areaObj == IntPtr.Zero)
+                IntPtr renderClass = auraMonoObjectGetClass(renderSystemObj);
+                IntPtr update = renderClass != IntPtr.Zero ? this.FindAuraMonoMethodOnHierarchy(renderClass, "UpdateGlobalLodBias", 1) : IntPtr.Zero;
+                if (update == IntPtr.Zero)
                 {
-                    status = "AreaPriorityManager unavailable";
+                    status = "UpdateGlobalLodBias missing";
                     return false;
                 }
 
-                uint areaPin = AuraMonoPinNew(areaObj);
-                try
+                float value = Mathf.Clamp(bias, 0.2f, 4f);
+                IntPtr* args = stackalloc IntPtr[1];
+                args[0] = (IntPtr)(&value);
+                IntPtr exc = IntPtr.Zero;
+                auraMonoRuntimeInvoke(update, renderSystemObj, (IntPtr)args, ref exc);
+                if (exc != IntPtr.Zero)
                 {
-                    IntPtr areaClass = auraMonoObjectGetClass(areaObj);
-                    IntPtr update = areaClass != IntPtr.Zero ? this.FindAuraMonoMethodOnHierarchy(areaClass, "UpdateGlobalLodBias", 1) : IntPtr.Zero;
-                    if (update == IntPtr.Zero)
-                    {
-                        status = "UpdateGlobalLodBias missing";
-                        return false;
-                    }
-
-                    float value = Mathf.Clamp(bias, 0.2f, 4f);
-                    IntPtr* args = stackalloc IntPtr[1];
-                    args[0] = (IntPtr)(&value);
-                    IntPtr exc = IntPtr.Zero;
-                    auraMonoRuntimeInvoke(update, areaObj, (IntPtr)args, ref exc);
-                    if (exc != IntPtr.Zero)
-                    {
-                        status = "UpdateGlobalLodBias invoke exception";
-                        return false;
-                    }
-                }
-                finally
-                {
-                    AuraMonoPinFree(areaPin);
+                    status = "UpdateGlobalLodBias invoke exception";
+                    return false;
                 }
             }
             finally
