@@ -296,7 +296,8 @@ namespace HeartopiaMod
                 {
                     target.LastStatus = cookingStatus;
                     target.LastStatusActionAt = -999f;
-                    target.Phase = cookingStatus == 0 ? 0 : 2;
+                    // Preparing still needs StartCooking; Phase 2 only polls and the dish burns.
+                    target.Phase = cookingStatus == 0 ? 0 : (cookingStatus == 1 ? 1 : 2);
                     this.NetCookLog("Start priority stove " + target.CookerNetId + " status=" + this.GetNetCookCookingStatusName(cookingStatus) + " result=" + resultRecipeId + " quality=" + foodQuality);
                     if (this.IsNetCookInProgressStatus(cookingStatus))
                     {
@@ -891,7 +892,13 @@ namespace HeartopiaMod
                                 target.PrepareInFlight = false;
                                 target.NextActionAt = now + 1.2f;
                             }
-                            else if (startFailStatus >= 1 && startFailStatus <= 6)
+                            else if (startFailStatus == 1)
+                            {
+                                // Prepare landed; StartCooking still has to be sent.
+                                target.Phase = 1;
+                                target.NextActionAt = now;
+                            }
+                            else if (startFailStatus >= 2 && startFailStatus <= 6)
                             {
                                 target.Phase = 2;
                                 target.NextActionAt = now;
@@ -977,9 +984,28 @@ namespace HeartopiaMod
                             // and leaving it at the prepare-time -1 made a confirmed dish look free.
                             target.LastStatus = cookingStatus;
                             target.IdleRetries = 0;
-                            target.LastCookCommandAt = now;
-                            target.NextActionAt = now + this.GetNetCookStatusPollDelay(target);
-                            readyTargets++;
+                            if (cookingStatus == 1)
+                            {
+                                if (this.TryInvokeNetCookStart())
+                                {
+                                    target.Phase = 2;
+                                    target.LastCookCommandAt = now;
+                                    target.NextActionAt = now + NetCookPhaseAdvanceDelaySeconds;
+                                    readyTargets++;
+                                }
+                                else
+                                {
+                                    target.Phase = 1;
+                                    this.netCookStatus = "StartCooking failed on stove " + target.CookerNetId + ". Retrying...";
+                                    target.NextActionAt = now + 2f;
+                                }
+                            }
+                            else
+                            {
+                                target.LastCookCommandAt = now;
+                                target.NextActionAt = now + this.GetNetCookStatusPollDelay(target);
+                                readyTargets++;
+                            }
                         }
                         else if (cookingStatus == 3 || cookingStatus == 4)
                         {
@@ -1628,6 +1654,23 @@ namespace HeartopiaMod
             return target.LastStatus >= 1 && target.LastStatus <= 6;
         }
 
+        // Quantity/batch seed counts dishes still in flight. Succeed/Failed leftovers occupy the
+        // stove until collect, but they are already finished and must not fill DISH LIMIT.
+        private bool IsNetCookTargetInProgressForSeed(NetCookTargetContext target)
+        {
+            if (target == null)
+            {
+                return false;
+            }
+
+            if (target.Phase == 1 || target.Phase == 3)
+            {
+                return true;
+            }
+
+            return target.LastStatus >= 1 && target.LastStatus <= 4;
+        }
+
         private void SeedNetCookCommittedDishCountFromActiveTargets()
         {
             this.netCookCommittedDishCount = 0;
@@ -1641,7 +1684,7 @@ namespace HeartopiaMod
 
             for (int i = 0; i < this.netCookTargets.Count; i++)
             {
-                if (this.IsNetCookTargetOccupiedWithDish(this.netCookTargets[i]))
+                if (this.IsNetCookTargetInProgressForSeed(this.netCookTargets[i]))
                 {
                     this.netCookCommittedDishCount++;
                     // Already occupied at start = already server-confirmed; mark it so the
@@ -1882,7 +1925,28 @@ namespace HeartopiaMod
                     + " quality=" + foodQuality + "); attending it.");
             }
 
-            if (cookingStatus == 1 || cookingStatus == 2)
+            if (cookingStatus == 1)
+            {
+                // Preparing is not a poll-only state: without StartCooking the dish times out.
+                target.UrgentStatus = 0;
+                if (this.TryInvokeNetCookStart())
+                {
+                    target.Phase = 2;
+                    target.LastCookCommandAt = now;
+                    target.NextActionAt = now + NetCookPhaseAdvanceDelaySeconds;
+                    this.netCookTargets[targetIndex] = target;
+                    readyTargets++;
+                    return true;
+                }
+
+                target.Phase = 1;
+                this.netCookStatus = "StartCooking (adopted Preparing) failed on stove " + target.CookerNetId + ". Retrying...";
+                target.NextActionAt = now + 2f;
+                this.netCookTargets[targetIndex] = target;
+                return true;
+            }
+
+            if (cookingStatus == 2)
             {
                 // Hand it to the normal machinery, which polls and relieves from here on.
                 target.Phase = 2;
@@ -2068,7 +2132,25 @@ namespace HeartopiaMod
                 return true;
             }
 
-            if (cookingStatus == 1 || cookingStatus == 2)
+            if (cookingStatus == 1)
+            {
+                if (this.TryInvokeNetCookStart())
+                {
+                    target.Phase = 2;
+                    target.LastCookCommandAt = now;
+                    target.NextActionAt = now + 0.75f;
+                    this.netCookTargets[targetIndex] = target;
+                    return true;
+                }
+
+                this.netCookStatus = "StartCooking while stopping failed on stove " + target.CookerNetId + ". Retrying...";
+                target.Phase = 1;
+                target.NextActionAt = now + 1.25f;
+                this.netCookTargets[targetIndex] = target;
+                return false;
+            }
+
+            if (cookingStatus == 2)
             {
                 target.NextActionAt = now + 0.5f;
                 this.netCookTargets[targetIndex] = target;
@@ -2837,6 +2919,13 @@ namespace HeartopiaMod
                     continue;
                 }
 
+                // A later accepted prepare is already Preparing/Cooking. Releasing it would
+                // cancel StartCooking on a healthy stove and the dish burns ~timeout later.
+                if (this.IsNetCookPrepareAlreadyAccepted(target))
+                {
+                    continue;
+                }
+
                 if (target.LastCookCommandAt < bestSentAt)
                 {
                     continue;
@@ -2860,6 +2949,23 @@ namespace HeartopiaMod
             this.netCookTargets[bestIndex] = released;
             this.NetCookLog("OnPrepareFail released unconfirmed stove=" + released.CookerNetId + ".");
             return true;
+        }
+
+        private bool IsNetCookPrepareAlreadyAccepted(NetCookTargetContext target)
+        {
+            if (target == null)
+            {
+                return false;
+            }
+
+            if (target.LastStatus >= 1 && target.LastStatus <= 6)
+            {
+                return true;
+            }
+
+            return this.TryGetNetCookTargetCookingStatus(target, out int cookingStatus, out _, out _, out _)
+                && cookingStatus >= 1
+                && cookingStatus <= 6;
         }
 
         // View-event status joins the lo cache the poll actually reads. A same-frame detour value
