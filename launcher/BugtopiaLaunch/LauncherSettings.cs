@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -36,8 +37,17 @@ namespace Bugtopia.Launch
         [JsonPropertyName("unityLibsZip")]
         public string UnityLibsZip { get; set; }
 
+        /// <summary>
+        /// Resolved storage tree roots from earlier runs, so a Unity-base-libraries zip in an old tree
+        /// can still be recovered after the storage field names a different folder.
+        /// </summary>
+        [JsonPropertyName("storageTreeHistory")]
+        public List<string> StorageTreeHistory { get; set; }
+
         [JsonPropertyName("preparedFrom")]
         public string PreparedFrom { get; set; }
+
+        public const int StorageTreeHistoryCap = 8;
 
         /// <summary>
         /// Wait for the game to be started by something else - Steam, TapTap, a shortcut - instead of

@@ -17,7 +17,7 @@ namespace Bugtopia.Launcher.Win32
                           IdStorageBrowse = 125, IdStorageDefault = 126,
                           IdProfile = 129, IdProfileCreate = 130, IdServer = 131, IdProfileOk = 132, IdProfileCancel = 133,
                           IdModVersion = 134, IdModLoad = 135, IdModInstall = 136, IdForce = 137, IdPrepare = 138, IdGenerate = 139,
-                          IdExGameSelect = 140, IdCollectLogs = 142;
+                          IdExGameSelect = 140, IdCollectLogs = 142, IdUnityLibsZip = 143;
 
         /// <summary>input[type=text] and #log: rgba(15,23,42,0.6) over the card, flattened so a text box can use it as its brush.</summary>
         private const uint FieldBg = 0x0e1628;
@@ -49,7 +49,7 @@ namespace Bugtopia.Launcher.Win32
 
         private Button exGameSelect, exDetect, exBrowseGame, sourceZip, sourceFolder, dlBepInEx, storageBrowse, storageDefault,
                        profileSelect, profileCreate, serverSelect, profileOk, profileCancel, modSelect, modLoad,
-                       modInstall, force, prepare, generate, collectLogs;
+                       modInstall, force, prepare, generate, collectLogs, unityLibsZipBtn;
 
         private bool newProfileShown;
         private bool profilesAvailable;
@@ -108,6 +108,8 @@ namespace Bugtopia.Launcher.Win32
             SendMessageW(log, EM_SETLIMITTEXT, 0, 0);
             DarkControl(log);
 
+            unityLibsZipBtn = AddButton(IdUnityLibsZip, ButtonKind.Secondary, Localization.T("Choose the zip..."));
+
             force = AddButton(IdForce, ButtonKind.Checkbox, Localization.T("Force regenerate"));
             prepare = AddButton(IdPrepare, ButtonKind.SecondaryLarge, Localization.T("Prepare"));
             generate = AddButton(IdGenerate, ButtonKind.SecondaryLarge, Localization.T("Generate interop"));
@@ -134,6 +136,7 @@ namespace Bugtopia.Launcher.Win32
             SetButtonText(profileCancel, Localization.T("Cancel"));
             SetButtonText(modLoad, Localization.T("Load versions"));
             SetButtonText(modInstall, Localization.T("Install"));
+            SetButtonText(unityLibsZipBtn, Localization.T("Choose the zip..."));
             SetButtonText(force, Localization.T("Force regenerate"));
             SetButtonText(prepare, Localization.T("Prepare"));
             SetButtonText(generate, Localization.T("Generate interop"));
@@ -248,6 +251,7 @@ namespace Bugtopia.Launcher.Win32
 
             Enable(prepare, !busy && S("source").Length > 0);
             Enable(generate, !busy && prepared && gameOk);
+            Enable(unityLibsZipBtn, !busy && prepared && gameOk);
             Enable(collectLogs, !busy);
             Enable(dlBepInEx, !busy);
             Enable(sourceZip, !busy);
@@ -397,6 +401,7 @@ namespace Bugtopia.Launcher.Win32
                 case IdExDetect: detectGame(); break;
                 case IdExBrowseGame: pick("game", false, Localization.T("Select folder")); break;
                 case IdSourceZip: chooseArchive(); break;
+                case IdUnityLibsZip: chooseUnityLibsZip(); break;
                 case IdSourceFolder: pick("source", false, Localization.T("Select folder")); break;
                 case IdDlBepInEx: run("downloadBepInEx"); break;
                 case IdStorageBrowse: pick("storage", false, Localization.T("Select folder")); break;
@@ -591,6 +596,10 @@ namespace Bugtopia.Launcher.Win32
             y = Row(y, padX, width, fieldStorage, null, storageBrowse, storageDefault);
             if (storageHint.Length > 0)
                 y = Hint(Plain(storageHint), padX, y, width);
+            y += gap;
+
+            y = Label(Localization.T("Unity base libraries"), padX, y);
+            y = Row(y, padX, width, null, unityLibsZipBtn);
             y += gap;
 
             // Save profile and server, side by side - or the profile alone, for a build with one region.

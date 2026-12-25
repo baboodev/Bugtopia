@@ -163,7 +163,13 @@ namespace Bugtopia.Launcher
                         settings.BepInExArchive = null;
                     }
                     settings.BepInExSource = pickedSource ?? settings.BepInExSource;
-                    settings.Storage = Str(args, "storage") ?? settings.Storage;
+                    string pickedStorage = Str(args, "storage");
+                    if (pickedStorage != null &&
+                        !string.Equals(pickedStorage, settings.Storage, StringComparison.OrdinalIgnoreCase))
+                    {
+                        RememberStorageTreeRoot(StorageRoot());
+                    }
+                    settings.Storage = pickedStorage ?? settings.Storage;
                     SafeSave();
                     Reply(id, WriteState);
                     break;
@@ -184,6 +190,11 @@ namespace Bugtopia.Launcher
                 case "useArchive":
                     string archive = Str(args, "path");
                     RunJob(id, "Unpack BepInEx", () => UseArchive(archive));
+                    break;
+
+                case "useUnityLibs":
+                    string unityZip = Str(args, "path");
+                    RunJob(id, "Install Unity libraries", () => UseUnityLibsZip(unityZip));
                     break;
 
                 case "setExpert":
@@ -479,8 +490,14 @@ namespace Bugtopia.Launcher
 
             Payload.Prepare(source, storage, CarriedFiles(), Log);
             WriteCarriedStamp(storage);   // every carried file was just written by this launcher
-            if (!string.IsNullOrWhiteSpace(settings.UnityLibsZip))
-                Payload.InstallUnityLibs(settings.UnityLibsZip, storage, Log);
+            string game = settings.GameFolder;
+            string unityVersion = string.IsNullOrWhiteSpace(game) ? null : GameSession.ReadUnityVersion(game);
+            if (!string.IsNullOrWhiteSpace(settings.UnityLibsZip) && unityVersion != null)
+                Payload.InstallUnityLibs(settings.UnityLibsZip, storage, unityVersion, Log);
+#if !BUGTOPIA_ONLINE
+            if (unityVersion != null)
+                Payload.ApplyOfflineUnityLibsSource(storage, unityVersion, Log);
+#endif
 
             Payload.ValidateSource(source, out string coreDir, out _);
             settings.PreparedFrom = Payload.ReadBepInExVersion(coreDir);
@@ -597,6 +614,13 @@ namespace Bugtopia.Launcher
 
             if (!storage.IsPrepared)
                 throw new InvalidOperationException("Run Prepare first.");
+
+            EnsureUnityLibraries(storage, game);
+#if !BUGTOPIA_ONLINE
+            string unityVersion = GameSession.ReadUnityVersion(game);
+            if (unityVersion != null)
+                Payload.ApplyOfflineUnityLibsSource(storage, unityVersion, Log);
+#endif
 
             // Launch runs this on every start, so say which of the three it is about to be: a cold
             // generation, a forced rebuild, or the hash check that usually finds nothing to do.
@@ -1029,42 +1053,144 @@ namespace Bugtopia.Launcher
         /// <summary>
         /// Puts the Unity base libraries in unity-libs before the generator looks for them.
         ///
-        /// BepInEx fetches them itself when they are missing, so this is not required — but it
-        /// happens inside the hosted generator, where it is a silent multi-minute pause with no
-        /// progress and nothing in the log until it ends. Doing it here makes the wait legible.
+        /// BepInEx deletes unpacked <c>*.dll</c> and then requires a <c>{version}.zip</c> whose name
+        /// matches the hosted URL. Recover copies that zip from older local trees; online builds may
+        /// still download when recover finds nothing.
         /// </summary>
         private void EnsureUnityLibraries(StorageLayout storage, string game)
         {
-            if (HasUnityLibraries(storage))
+            string unityVersion = GameSession.ReadUnityVersion(game)
+                                  ?? throw new InvalidOperationException(
+                                      "The game's Unity version could not be determined.");
+
+            Payload.RemoveInvalidUnityLibsZip(storage, unityVersion);
+            if (HasUnityLibraries(storage, unityVersion))
                 return;
 
             // Prepare installs a chosen zip itself, so reaching this means the tree was laid out
             // before the user picked one.
             if (!string.IsNullOrWhiteSpace(settings.UnityLibsZip) && File.Exists(settings.UnityLibsZip))
             {
-                Payload.InstallUnityLibs(settings.UnityLibsZip, storage, Log);
-                return;
+                Payload.InstallUnityLibs(settings.UnityLibsZip, storage, unityVersion, Log);
+                if (HasUnityLibraries(storage, unityVersion))
+                    return;
             }
 
-#if BUGTOPIA_ONLINE
-            if (GameSession.ReadUnityVersion(game) != null)
-            {
-                DownloadUnityLibs();
+            if (TryRecoverUnityLibsZip(storage, game, unityVersion))
                 return;
-            }
+
+#if BUGTOPIA_ONLINE
+            DownloadUnityLibs();
+            if (HasUnityLibraries(storage, unityVersion))
+                return;
 #endif
-            Log("No Unity base libraries yet; BepInEx will fetch them itself during generation.");
+            throw new InvalidOperationException(MissingUnityLibsMessage(unityVersion));
+        }
+
+        private static string MissingUnityLibsMessage(string unityVersion) =>
+            "Missing Unity base libraries (" + Payload.UnityLibsArchiveName(unityVersion) +
+            "). Choose the zip... or copy that file into unity-libs.";
+
+        private void UseUnityLibsZip(string zipPath)
+        {
+            if (string.IsNullOrWhiteSpace(zipPath) || !File.Exists(zipPath))
+                throw new PayloadException("No such Unity base libraries zip: " + zipPath);
+
+            StorageLayout storage = RequireStorage();
+            string game = Require(settings.GameFolder, "the game folder");
+            string unityVersion = GameSession.ReadUnityVersion(game)
+                                  ?? throw new InvalidOperationException(
+                                      "The game's Unity version could not be determined.");
+
+            if (!Payload.IsValidUnityLibsZip(zipPath))
+                throw new PayloadException("No such Unity base libraries zip: " + zipPath);
+
+            settings.UnityLibsZip = zipPath;
+            SafeSave();
+            Payload.InstallUnityLibs(zipPath, storage, unityVersion, Log);
+        }
+
+        private bool TryRecoverUnityLibsZip(StorageLayout storage, string game, string unityVersion)
+        {
+            string name = Payload.UnityLibsArchiveName(unityVersion);
+            foreach (string treeRoot in UnityLibsRecoverTreeRoots(game))
+            {
+                string source = Path.Combine(treeRoot, "BepInEx", "unity-libs", name);
+                if (!Payload.IsValidUnityLibsZip(source))
+                    continue;
+                if (string.Equals(Path.GetFullPath(source),
+                        Path.Combine(storage.UnityLibs, name), StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                Directory.CreateDirectory(storage.UnityLibs);
+                string dest = Path.Combine(storage.UnityLibs, name);
+                File.Copy(source, dest, overwrite: true);
+                Log("Unity base libraries recovered from: " + source);
+                return true;
+            }
+
+            return false;
+        }
+
+        private IEnumerable<string> UnityLibsRecoverTreeRoots(string game)
+        {
+            string bugtopia = KnownPaths.DefaultStorage;
+            yield return Path.Combine(bugtopia, "runtime");
+            yield return Path.Combine(bugtopia, "runtime-cn");
+
+            string storageBase = StorageLayout.BaseOf(string.IsNullOrWhiteSpace(settings.Storage)
+                ? LauncherSettings.DefaultStorage
+                : settings.Storage);
+            yield return Path.Combine(storageBase, "runtime");
+            yield return Path.Combine(storageBase, "runtime-cn");
+
+            if (settings.StorageTreeHistory != null)
+            {
+                foreach (string root in settings.StorageTreeHistory)
+                {
+                    if (!string.IsNullOrWhiteSpace(root))
+                        yield return Path.GetFullPath(root);
+                }
+            }
+
+            if (!string.IsNullOrWhiteSpace(game))
+            {
+                yield return game;
+                string parent = Path.GetDirectoryName(game);
+                if (!string.IsNullOrWhiteSpace(parent) && Directory.Exists(parent))
+                {
+                    foreach (string sibling in Directory.EnumerateDirectories(parent))
+                        yield return sibling;
+                }
+            }
+        }
+
+        private void RememberStorageTreeRoot(string treeRoot)
+        {
+            if (string.IsNullOrWhiteSpace(treeRoot))
+                return;
+
+            treeRoot = Path.GetFullPath(treeRoot);
+            settings.StorageTreeHistory ??= new List<string>();
+            settings.StorageTreeHistory.RemoveAll(r =>
+                string.Equals(Path.GetFullPath(r), treeRoot, StringComparison.OrdinalIgnoreCase));
+            settings.StorageTreeHistory.Insert(0, treeRoot);
+            if (settings.StorageTreeHistory.Count > LauncherSettings.StorageTreeHistoryCap)
+                settings.StorageTreeHistory.RemoveRange(LauncherSettings.StorageTreeHistoryCap,
+                    settings.StorageTreeHistory.Count - LauncherSettings.StorageTreeHistoryCap);
         }
 
         /// <summary>
-        /// True when unity-libs holds either the zip BepInEx would have downloaded or the assemblies
-        /// it unpacks from it.
+        /// True only when <c>unity-libs\{unityVersion}.zip</c> exists and opens as a zip. Unpacked
+        /// <c>*.dll</c> alone is not enough — BepInEx deletes those and then looks for that zip.
         /// </summary>
-        private static bool HasUnityLibraries(StorageLayout storage)
+        private static bool HasUnityLibraries(StorageLayout storage, string unityVersion)
         {
-            return Directory.Exists(storage.UnityLibs) &&
-                   (Directory.GetFiles(storage.UnityLibs, "*.dll").Length > 0 ||
-                    Directory.GetFiles(storage.UnityLibs, "*.zip").Length > 0);
+            string name = Payload.UnityLibsArchiveName(unityVersion);
+            if (name == null)
+                return false;
+
+            return Payload.IsValidUnityLibsZip(Path.Combine(storage.UnityLibs, name));
         }
 
         private void Play()
@@ -1506,6 +1632,9 @@ namespace Bugtopia.Launcher
             {
             }
             w.WriteBoolean("prepared", prepared);
+            w.WriteBoolean("hasUnityLibs",
+                storage != null && unity != null && HasUnityLibraries(storage, unity));
+            w.WriteString("unityVersion", unity ?? "");
             w.WriteBoolean("hasInterop", hasInterop);
             w.WriteBoolean("hasPlugin", storage != null && File.Exists(storage.Plugin));
             string installedMod = storage == null ? null : GitHub.InstalledVersion(storage);

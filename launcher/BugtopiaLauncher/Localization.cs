@@ -121,6 +121,17 @@ namespace Bugtopia.Launcher
             if (hit != null) return hit;
             hit = After(english, "No such Unity base libraries zip: ", "No such Unity base libraries zip: {0}");
             if (hit != null) return hit;
+            hit = After(english, "Unity base libraries recovered from: ", "Unity base libraries recovered from: {0}");
+            if (hit != null) return hit;
+            if (english.StartsWith("Missing Unity base libraries (", StringComparison.Ordinal) &&
+                english.EndsWith("). Choose the zip... or copy that file into unity-libs.", StringComparison.Ordinal))
+            {
+                int open = english.IndexOf('(');
+                int close = english.IndexOf(')');
+                if (open >= 0 && close > open)
+                    return F("Missing Unity base libraries ({0}). Choose the zip... or copy that file into unity-libs.",
+                        english.Substring(open + 1, close - open - 1));
+            }
             hit = After(english, "Game folder does not exist: ", "Game folder does not exist: {0}");
             if (hit != null) return hit;
             hit = After(english, "Several Unity players in ", "Several Unity players in {0}.");
@@ -427,6 +438,10 @@ namespace Bugtopia.Launcher
             { "Detect", "Detectar" },
             { "Browse...", "Examinar..." },
             { "Choose the zip...", "Elegir el zip..." },
+            { "Unity base libraries", "Bibliotecas base de Unity" },
+            { "Unity base libraries zip", "Zip de bibliotecas base de Unity" },
+            { "Missing Unity base libraries ({0}). Choose the zip... or copy that file into unity-libs.", "Faltan las bibliotecas base de Unity ({0}). Elige el zip... o copia ese archivo en unity-libs." },
+            { "Unity base libraries recovered from: {0}", "Bibliotecas base de Unity recuperadas desde: {0}" },
             { "Game folder", "Carpeta del juego" },
             { "Interop assemblies", "Ensamblados de interop" },
             { "Cancel", "Cancelar" },
@@ -625,6 +640,10 @@ namespace Bugtopia.Launcher
             { "Detect", "检测" },
             { "Browse...", "浏览..." },
             { "Choose the zip...", "选择 zip..." },
+            { "Unity base libraries", "Unity 基础库" },
+            { "Unity base libraries zip", "Unity 基础库 zip" },
+            { "Missing Unity base libraries ({0}). Choose the zip... or copy that file into unity-libs.", "缺少 Unity 基础库（{0}）。请选择 zip... 或将该文件复制到 unity-libs。" },
+            { "Unity base libraries recovered from: {0}", "已从 {0} 恢复 Unity 基础库" },
             { "Game folder", "游戏文件夹" },
             { "Interop assemblies", "互操作程序集" },
             { "Cancel", "取消" },
@@ -823,6 +842,10 @@ namespace Bugtopia.Launcher
             { "Detect", "Detectar" },
             { "Browse...", "Procurar..." },
             { "Choose the zip...", "Escolher o zip..." },
+            { "Unity base libraries", "Bibliotecas base do Unity" },
+            { "Unity base libraries zip", "Zip das bibliotecas base do Unity" },
+            { "Missing Unity base libraries ({0}). Choose the zip... or copy that file into unity-libs.", "Faltam as bibliotecas base do Unity ({0}). Escolha o zip... ou copie esse arquivo para unity-libs." },
+            { "Unity base libraries recovered from: {0}", "Bibliotecas base do Unity recuperadas de: {0}" },
             { "Game folder", "Pasta do jogo" },
             { "Interop assemblies", "Assemblies de interop" },
             { "Cancel", "Cancelar" },
@@ -1021,6 +1044,10 @@ namespace Bugtopia.Launcher
             { "Detect", "ตรวจหา" },
             { "Browse...", "เรียกดู..." },
             { "Choose the zip...", "เลือกไฟล์ zip..." },
+            { "Unity base libraries", "ไลบรารีพื้นฐาน Unity" },
+            { "Unity base libraries zip", "zip ไลบรารีพื้นฐาน Unity" },
+            { "Missing Unity base libraries ({0}). Choose the zip... or copy that file into unity-libs.", "ไม่มีไลบรารีพื้นฐาน Unity ({0}) เลือก zip... หรือคัดลอกไฟล์นั้นไปที่ unity-libs" },
+            { "Unity base libraries recovered from: {0}", "กู้คืนไลบรารีพื้นฐาน Unity จาก: {0}" },
             { "Game folder", "โฟลเดอร์เกม" },
             { "Interop assemblies", "แอสเซมบลี interop" },
             { "Cancel", "ยกเลิก" },
@@ -1219,6 +1246,10 @@ namespace Bugtopia.Launcher
             { "Detect", "검색" },
             { "Browse...", "찾아보기..." },
             { "Choose the zip...", "zip 선택..." },
+            { "Unity base libraries", "Unity 기본 라이브러리" },
+            { "Unity base libraries zip", "Unity 기본 라이브러리 zip" },
+            { "Missing Unity base libraries ({0}). Choose the zip... or copy that file into unity-libs.", "Unity 기본 라이브러리({0})가 없습니다. zip을 선택하거나 해당 파일을 unity-libs에 복사하세요." },
+            { "Unity base libraries recovered from: {0}", "Unity 기본 라이브러리 복구 위치: {0}" },
             { "Game folder", "게임 폴더" },
             { "Interop assemblies", "interop 어셈블리" },
             { "Cancel", "취소" },

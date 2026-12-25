@@ -37,7 +37,7 @@ namespace Bugtopia.Launcher.Win32
 
         private TextRun CopyRun(string text) =>
             new TextRun(Environment.TickCount64 - copiedAt < 2000 ? Localization.T("Copied") : Localization.T("Copy"), CopyPrefix + text);
-        private const int IdDetect = 101, IdBrowse = 102, IdArchive = 103, IdCancel = 104, IdPlay = 105, IdAuto = 106,
+        private const int IdDetect = 101, IdBrowse = 102, IdArchive = 103, IdUnityLibs = 111, IdCancel = 104, IdPlay = 105, IdAuto = 106,
                           IdExpert = 107, IdWaitForGame = 108, IdGameSelect = 109, IdLanguage = 110;
 
         /// <summary>The page's rocket, path for path.</summary>
@@ -107,7 +107,7 @@ namespace Bugtopia.Launcher.Win32
 
         private Card cardGame, cardClean, cardBepInEx, cardMod, cardInterop;
         private Card[] cards;
-        private Button expertBox, langSelect, gameSelect, detect, browse, archive, cancel, play, auto, waitForGame;
+        private Button expertBox, langSelect, gameSelect, detect, browse, archive, unityLibsZip, cancel, play, auto, waitForGame;
 
         /// <summary>A launch is waiting for the game someone else will start; Cancel stops that wait.</summary>
         private bool waiting;
@@ -177,12 +177,13 @@ namespace Bugtopia.Launcher.Win32
             detect = AddButton(IdDetect, ButtonKind.Secondary, Localization.T("Detect"));
             browse = AddButton(IdBrowse, ButtonKind.Secondary, Localization.T("Browse..."));
             archive = AddButton(IdArchive, ButtonKind.Secondary, Localization.T("Choose the zip..."));
+            unityLibsZip = AddButton(IdUnityLibs, ButtonKind.Secondary, Localization.T("Choose the zip..."));
 
             cardGame = new Card { Key = "game", Title = "Heartopia", Actions = new[] { gameSelect, detect, browse }, Shown = new bool[3], HasActions = true };
             cardClean = new Card { Key = "clean", Title = Localization.T("Game folder") };
             cardBepInEx = new Card { Key = "bepinex", Title = "BepInEx", Actions = new[] { archive }, Shown = new bool[1], HasActions = true };
             cardMod = new Card { Key = "mod", Title = "Bugtopia", Hidden = true };
-            cardInterop = new Card { Key = "interop", Title = Localization.T("Interop assemblies") };
+            cardInterop = new Card { Key = "interop", Title = Localization.T("Interop assemblies"), Actions = new[] { unityLibsZip }, Shown = new bool[1], HasActions = true };
             cards = new[] { cardGame, cardClean, cardBepInEx, cardMod, cardInterop };
 
             CreateExpertControls();
@@ -578,6 +579,7 @@ namespace Bugtopia.Launcher.Win32
             Enable(detect, !busy);
             Enable(browse, !busy);
             Enable(archive, !busy);
+            Enable(unityLibsZip, !busy);
 
             bool sweeping = false;
             if (!expert)
@@ -672,10 +674,13 @@ namespace Bugtopia.Launcher.Win32
             }
 
             bool hasInterop = B("hasInterop"), stale = B("interopStale");
+            bool hasUnityLibs = B("hasUnityLibs");
+            string unityVer = S("unityVersion");
             step(cardInterop, !hasInterop ? "info" : stale ? "todo" : "done",
                  Plain(!hasInterop ? Localization.T("Not built - Launch builds them, which takes several minutes, once.")
                        : stale ? Localization.T("Expired - the game has changed since; Launch rebuilds them.")
                        : Localization.T("Up to date")));
+            cardInterop.Shown[0] = prepared && !hasUnityLibs && unityVer.Length > 0;
 
             // keepWorking: a state push rebuilds every card, which knows nothing of the step running now.
             foreach (Card card in cards)
@@ -859,6 +864,16 @@ namespace Bugtopia.Launcher.Win32
             });
         }
 
+        private void chooseUnityLibsZip()
+        {
+            Call("pickFile", w => w.WriteString("title", Localization.T("Unity base libraries zip")), data =>
+            {
+                string chosen = data.ValueKind == JsonValueKind.String ? data.GetString() : null;
+                if (!string.IsNullOrEmpty(chosen))
+                    run("useUnityLibs", w => w.WriteString("path", chosen));
+            });
+        }
+
         private void Clicked(int id)
         {
             switch (id)
@@ -877,6 +892,9 @@ namespace Bugtopia.Launcher.Win32
                     return;
                 case IdArchive:
                     chooseArchive();
+                    return;
+                case IdUnityLibs:
+                    chooseUnityLibsZip();
                     return;
                 case IdCancel:
                     if (countdown)

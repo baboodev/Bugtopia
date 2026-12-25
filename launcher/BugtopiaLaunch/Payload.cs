@@ -448,12 +448,60 @@ namespace Bugtopia.Launch
             return true;
         }
 
+        /// <summary>File name BepInEx expects in <c>unity-libs</c> for one Unity player version.</summary>
+        public static string UnityLibsArchiveName(string unityVersion) =>
+            string.IsNullOrWhiteSpace(unityVersion) ? null : unityVersion + ".zip";
+
+        /// <summary>True when the path exists and <see cref="ZipFile.OpenRead"/> accepts it.</summary>
+        public static bool IsValidUnityLibsZip(string zipPath)
+        {
+            if (string.IsNullOrWhiteSpace(zipPath) || !File.Exists(zipPath))
+                return false;
+
+            try
+            {
+                using ZipArchive _ = ZipFile.OpenRead(zipPath);
+                return true;
+            }
+            catch (IOException)
+            {
+                return false;
+            }
+            catch (InvalidDataException)
+            {
+                return false;
+            }
+        }
+
+        /// <summary>Deletes a partial or corrupt <c>{version}.zip</c> so recover or install can retry.</summary>
+        public static void RemoveInvalidUnityLibsZip(StorageLayout storage, string unityVersion)
+        {
+            string name = UnityLibsArchiveName(unityVersion);
+            if (name == null)
+                return;
+
+            string target = Path.Combine(storage.UnityLibs, name);
+            if (!File.Exists(target) || IsValidUnityLibsZip(target))
+                return;
+
+            try
+            {
+                File.Delete(target);
+            }
+            catch (IOException)
+            {
+            }
+            catch (UnauthorizedAccessException)
+            {
+            }
+        }
+
         /// <summary>
-        /// Puts a user-downloaded Unity base-libraries zip where BepInEx will find it. BepInEx uses a
-        /// zip already present in unity-libs whose name matches the resolved URL instead of
-        /// downloading, so copying the file in is the whole of the offline path — no config edit.
+        /// Puts a user-downloaded Unity base-libraries zip where BepInEx will find it. The destination
+        /// is always <c>{unityVersion}.zip</c> — BepInEx matches <see cref="Path.GetFileName"/> of the
+        /// resolved download URL, not the zip's original name on disk.
         /// </summary>
-        public static void InstallUnityLibs(string zipPath, StorageLayout storage, Action<string> log = null)
+        public static void InstallUnityLibs(string zipPath, StorageLayout storage, string unityVersion, Action<string> log = null)
         {
             log ??= delegate { };
             if (string.IsNullOrWhiteSpace(zipPath))
@@ -461,11 +509,41 @@ namespace Bugtopia.Launch
             if (!File.Exists(zipPath))
                 throw new PayloadException("No such Unity base libraries zip: " + zipPath);
 
+            string name = UnityLibsArchiveName(unityVersion)
+                          ?? throw new PayloadException("Unity version is required to install base libraries.");
+
             Directory.CreateDirectory(storage.UnityLibs);
-            string target = Path.Combine(storage.UnityLibs, Path.GetFileName(zipPath));
+            string target = Path.Combine(storage.UnityLibs, name);
             File.Copy(zipPath, target, overwrite: true);
             log("Unity base libraries: " + target);
         }
+
+#if !BUGTOPIA_ONLINE
+        /// <summary>
+        /// Points BepInEx at the local zip only so a missing file fails immediately instead of waiting
+        /// on the default hosted URL. Online builds leave the default <c>UnityBaseLibrariesSource</c>.
+        /// </summary>
+        public static void ApplyOfflineUnityLibsSource(StorageLayout storage, string unityVersion, Action<string> log = null)
+        {
+            log ??= delegate { };
+            string name = UnityLibsArchiveName(unityVersion);
+            if (name == null)
+                return;
+
+            string path = Path.Combine(storage.Config, "BepInEx.cfg");
+            Directory.CreateDirectory(storage.Config);
+
+            List<string> lines = File.Exists(path)
+                ? new List<string>(File.ReadAllLines(path))
+                : new List<string>();
+
+            if (SetIniValue(lines, "IL2CPP", "UnityBaseLibrariesSource", name))
+            {
+                File.WriteAllLines(path, lines);
+                log($"  BepInEx.cfg [IL2CPP] UnityBaseLibrariesSource = {name}");
+            }
+        }
+#endif
     }
 
     public sealed class PayloadException : Exception

@@ -80,7 +80,13 @@ One job, each step skipped when its result is already on disk:
    `bugtopia.version`: that file says what was last downloaded, not what is there now. A build
    chosen by hand in expert mode is pinned and left alone, and a failed update is logged rather
    than fatal: the copy already installed works, and the game still starts.
-6. **Put the Unity base libraries in `unity-libs`.**
+6. **Put the Unity base libraries in `unity-libs`.** BepInEx expects a zip named
+   `{Unity version}.zip` (for example `2020.3.13.zip`) — not unpacked `*.dll` alone and not a zip
+   kept under its original download name. The launcher copies a valid zip from an older storage
+   tree when it can, installs one the user picked (`UnityLibsZip`), and on online builds downloads
+   it when recover finds nothing. Offline builds refuse generation until that zip is present and
+   set `[IL2CPP] UnityBaseLibrariesSource` to the filename only so a miss fails fast instead of
+   waiting on the hosted URL.
 7. **Generate the interop assemblies** — see §4.
 8. **Start the game and inject the bootstrap.** The launcher closes itself on success.
 
@@ -146,6 +152,10 @@ It runs in a **child copy of the launcher exe** (`Bugtopia.exe interop --game �
 Staleness is BepInEx's own hash: MD5 over `GameAssembly.dll` plus every `unity-libs\*.dll`, recorded
 in `interop\assembly-hash.txt`. The launcher's own "expired" badge is only a timestamp comparison —
 the real check happens in the generator on the next launch.
+
+Before the generator runs, `unity-libs\{version}.zip` must be present. BepInEx deletes any unpacked
+assemblies there and then looks for that zip by name; offline generation does not rely on BepInEx
+fetching from `unity.bepinex.dev`.
 
 ---
 
@@ -395,6 +405,12 @@ there; `ApplicationIcon` in the csproj now reaches only the build-output apphost
 Unity log handler before any plugin loads, which pulls in Il2CppInterop's delegate support and
 applies the ClassInjector hooks the mod's own HookTrim exists to suppress. `Payload.Prepare` writes
 this, along with the console and Unity-log settings, on every prepare.
+
+**Offline interop needs `unity-libs\{version}.zip`, not a leftover DLL folder.** A new storage tree
+does not inherit the zip from interop alone; recover searches older trees (including ones remembered
+in `storageTreeHistory`) and the picker writes `UnityLibsZip`. Without that zip, offline Launch and
+Generate stop with a pick-zip message rather than starting the generator child that would hang on the
+default hosted download.
 
 **The interop generator swallows its own failures.** BepInEx catches everything inside
 `GenerateInteropAssemblies` and logs it, so the only proof of success is the hash file it writes.
