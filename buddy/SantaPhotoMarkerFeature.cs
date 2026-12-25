@@ -518,35 +518,8 @@ namespace HeartopiaMod
                 }
 
                 pins.Add(dictPin);
-                if (!this.TryAuraMonoDictionaryContainsIntKey(dictObj, mapResourceId)
-                    || !this.TryInvokeAuraMonoIntArg(dictObj, mapResourceId, out IntPtr boxedNetId, "get_Item", "GetItem")
-                    || boxedNetId == IntPtr.Zero
-                    || auraMonoObjectUnbox == null
-                    || !this.TryAuraMonoBoxedIsValueType(boxedNetId))
-                {
-                    return false;
-                }
-
-                uint boxedPin = AuraMonoPinNew(boxedNetId);
-                if (boxedPin == 0U)
-                {
-                    return false;
-                }
-
-                pins.Add(boxedPin);
-                IntPtr raw = auraMonoObjectUnbox(boxedNetId);
-                if (raw == IntPtr.Zero)
-                {
-                    return false;
-                }
-
-                uint netId;
-                unsafe
-                {
-                    netId = *(uint*)raw;
-                }
-
-                if (netId == 0U
+                if (!this.TrySantaTrailDictionaryTryGetUInt(dictObj, mapResourceId, out uint netId)
+                    || netId == 0U
                     || !this.TryGetAuraMonoEntityObjectByNetId(netId, out IntPtr entityObj)
                     || entityObj == IntPtr.Zero)
                 {
@@ -748,29 +721,31 @@ namespace HeartopiaMod
                 this.santaTrailTryGetPhotoCheckinTarget, binding.AuraMono, (IntPtr)args, ref exc);
             if (exc != IntPtr.Zero
                 || boxed == IntPtr.Zero
-                || !this.TryUnboxMonoBoolean(boxed, out bool ok)
-                || !ok
                 || targetObj == IntPtr.Zero)
             {
                 return false;
             }
 
-            if (this.santaTrailCurrentTargetIndexRaw + 4 > SantaTrailPhotoCheckinStateStageSize
-                || this.santaTrailCompletedCountRaw + 4 > SantaTrailPhotoCheckinStateStageSize)
-            {
-                return false;
-            }
-
-            currentTargetIndex = *(int*)(stateBuf + this.santaTrailCurrentTargetIndexRaw);
-            completedCount = *(int*)(stateBuf + this.santaTrailCompletedCountRaw);
-
+            uint boxedPin = AuraMonoPinNew(boxed);
             uint targetPin = AuraMonoPinNew(targetObj);
             try
             {
-                if (targetPin == 0U)
+                if (boxedPin == 0U
+                    || targetPin == 0U
+                    || !this.TryUnboxMonoBoolean(boxed, out bool ok)
+                    || !ok)
                 {
                     return false;
                 }
+
+                if (this.santaTrailCurrentTargetIndexRaw + 4 > SantaTrailPhotoCheckinStateStageSize
+                    || this.santaTrailCompletedCountRaw + 4 > SantaTrailPhotoCheckinStateStageSize)
+                {
+                    return false;
+                }
+
+                currentTargetIndex = *(int*)(stateBuf + this.santaTrailCurrentTargetIndexRaw);
+                completedCount = *(int*)(stateBuf + this.santaTrailCompletedCountRaw);
 
                 return this.TryGetMonoInt32Member(targetObj, "id", out targetId)
                     && this.TryGetMonoInt32Member(targetObj, "mapResourceId", out mapResourceId)
@@ -779,6 +754,65 @@ namespace HeartopiaMod
             finally
             {
                 AuraMonoPinFree(targetPin);
+                AuraMonoPinFree(boxedPin);
+            }
+        }
+
+        // Dictionary<int,uint>.TryGetValue(int, out uint): int key is pointer-to-value,
+        // out uint is pointer-to-slot. No boxed key and no IDictionary.Contains(object).
+        private unsafe bool TrySantaTrailDictionaryTryGetUInt(IntPtr dictObj, int key, out uint value)
+        {
+            value = 0U;
+            if (dictObj == IntPtr.Zero
+                || key <= 0
+                || auraMonoObjectGetClass == null
+                || auraMonoRuntimeInvoke == null
+                || !AuraMonoPinningAvailable)
+            {
+                return false;
+            }
+
+            IntPtr dictClass = auraMonoObjectGetClass(dictObj);
+            if (dictClass == IntPtr.Zero)
+            {
+                return false;
+            }
+
+            IntPtr method = this.FindAuraMonoMethodOnHierarchy(dictClass, "TryGetValue", 2);
+            if (method == IntPtr.Zero || !AuraMonoMethodParamCountIs(method, 2U))
+            {
+                return false;
+            }
+
+            int localKey = key;
+            uint localValue = 0U;
+            IntPtr* args = stackalloc IntPtr[2];
+            args[0] = (IntPtr)(&localKey);
+            args[1] = (IntPtr)(&localValue);
+            IntPtr exc = IntPtr.Zero;
+            IntPtr boxed = auraMonoRuntimeInvoke(method, dictObj, (IntPtr)args, ref exc);
+            if (exc != IntPtr.Zero || boxed == IntPtr.Zero)
+            {
+                return false;
+            }
+
+            uint boxedPin = AuraMonoPinNew(boxed);
+            try
+            {
+                if (boxedPin == 0U
+                    || !this.TryUnboxMonoBoolean(boxed, out bool ok)
+                    || !ok
+                    || localValue == 0U)
+                {
+                    return false;
+                }
+
+                value = localValue;
+                return true;
+            }
+            finally
+            {
+                AuraMonoPinFree(boxedPin);
             }
         }
 
