@@ -710,13 +710,6 @@ namespace HeartopiaMod
                     continue;
                 }
 
-                if (target.Phase == 1 && this.HasPendingNetCookPrepareTarget(now))
-                {
-                    target.NextActionAt = now + NetCookBatchStartHoldSeconds;
-                    this.netCookTargets[i] = target;
-                    continue;
-                }
-
                 if (target.Phase == 0)
                 {
                     // While the 5★ mode is engaged the batch gate replaces the quantity budget here
@@ -873,7 +866,78 @@ namespace HeartopiaMod
                 }
                 else if (target.Phase == 1)
                 {
-                    if (this.TryInvokeNetCookStart())
+                    // Preparing times out to Failed in ~10 s. The batch StartCooking hold used to
+                    // skip this poll entirely, so a stove that burned while other phase-0 stoves
+                    // stayed due sat in phase 1 forever and was never collected.
+                    if (this.TryGetNetCookTargetCookingStatus(target, out int phase1Status, out int phase1RecipeId, out int phase1Quality, out _))
+                    {
+                        target.LastStatusSeenAt = now;
+                        if (target.LastStatus != phase1Status)
+                        {
+                            target.LastStatus = phase1Status;
+                            this.NetCookLog("Stove " + target.CookerNetId + " status=" + this.GetNetCookCookingStatusName(phase1Status) + " result=" + phase1RecipeId + " quality=" + phase1Quality);
+                        }
+
+                        if (phase1Status == 5 || phase1Status == 6)
+                        {
+                            target.IdleRetries = 0;
+                            this.LogNetCookDishOutcome(target, phase1Status, phase1RecipeId, phase1Quality, now, "preparing");
+                            if (this.TryInvokeNetCookInteract())
+                            {
+                                this.BeginNetCookQualityCollectJob(target);
+                                this.ResetNetCookTargetForNextDish(target, now);
+                                target.SentCount++;
+                                this.netCookSentCount++;
+                                this.RecordNetCookCompletedDish();
+                                target.NextActionAt = now + NetCookCollectRestartDelaySeconds;
+                                readyTargets++;
+                            }
+                            else
+                            {
+                                this.netCookStatus = "Collect cooked food failed on stove " + target.CookerNetId + ". Retrying...";
+                                target.NextActionAt = now + 1.25f;
+                            }
+                        }
+                        else if (phase1Status >= 2 && phase1Status <= 4)
+                        {
+                            target.Phase = 2;
+                            target.NextActionAt = now;
+                            readyTargets++;
+                        }
+                        else if (phase1Status == 0 && now - target.LastCookCommandAt >= 2f)
+                        {
+                            target.Phase = 0;
+                            target.PrepareInFlight = false;
+                            target.NextActionAt = now + 1.2f;
+                        }
+                        else if (this.HasPendingNetCookPrepareTarget(now)
+                            && target.UrgentStatus != 5
+                            && target.UrgentStatus != 6)
+                        {
+                            target.NextActionAt = now + NetCookBatchStartHoldSeconds;
+                        }
+                        else if (this.TryInvokeNetCookStart())
+                        {
+                            target.Phase = 2;
+                            target.IdleRetries = 0;
+                            target.LastCookCommandAt = now;
+                            target.NextActionAt = now + NetCookPhaseAdvanceDelaySeconds;
+                            readyTargets++;
+                        }
+                        else
+                        {
+                            this.netCookStatus = "StartCooking failed on stove " + target.CookerNetId + ". Retrying...";
+                            target.Phase = 1;
+                            target.NextActionAt = now + 2f;
+                        }
+                    }
+                    else if (this.HasPendingNetCookPrepareTarget(now)
+                        && target.UrgentStatus != 5
+                        && target.UrgentStatus != 6)
+                    {
+                        target.NextActionAt = now + NetCookBatchStartHoldSeconds;
+                    }
+                    else if (this.TryInvokeNetCookStart())
                     {
                         target.Phase = 2;
                         target.IdleRetries = 0;
@@ -884,34 +948,7 @@ namespace HeartopiaMod
                     else
                     {
                         this.netCookStatus = "StartCooking failed on stove " + target.CookerNetId + ". Retrying...";
-                        if (this.TryGetNetCookTargetCookingStatus(target, out int startFailStatus, out _, out _, out _))
-                        {
-                            if (startFailStatus == 0 && now - target.LastCookCommandAt >= 2f)
-                            {
-                                target.Phase = 0;
-                                target.PrepareInFlight = false;
-                                target.NextActionAt = now + 1.2f;
-                            }
-                            else if (startFailStatus == 1)
-                            {
-                                // Prepare landed; StartCooking still has to be sent.
-                                target.Phase = 1;
-                                target.NextActionAt = now;
-                            }
-                            else if (startFailStatus >= 2 && startFailStatus <= 6)
-                            {
-                                target.Phase = 2;
-                                target.NextActionAt = now;
-                            }
-                            else
-                            {
-                                target.NextActionAt = now + 2f;
-                            }
-                        }
-                        else
-                        {
-                            target.NextActionAt = now + 2f;
-                        }
+                        target.NextActionAt = now + 2f;
                     }
                 }
                 else if (target.Phase == 3)
@@ -2042,18 +2079,22 @@ namespace HeartopiaMod
 
             if (target.Phase == 1)
             {
-                if (this.TryInvokeNetCookStart())
+                bool drainPhase1HaveStatus = this.TryGetNetCookTargetCookingStatus(target, out int drainPhase1Status, out _, out _, out _);
+                if (!drainPhase1HaveStatus || drainPhase1Status == 0 || drainPhase1Status == 1)
                 {
-                    target.Phase = 2;
-                    target.NextActionAt = now + 0.75f;
-                    this.netCookTargets[targetIndex] = target;
-                    return true;
-                }
+                    if (this.TryInvokeNetCookStart())
+                    {
+                        target.Phase = 2;
+                        target.NextActionAt = now + 0.75f;
+                        this.netCookTargets[targetIndex] = target;
+                        return true;
+                    }
 
-                this.netCookStatus = "StartCooking while stopping failed on stove " + target.CookerNetId + ". Retrying...";
-                target.NextActionAt = now + 1.25f;
-                this.netCookTargets[targetIndex] = target;
-                return false;
+                    this.netCookStatus = "StartCooking while stopping failed on stove " + target.CookerNetId + ". Retrying...";
+                    target.NextActionAt = now + 1.25f;
+                    this.netCookTargets[targetIndex] = target;
+                    return false;
+                }
             }
 
             if (target.Phase == 3)
@@ -5609,6 +5650,21 @@ namespace HeartopiaMod
         private bool HasPendingNetCookPrepareTarget(float now)
         {
             if (this.netCookTargets.Count <= 1)
+            {
+                return false;
+            }
+
+            // A phase-0 stove that cannot issue another prepare is not a reason to hold
+            // StartCooking. After DISH LIMIT / batch fill those idle stoves stay due and
+            // used to pin every phase-1 stove in Preparing until it burned.
+            if (this.netCookDrainAfterIngredientsRunOut)
+            {
+                return false;
+            }
+
+            if (this.netCookFiveStarModeEngaged
+                ? this.IsNetCookBatchFull()
+                : this.IsNetCookCookQuantityBudgetSpent())
             {
                 return false;
             }
