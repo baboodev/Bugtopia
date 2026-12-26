@@ -175,18 +175,23 @@ namespace Bugtopia.Launch
 
             ZipArchiveEntry il2cpp = FindZipPath(zip, "BepInEx/core/BepInEx.Unity.IL2CPP.dll");
             ZipArchiveEntry coreclr = FindZipPath(zip, "dotnet/coreclr.dll");
+            string flavour;
             if (il2cpp == null)
-                return "not Unity.IL2CPP";
-            if (coreclr == null)
-                return "not Unity.IL2CPP win-x64";
+                flavour = "not Unity.IL2CPP";
+            else if (coreclr == null)
+                flavour = "not Unity.IL2CPP win-x64";
+            else if (!TryReadZipPeMachine(coreclr, out ushort machine))
+                flavour = "dotnet/coreclr.dll is not a Windows PE";
+            else if (machine == ImageFileMachineI386)
+                flavour = "Unity.IL2CPP win-x86";
+            else if (machine != ImageFileMachineAmd64)
+                flavour = "dotnet/coreclr.dll is not AMD64";
+            else
+                return Il2CppWinX64;
 
-            if (!TryReadZipPeMachine(coreclr, out ushort machine))
-                return "dotnet/coreclr.dll is not a Windows PE";
-            if (machine == ImageFileMachineI386)
-                return "Unity.IL2CPP win-x86";
-            if (machine != ImageFileMachineAmd64)
-                return "dotnet/coreclr.dll is not AMD64";
-            return Il2CppWinX64;
+            if (ZipHasFileName(zip, "UnityEngine.CoreModule.dll"))
+                return "Unity base libraries";
+            return flavour;
         }
 
         private static string DescribeFolderRuntime(string runtimeDir)
@@ -650,16 +655,20 @@ namespace Bugtopia.Launch
         public static string UnityLibsArchiveName(string unityVersion) =>
             string.IsNullOrWhiteSpace(unityVersion) ? null : unityVersion + ".zip";
 
-        /// <summary>True when the path exists and <see cref="ZipFile.OpenRead"/> accepts it.</summary>
+        /// <summary>
+        /// True when <see cref="ValidateUnityLibsZip"/> would accept the file: a readable zip that
+        /// contains <c>UnityEngine.CoreModule.dll</c> and is not a BepInEx pack.
+        /// </summary>
         public static bool IsValidUnityLibsZip(string zipPath)
         {
-            if (string.IsNullOrWhiteSpace(zipPath) || !File.Exists(zipPath))
-                return false;
-
             try
             {
-                using ZipArchive _ = ZipFile.OpenRead(zipPath);
+                ValidateUnityLibsZip(zipPath);
                 return true;
+            }
+            catch (PayloadException)
+            {
+                return false;
             }
             catch (IOException)
             {
@@ -668,6 +677,46 @@ namespace Bugtopia.Launch
             catch (InvalidDataException)
             {
                 return false;
+            }
+        }
+
+        /// <summary>
+        /// Refuses a zip that is not Unity base libraries. A BepInEx pack, a logs zip, and any
+        /// archive without <c>UnityEngine.CoreModule.dll</c> fail here; the source file name is
+        /// not required to be <c>{unityVersion}.zip</c>.
+        /// </summary>
+        public static void ValidateUnityLibsZip(string zipPath)
+        {
+            if (string.IsNullOrWhiteSpace(zipPath) || !File.Exists(zipPath))
+                throw new PayloadException("No such Unity base libraries zip: " + zipPath);
+
+            ZipArchive zip;
+            try
+            {
+                zip = ZipFile.OpenRead(zipPath);
+            }
+            catch (InvalidDataException)
+            {
+                throw new PayloadException(zipPath + " is not a readable zip archive.");
+            }
+            catch (IOException)
+            {
+                throw new PayloadException(zipPath + " is not a readable zip archive.");
+            }
+
+            using (zip)
+            {
+                string flavour = DescribeZipFlavour(zip);
+                if (flavour == Il2CppWinX64 || ZipHasFileName(zip, "BepInEx.Unity.IL2CPP.dll"))
+                {
+                    throw new PayloadException(
+                        zipPath + " is a BepInEx archive, not Unity base libraries.");
+                }
+
+                if (!ZipHasFileName(zip, "UnityEngine.CoreModule.dll"))
+                {
+                    throw new PayloadException(zipPath + " is not a Unity base libraries zip.");
+                }
             }
         }
 
@@ -704,8 +753,8 @@ namespace Bugtopia.Launch
             log ??= delegate { };
             if (string.IsNullOrWhiteSpace(zipPath))
                 return;
-            if (!File.Exists(zipPath))
-                throw new PayloadException("No such Unity base libraries zip: " + zipPath);
+
+            ValidateUnityLibsZip(zipPath);
 
             string name = UnityLibsArchiveName(unityVersion)
                           ?? throw new PayloadException("Unity version is required to install base libraries.");

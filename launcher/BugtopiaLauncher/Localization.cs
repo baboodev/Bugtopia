@@ -204,6 +204,16 @@ namespace Bugtopia.Launcher
                 return F("{0} is not a readable zip archive.",
                          english.Substring(0, english.Length - " is not a readable zip archive.".Length));
             }
+            if (english.EndsWith(" is a BepInEx archive, not Unity base libraries.", StringComparison.Ordinal))
+            {
+                return F("{0} is a BepInEx archive, not Unity base libraries.",
+                         english.Substring(0, english.Length - " is a BepInEx archive, not Unity base libraries.".Length));
+            }
+            if (english.EndsWith(" is not a Unity base libraries zip.", StringComparison.Ordinal))
+            {
+                return F("{0} is not a Unity base libraries zip.",
+                         english.Substring(0, english.Length - " is not a Unity base libraries zip.".Length));
+            }
 
             if (english.StartsWith("OpenProcess failed with error ", StringComparison.Ordinal) && english.EndsWith(".", StringComparison.Ordinal))
                 return F("OpenProcess failed with error {0}.", english.Substring("OpenProcess failed with error ".Length).TrimEnd('.'));
@@ -606,6 +616,8 @@ namespace Bugtopia.Launcher
             { "{0} is not a BepInEx Unity.IL2CPP win-x64 archive ({1}).", "{0} no es un archivo BepInEx Unity.IL2CPP win-x64 ({1})." },
             { "{0} is not a BepInEx Unity.IL2CPP win-x64 folder ({1}).", "{0} no es una carpeta BepInEx Unity.IL2CPP win-x64 ({1})." },
             { "{0} is not a readable zip archive.", "{0} no es un archivo zip legible." },
+            { "{0} is a BepInEx archive, not Unity base libraries.", "{0} es un archivo BepInEx, no bibliotecas base de Unity." },
+            { "{0} is not a Unity base libraries zip.", "{0} no es un zip de bibliotecas base de Unity." },
             { "No such archive: {0}", "No existe el archivo: {0}" },
             { "Missing payload file: {0}", "Falta el archivo incluido: {0}" },
             { "No such Unity base libraries zip: {0}", "No existe el zip de bibliotecas base de Unity: {0}" },
@@ -811,6 +823,8 @@ namespace Bugtopia.Launcher
             { "{0} is not a BepInEx Unity.IL2CPP win-x64 archive ({1}).", "{0} 不是 BepInEx Unity.IL2CPP win-x64 压缩包（{1}）。" },
             { "{0} is not a BepInEx Unity.IL2CPP win-x64 folder ({1}).", "{0} 不是 BepInEx Unity.IL2CPP win-x64 文件夹（{1}）。" },
             { "{0} is not a readable zip archive.", "{0} 不是可读取的 zip 压缩包。" },
+            { "{0} is a BepInEx archive, not Unity base libraries.", "{0} 是 BepInEx 压缩包，不是 Unity 基础库。" },
+            { "{0} is not a Unity base libraries zip.", "{0} 不是 Unity 基础库 zip。" },
             { "No such archive: {0}", "找不到压缩包：{0}" },
             { "Missing payload file: {0}", "缺少附带文件：{0}" },
             { "No such Unity base libraries zip: {0}", "找不到 Unity 基础库 zip：{0}" },
@@ -1016,6 +1030,8 @@ namespace Bugtopia.Launcher
             { "{0} is not a BepInEx Unity.IL2CPP win-x64 archive ({1}).", "{0} não é um arquivo BepInEx Unity.IL2CPP win-x64 ({1})." },
             { "{0} is not a BepInEx Unity.IL2CPP win-x64 folder ({1}).", "{0} não é uma pasta BepInEx Unity.IL2CPP win-x64 ({1})." },
             { "{0} is not a readable zip archive.", "{0} não é um arquivo zip legível." },
+            { "{0} is a BepInEx archive, not Unity base libraries.", "{0} é um arquivo BepInEx, não bibliotecas base do Unity." },
+            { "{0} is not a Unity base libraries zip.", "{0} não é um zip das bibliotecas base do Unity." },
             { "No such archive: {0}", "Arquivo inexistente: {0}" },
             { "Missing payload file: {0}", "Arquivo incluso ausente: {0}" },
             { "No such Unity base libraries zip: {0}", "Zip das bibliotecas base do Unity inexistente: {0}" },
@@ -1221,6 +1237,8 @@ namespace Bugtopia.Launcher
             { "{0} is not a BepInEx Unity.IL2CPP win-x64 archive ({1}).", "{0} ไม่ใช่ไฟล์ BepInEx Unity.IL2CPP win-x64 ({1})" },
             { "{0} is not a BepInEx Unity.IL2CPP win-x64 folder ({1}).", "{0} ไม่ใช่โฟลเดอร์ BepInEx Unity.IL2CPP win-x64 ({1})" },
             { "{0} is not a readable zip archive.", "{0} ไม่ใช่ไฟล์ zip ที่อ่านได้" },
+            { "{0} is a BepInEx archive, not Unity base libraries.", "{0} เป็นไฟล์ BepInEx ไม่ใช่ไลบรารีพื้นฐาน Unity" },
+            { "{0} is not a Unity base libraries zip.", "{0} ไม่ใช่ zip ไลบรารีพื้นฐาน Unity" },
             { "No such archive: {0}", "ไม่มีไฟล์นี้: {0}" },
             { "Missing payload file: {0}", "ไม่มีไฟล์ที่มากับตัวเปิด: {0}" },
             { "No such Unity base libraries zip: {0}", "ไม่มี zip ไลบรารีพื้นฐานของ Unity: {0}" },
@@ -1426,6 +1444,8 @@ namespace Bugtopia.Launcher
             { "{0} is not a BepInEx Unity.IL2CPP win-x64 archive ({1}).", "{0}은(는) BepInEx Unity.IL2CPP win-x64 압축 파일이 아닙니다 ({1})." },
             { "{0} is not a BepInEx Unity.IL2CPP win-x64 folder ({1}).", "{0}은(는) BepInEx Unity.IL2CPP win-x64 폴더가 아닙니다 ({1})." },
             { "{0} is not a readable zip archive.", "{0}은(는) 읽을 수 있는 zip 압축 파일이 아닙니다." },
+            { "{0} is a BepInEx archive, not Unity base libraries.", "{0}은(는) BepInEx 압축 파일이며 Unity 기본 라이브러리가 아닙니다." },
+            { "{0} is not a Unity base libraries zip.", "{0}은(는) Unity 기본 라이브러리 zip이 아닙니다." },
             { "No such archive: {0}", "압축 파일이 없습니다: {0}" },
             { "Missing payload file: {0}", "포함된 파일이 없습니다: {0}" },
             { "No such Unity base libraries zip: {0}", "Unity 기본 라이브러리 zip이 없습니다: {0}" },

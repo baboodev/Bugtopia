@@ -87,11 +87,13 @@ One job, each step skipped when its result is already on disk:
    than fatal: the copy already installed works, and the game still starts.
 6. **Put the Unity base libraries in `unity-libs`.** BepInEx expects a zip named
    `{Unity version}.zip` (for example `2020.3.13.zip`) — not unpacked `*.dll` alone and not a zip
-   kept under its original download name. The launcher copies a valid zip from an older storage
-   tree when it can, installs one the user picked (`UnityLibsZip`), and on online builds downloads
-   it when recover finds nothing. Offline builds refuse generation until that zip is present and
-   set `[IL2CPP] UnityBaseLibrariesSource` to the filename only so a miss fails fast instead of
-   waiting on the hosted URL.
+   kept under its original download name. The zip must open, contain `UnityEngine.CoreModule.dll`,
+   and not be a BepInEx pack. Picking the BepInEx archive here is refused, just as picking a
+   unity-libs zip as BepInEx is refused in step 3. The launcher copies a valid zip from an older
+   storage tree when it can, installs one the user picked (`UnityLibsZip`), and on online builds
+   downloads it when recover finds nothing. Offline builds refuse generation until that zip is
+   present and set `[IL2CPP] UnityBaseLibrariesSource` to the filename only so a miss fails fast
+   instead of waiting on the hosted URL.
 7. **Generate the interop assemblies** — see §4.
 8. **Start the game and inject the bootstrap.** The launcher closes itself on success.
 
@@ -413,7 +415,8 @@ this, along with the console and Unity-log settings, on every prepare.
 
 **Offline interop needs `unity-libs\{version}.zip`, not a leftover DLL folder.** A new storage tree
 does not inherit the zip from interop alone; recover searches older trees (including ones remembered
-in `storageTreeHistory`) and the picker writes `UnityLibsZip`. Without that zip, offline Launch and
+in `storageTreeHistory`) and the picker writes `UnityLibsZip`. The zip must open, contain
+`UnityEngine.CoreModule.dll`, and not be a BepInEx pack. Without that zip, offline Launch and
 Generate stop with a pick-zip message rather than starting the generator child that would hang on the
 default hosted download.
 

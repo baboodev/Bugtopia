@@ -1102,8 +1102,7 @@ namespace Bugtopia.Launcher
                                   ?? throw new InvalidOperationException(
                                       "The game's Unity version could not be determined.");
 
-            if (!Payload.IsValidUnityLibsZip(zipPath))
-                throw new PayloadException("No such Unity base libraries zip: " + zipPath);
+            Payload.ValidateUnityLibsZip(zipPath);
 
             settings.UnityLibsZip = zipPath;
             SafeSave();
@@ -1181,7 +1180,8 @@ namespace Bugtopia.Launcher
         }
 
         /// <summary>
-        /// True only when <c>unity-libs\{unityVersion}.zip</c> exists and opens as a zip. Unpacked
+        /// True only when <c>unity-libs\{unityVersion}.zip</c> exists, opens as a zip, contains
+        /// <c>UnityEngine.CoreModule.dll</c>, and is not a BepInEx pack. Unpacked
         /// <c>*.dll</c> alone is not enough — BepInEx deletes those and then looks for that zip.
         /// </summary>
         private static bool HasUnityLibraries(StorageLayout storage, string unityVersion)
