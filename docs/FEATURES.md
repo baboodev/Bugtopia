@@ -2551,14 +2551,19 @@ light state persists.
   never `UgcSwitch.Idx` (that overload XORs one bit). CorElementType is VALUETYPE for both;
   `mono_type_get_type` is required (offset 0 of MonoType is not the enum on this runtime).
 - **Which pieces**: `TableData.DecodeTypeEntityData(staticId)` → `f_asLight` set **and** entity
-  type `lighting` (`id 55`, 350001–359999 campfires/lanterns) or `outdoorlamp` (`id 221`,
-  37800–37999). `f_ugcSwitch` is not used: on decoration (`id 50`, 300001–309999) it is set for
-  every row, including Pumpkin Grimkin Surprise Box `302832` (skill `500100116`, trigger
-  `PlayerEnter`, timeline `ugcview_302832_touch`). `SwitchState` on that piece plays the scare.
-  The `Lighting` table is only 350001–350494. Plain `f_asLight=1` still spans bed/chair/catnest/…
-  and those stay excluded. `homeNetId` must be non-zero (the house instance; a visited home is
-  included, a public-area prop is not). ≤ 64 sends per press, closest-first
-  (a > 64 overflow names how many farther pieces were skipped). Verdicts are cached per staticId.
+  type `lighting` (`id 55`) or `outdoorlamp` (`id 221`). Resort hotel lamps are often typed
+  `column` (`30303`) or `decoration` (`300120` string lights, `301014` Christmas tree), so the
+  gate also accepts a piece whose putitem script data has an `enableSwitchLight` interact
+  (tree / ceiling-lamp `708`, campfire `707xxx`) or a point light with `AsLight.defaultOpen`.
+  Doors, windows, and any piece with `switchIdx==2` stay out: absolute `SwitchState` writes
+  the Operate bit and would open them. Snack machines (`302391`) have a point light and
+  `AsLight.defaultOpen`, and stay out because they carry repair interact `988`. Pumpkin
+  Grimkin Surprise Box `302832` has neither a point light nor `enableSwitchLight`.
+  `f_ugcSwitch` is not used: on decoration it is set for every row. Plain `f_asLight=1` still
+  spans bed/chair/catnest/… and those stay excluded. `homeNetId` must be non-zero (the house
+  instance; a visited home is included, a public-area prop is not). ≤ 64 sends per press,
+  closest-first (a > 64 overflow names how many farther pieces were skipped). Verdicts are
+  cached per staticId.
   Hotkeys **Furniture Lights ON** / **Furniture Lights OFF** (Settings → Keybinds, unbound by default)
   run the same action as the buttons.
 - No per-frame scan, no detours, no state store — the scan runs only when a button or hotkey is pressed,

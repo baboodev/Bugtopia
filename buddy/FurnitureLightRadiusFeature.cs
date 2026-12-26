@@ -34,9 +34,14 @@ namespace HeartopiaMod
     // requires exact struct name. Wrong overload treats payload as Idx → light-only XOR toggles.
     // DecodeTypeEntityData has the same trap ((int) vs (string)) → {I4}.
     //
-    // Capability gate: TableData.DecodeTypeEntityData(staticId) → TableEntityType → f_asLight
-    // AND (id == 55 lighting OR id == 221 outdoorlamp). f_ugcSwitch is not a lamp test: on
-    // decoration (id 50) it is set for the whole 300001-309999 range.
+    // Capability gate: TableData.DecodeTypeEntityData(staticId) → TableEntityType.
+    // Accept when f_asLight and (id == 55 lighting OR id == 221 outdoorlamp), OR any
+    // interact has enableSwitchLight and the piece is not a door/window and has no
+    // switchIdx==2 operate, OR the putitem script data has a point light, AsLight.defaultOpen,
+    // type decoration/column/deskdecoration, no repair interact 988, and no switchIdx==2.
+    // f_ugcSwitch is not a lamp test: on decoration (id 50) it is set for the whole
+    // 300001-309999 range. Point lights alone are not a lamp test: snack machine 302391
+    // has one. AsLight.defaultOpen alone is not a lamp test either.
     //
     // Scope: any light piece in radius whose get_HomeNetId is non-zero. That id is the house
     // instance, not the player who placed the piece, so a visited home is included. homeNetId 0
@@ -58,6 +63,17 @@ namespace HeartopiaMod
         // The Lighting table is only 350001-350494 (id 55). Outdoor lamps are id 221.
         private const int FurnitureLightLightingEntityTypeId = 55;
         private const int FurnitureLightOutdoorLampEntityTypeId = 221;
+        private const int FurnitureLightDecorationEntityTypeId = 50;
+        private const int FurnitureLightDeskDecorationEntityTypeId = 61;
+        private const int FurnitureLightColumnEntityTypeId = 202;
+        private const int FurnitureLightDoorEntityTypeId = 203;
+        private const int FurnitureLightWindowEntityTypeId = 212;
+        // Feature.putitem. GetEntityScriptData(staticId) uses Feature.normal and misses furniture.
+        private const int FurnitureLightPutitemFeature = 10;
+        // Interaction.switchIdx 2 is the Operate/door bit. Absolute SwitchState writes both bits.
+        private const int FurnitureLightOperateSwitchIdx = 2;
+        // Interact 988 is Repair. Snack machines carry it together with a point light.
+        private const int FurnitureLightRepairInteractId = 988;
 
         // CorElementType via mono_type_get_type. Both 3-arg SwitchState overloads are VALUETYPE
         // in slot 2 (UgcSwitch.Idx vs in UgcSwitch, whose mono name is UgcSwitch&). Disambiguate
@@ -119,6 +135,13 @@ namespace HeartopiaMod
         private IntPtr furnitureLightCastMethod;           // LocalPlayerComponent.Cast(ActionContext)
         private bool furnitureLightFlameSignatureLogged;
         private bool furnitureLightFlameFailureLogged;
+        private IntPtr furnitureLightGetAsLightMethod;          // TableData.GetAsLight(int, bool)
+        private IntPtr furnitureLightConfigManagerClass;        // ConfigManager
+        private IntPtr furnitureLightGetEntityScriptDataMethod; // GetEntityScriptData(int, Feature)
+        private IntPtr furnitureLightEntityScriptDataClass;
+        private IntPtr furnitureLightGetPointLightsMethod;      // GetPointLightScriptDatas()
+        private IntPtr furnitureLightGetInteractDatasMethod;    // GetInteractScriptDatas()
+        private bool furnitureLightScriptSignatureLogged;
 
         private struct FurnitureLightSwitchTarget
         {
@@ -601,10 +624,12 @@ namespace HeartopiaMod
         }
 
         // Capability: staticId → TableEntityType row via the game's own decode (static method,
-        // the string overload excluded by the signature check, so no ambiguity). f_asLight set
-        // AND the lighting entity type = switchable light piece (constant comment — why
-        // f_asLight alone is not the gate). A failed decode is never cached;
-        // the verdict is, so a pile of 20 identical pieces decodes once.
+        // the string overload excluded by the signature check, so no ambiguity). Lamp types
+        // 55/221 stay accepted. Resort hotel lamps typed as column/decoration are accepted
+        // from interact 708 / enableSwitchLight, or from a default-on point light. A failed
+        // decode is never cached; a script-data miss is never cached either, so a later
+        // press can retry after ConfigManager is up. The verdict is cached, so a pile of
+        // 20 identical pieces decodes once.
         // The returned TableEntityType is a fresh mono heap object — pinned across the member
         // reads (each boxed read allocates, and SGen moves what is still held).
         private unsafe bool TryFurnitureLightIsLightPiece(int staticId, out bool lightPiece)
@@ -641,8 +666,34 @@ namespace HeartopiaMod
                     return false;
                 }
 
-                lightPiece = asLight && (entityTypeId == FurnitureLightLightingEntityTypeId
+                bool lampType = asLight && (entityTypeId == FurnitureLightLightingEntityTypeId
                     || entityTypeId == FurnitureLightOutdoorLampEntityTypeId);
+                if (lampType)
+                {
+                    lightPiece = true;
+                    this.furnitureLightCapabilityCache[staticId] = true;
+                    if (MasterLogFurnitureLightRadius)
+                    {
+                        ModLogger.Msg("[FurnitureLights] capability staticId=" + staticId
+                            + " entityTypeId=" + entityTypeId + " f_asLight=" + asLight
+                            + " → True");
+                    }
+
+                    return true;
+                }
+
+                if (!this.TryFurnitureLightReadScriptCapability(staticId, entityTypeId,
+                        out bool scriptLight, out bool scriptReady))
+                {
+                    return false;
+                }
+
+                if (!scriptReady)
+                {
+                    return false;
+                }
+
+                lightPiece = scriptLight;
                 this.furnitureLightCapabilityCache[staticId] = lightPiece;
                 if (MasterLogFurnitureLightRadius)
                 {
@@ -652,6 +703,385 @@ namespace HeartopiaMod
                 }
 
                 return true;
+            }
+            finally
+            {
+                AuraMonoPinFree(pin);
+            }
+        }
+
+        private bool TryFurnitureLightEnsureScriptCapabilityReady()
+        {
+            if (this.furnitureLightGetInteractionMethod == IntPtr.Zero
+                && this.furnitureLightTableDataClass != IntPtr.Zero)
+            {
+                this.furnitureLightGetInteractionMethod = this.FindAuraMonoMethodByParamTypes(
+                    this.furnitureLightTableDataClass, "GetInteraction", 2,
+                    new int[] { MonoTypeI4, MonoTypeBoolean },
+                    "[FurnitureLights]",
+                    logSignatureMismatches: !this.furnitureLightScriptSignatureLogged);
+            }
+
+            if (this.furnitureLightGetAsLightMethod == IntPtr.Zero
+                && this.furnitureLightTableDataClass != IntPtr.Zero)
+            {
+                this.furnitureLightGetAsLightMethod = this.FindAuraMonoMethodByParamTypes(
+                    this.furnitureLightTableDataClass, "GetAsLight", 2,
+                    new int[] { MonoTypeI4, MonoTypeBoolean },
+                    "[FurnitureLights]",
+                    logSignatureMismatches: !this.furnitureLightScriptSignatureLogged);
+            }
+
+            if (this.furnitureLightConfigManagerClass == IntPtr.Zero)
+            {
+                this.furnitureLightConfigManagerClass = this.FindAuraMonoClassByFullName(
+                    "XDTDataAndProtocol.Config.ConfigManager");
+            }
+
+            if (this.furnitureLightGetEntityScriptDataMethod == IntPtr.Zero
+                && this.furnitureLightConfigManagerClass != IntPtr.Zero)
+            {
+                this.furnitureLightGetEntityScriptDataMethod = this.FindAuraMonoMethodByParamTypes(
+                    this.furnitureLightConfigManagerClass, "GetEntityScriptData", 2,
+                    new int[] { MonoTypeI4, MonoTypeValuetype },
+                    "[FurnitureLights]",
+                    1,
+                    verifyParamTypeNameContains: "Feature",
+                    logSignatureMismatches: !this.furnitureLightScriptSignatureLogged);
+            }
+
+            if (this.furnitureLightEntityScriptDataClass == IntPtr.Zero)
+            {
+                this.furnitureLightEntityScriptDataClass = this.FindAuraMonoClassByFullName(
+                    "EcsClient.XDT.Scene.Shared.Data.SharedData.EntityScriptData");
+            }
+
+            if (this.furnitureLightGetPointLightsMethod == IntPtr.Zero
+                && this.furnitureLightEntityScriptDataClass != IntPtr.Zero)
+            {
+                this.furnitureLightGetPointLightsMethod = this.FindAuraMonoMethodOnHierarchy(
+                    this.furnitureLightEntityScriptDataClass, "GetPointLightScriptDatas", 0);
+            }
+
+            if (this.furnitureLightGetInteractDatasMethod == IntPtr.Zero
+                && this.furnitureLightEntityScriptDataClass != IntPtr.Zero)
+            {
+                this.furnitureLightGetInteractDatasMethod = this.FindAuraMonoMethodOnHierarchy(
+                    this.furnitureLightEntityScriptDataClass, "GetInteractScriptDatas", 0);
+            }
+
+            bool ready = this.furnitureLightGetInteractionMethod != IntPtr.Zero
+                && this.furnitureLightGetAsLightMethod != IntPtr.Zero
+                && this.furnitureLightGetEntityScriptDataMethod != IntPtr.Zero
+                && this.furnitureLightGetPointLightsMethod != IntPtr.Zero
+                && this.furnitureLightGetInteractDatasMethod != IntPtr.Zero;
+            if (!ready)
+            {
+                this.furnitureLightScriptSignatureLogged = true;
+            }
+
+            return ready;
+        }
+
+        private unsafe bool TryFurnitureLightReadScriptCapability(int staticId, int entityTypeId,
+            out bool scriptLight, out bool scriptReady)
+        {
+            scriptLight = false;
+            scriptReady = false;
+            if (!this.TryFurnitureLightEnsureScriptCapabilityReady())
+            {
+                return true;
+            }
+
+            if (!this.TryResolveCorruptionConfigManager(out IntPtr configManagerObj, out uint managerPin,
+                    out string _))
+            {
+                return true;
+            }
+
+            try
+            {
+                int localStaticId = staticId;
+                int localFeature = FurnitureLightPutitemFeature;
+                IntPtr* args = stackalloc IntPtr[2];
+                args[0] = (IntPtr)(&localStaticId);
+                args[1] = (IntPtr)(&localFeature);
+                if (!TryAuraInvoke(this.furnitureLightGetEntityScriptDataMethod, configManagerObj,
+                        (IntPtr)args, out IntPtr scriptObj, out _)
+                    || scriptObj == IntPtr.Zero)
+                {
+                    // A miss is not a verdict: ConfigManager can be up before putitem
+                    // script data is loaded. Caching false here would keep resort lamps
+                    // out of the radius for the rest of the session.
+                    return true;
+                }
+
+                uint scriptPin = AuraMonoPinNew(scriptObj);
+                try
+                {
+                    if (!this.TryFurnitureLightCollectScriptInteracts(scriptObj, out bool hasLightSwitch,
+                            out bool hasOperateSwitch, out bool hasRepairInteract))
+                    {
+                        return false;
+                    }
+
+                    bool doorOrWindow = entityTypeId == FurnitureLightDoorEntityTypeId
+                        || entityTypeId == FurnitureLightWindowEntityTypeId;
+                    if (hasLightSwitch && !hasOperateSwitch && !doorOrWindow)
+                    {
+                        scriptLight = true;
+                        scriptReady = true;
+                        return true;
+                    }
+
+                    if (doorOrWindow || hasOperateSwitch || hasRepairInteract)
+                    {
+                        scriptReady = true;
+                        return true;
+                    }
+
+                    if (entityTypeId != FurnitureLightDecorationEntityTypeId
+                        && entityTypeId != FurnitureLightColumnEntityTypeId
+                        && entityTypeId != FurnitureLightDeskDecorationEntityTypeId)
+                    {
+                        scriptReady = true;
+                        return true;
+                    }
+
+                    if (!this.TryFurnitureLightHasPointLight(scriptObj, out bool hasPointLight))
+                    {
+                        return false;
+                    }
+
+                    if (!hasPointLight)
+                    {
+                        scriptReady = true;
+                        return true;
+                    }
+
+                    if (!this.TryFurnitureLightAsLightDefaultOpen(staticId, out bool defaultOpen))
+                    {
+                        return false;
+                    }
+
+                    scriptLight = defaultOpen;
+                    scriptReady = true;
+                    return true;
+                }
+                finally
+                {
+                    AuraMonoPinFree(scriptPin);
+                }
+            }
+            finally
+            {
+                AuraMonoPinFree(managerPin);
+            }
+        }
+
+        private unsafe bool TryFurnitureLightCollectScriptInteracts(IntPtr scriptObj,
+            out bool hasLightSwitch, out bool hasOperateSwitch, out bool hasRepairInteract)
+        {
+            hasLightSwitch = false;
+            hasOperateSwitch = false;
+            hasRepairInteract = false;
+            if (!TryAuraInvoke(this.furnitureLightGetInteractDatasMethod, scriptObj, IntPtr.Zero,
+                    out IntPtr listObj, out _))
+            {
+                return false;
+            }
+
+            if (listObj == IntPtr.Zero)
+            {
+                return true;
+            }
+
+            uint listPin = AuraMonoPinNew(listObj);
+            List<uint> pins = new List<uint>();
+            try
+            {
+                List<IntPtr> items = new List<IntPtr>();
+                if (!this.TryEnumerateAuraMonoCollectionItems(listObj, items, pins))
+                {
+                    return false;
+                }
+
+                for (int i = 0; i < items.Count; i++)
+                {
+                    IntPtr interactObj = items[i];
+                    if (interactObj == IntPtr.Zero
+                        || !this.TryGetMonoObjectMember(interactObj, "interactArgs", out IntPtr argsObj)
+                        || argsObj == IntPtr.Zero)
+                    {
+                        continue;
+                    }
+
+                    pins.Add(AuraMonoPinNew(argsObj));
+                    List<IntPtr> args = new List<IntPtr>();
+                    if (!this.TryEnumerateAuraMonoCollectionItems(argsObj, args, pins))
+                    {
+                        return false;
+                    }
+
+                    for (int a = 0; a < args.Count; a++)
+                    {
+                        IntPtr argObj = args[a];
+                        if (argObj == IntPtr.Zero
+                            || !this.TryGetMonoInt32Member(argObj, "interactId", out int interactId)
+                            || interactId <= 0)
+                        {
+                            continue;
+                        }
+
+                        if (interactId == FurnitureLightRepairInteractId)
+                        {
+                            hasRepairInteract = true;
+                        }
+
+                        if (!this.TryFurnitureLightReadInteractionFlags(interactId,
+                                out bool enableSwitchLight, out int switchIdx))
+                        {
+                            continue;
+                        }
+
+                        if (enableSwitchLight)
+                        {
+                            hasLightSwitch = true;
+                        }
+
+                        if (switchIdx == FurnitureLightOperateSwitchIdx)
+                        {
+                            hasOperateSwitch = true;
+                        }
+                    }
+                }
+
+                return true;
+            }
+            finally
+            {
+                FreeAuraMonoPins(pins);
+                AuraMonoPinFree(listPin);
+            }
+        }
+
+        private unsafe bool TryFurnitureLightReadInteractionFlags(int interactId,
+            out bool enableSwitchLight, out int switchIdx)
+        {
+            enableSwitchLight = false;
+            switchIdx = 0;
+            IntPtr method = this.furnitureLightGetInteractionMethod;
+            if (method == IntPtr.Zero || interactId <= 0)
+            {
+                return false;
+            }
+
+            int localId = interactId;
+            bool needException = false;
+            IntPtr* args = stackalloc IntPtr[2];
+            args[0] = (IntPtr)(&localId);
+            args[1] = (IntPtr)(&needException);
+            if (!TryAuraInvoke(method, IntPtr.Zero, (IntPtr)args, out IntPtr rowObj, out _)
+                || rowObj == IntPtr.Zero)
+            {
+                return false;
+            }
+
+            uint pin = AuraMonoPinNew(rowObj);
+            try
+            {
+                if (!this.TryGetMonoBoolMember(rowObj, "enableSwitchLight", out enableSwitchLight))
+                {
+                    return false;
+                }
+
+                if (!this.TryGetMonoInt32Member(rowObj, "switchIdx", out switchIdx))
+                {
+                    // _switchIdx is a byte. TryGetMonoInt32Member would read four bytes
+                    // out of the boxed slot.
+                    if (!this.TryGetMonoObjectMember(rowObj, "_switchIdx", out IntPtr idxObj)
+                        || idxObj == IntPtr.Zero
+                        || !this.TryUnboxMonoByte(idxObj, out byte idxByte))
+                    {
+                        return false;
+                    }
+
+                    switchIdx = idxByte;
+                }
+
+                return true;
+            }
+            finally
+            {
+                AuraMonoPinFree(pin);
+            }
+        }
+
+        private bool TryFurnitureLightHasPointLight(IntPtr scriptObj, out bool hasPointLight)
+        {
+            hasPointLight = false;
+            if (!TryAuraInvoke(this.furnitureLightGetPointLightsMethod, scriptObj, IntPtr.Zero,
+                    out IntPtr dictObj, out _))
+            {
+                return false;
+            }
+
+            if (dictObj == IntPtr.Zero)
+            {
+                return true;
+            }
+
+            uint pin = AuraMonoPinNew(dictObj);
+            try
+            {
+                IntPtr dictClass = auraMonoObjectGetClass != null
+                    ? auraMonoObjectGetClass(dictObj)
+                    : IntPtr.Zero;
+                IntPtr getCount = dictClass != IntPtr.Zero
+                    ? this.FindAuraMonoMethodOnHierarchy(dictClass, "get_Count", 0)
+                    : IntPtr.Zero;
+                if (getCount == IntPtr.Zero)
+                {
+                    return false;
+                }
+
+                hasPointLight = this.GetAuraMonoIntCount(dictObj, getCount) > 0;
+                return true;
+            }
+            finally
+            {
+                AuraMonoPinFree(pin);
+            }
+        }
+
+        private unsafe bool TryFurnitureLightAsLightDefaultOpen(int staticId, out bool defaultOpen)
+        {
+            defaultOpen = false;
+            if (this.furnitureLightGetAsLightMethod == IntPtr.Zero)
+            {
+                return false;
+            }
+
+            int localStaticId = staticId;
+            bool needException = false;
+            IntPtr* args = stackalloc IntPtr[2];
+            args[0] = (IntPtr)(&localStaticId);
+            args[1] = (IntPtr)(&needException);
+            if (!TryAuraInvoke(this.furnitureLightGetAsLightMethod, IntPtr.Zero, (IntPtr)args,
+                    out IntPtr rowObj, out _))
+            {
+                return false;
+            }
+
+            if (rowObj == IntPtr.Zero)
+            {
+                return true;
+            }
+
+            uint pin = AuraMonoPinNew(rowObj);
+            try
+            {
+                return this.TryGetMonoBoolMember(rowObj, "defaultOpen", out defaultOpen);
             }
             finally
             {
