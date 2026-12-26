@@ -4518,7 +4518,6 @@ namespace HeartopiaMod
         private const int NetCookMaxActionsPerTick = 8;
         private const float NetCookMinTargetStaggerSeconds = 0.08f;
         private const float NetCookPhaseAdvanceDelaySeconds = 0.03f;
-        private const float NetCookBatchStartHoldSeconds = 0.05f;
         private const int NetCookIdleResyncRetryThreshold = 4;
         private const float NetCookStatusPollDelaySeconds = 0.75f;
         private const float NetCookStartStatusGraceSeconds = 8f;

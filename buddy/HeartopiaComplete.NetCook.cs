@@ -866,9 +866,11 @@ namespace HeartopiaMod
                 }
                 else if (target.Phase == 1)
                 {
-                    // Preparing times out to Failed in ~10 s. The batch StartCooking hold used to
-                    // skip this poll entirely, so a stove that burned while other phase-0 stoves
-                    // stayed due sat in phase 1 forever and was never collected.
+                    // Preparing times out to Failed in ~10 s. Holding StartCooking until every
+                    // other stove has issued a prepare lets a slow prepare wave outlast that
+                    // timeout: on a weak machine the wave runs ~50 s, StartCooking stops after
+                    // the first wave, and every later Preparing dish burns. Start as soon as
+                    // this stove is Preparing; leftover phase-0 stoves keep their own turns.
                     if (this.TryGetNetCookTargetCookingStatus(target, out int phase1Status, out int phase1RecipeId, out int phase1Quality, out _))
                     {
                         target.LastStatusSeenAt = now;
@@ -910,32 +912,27 @@ namespace HeartopiaMod
                             target.PrepareInFlight = false;
                             target.NextActionAt = now + 1.2f;
                         }
-                        else if (this.HasPendingNetCookPrepareTarget(now)
-                            && target.UrgentStatus != 5
-                            && target.UrgentStatus != 6)
+                        else if (phase1Status == 1)
                         {
-                            target.NextActionAt = now + NetCookBatchStartHoldSeconds;
-                        }
-                        else if (this.TryInvokeNetCookStart())
-                        {
-                            target.Phase = 2;
-                            target.IdleRetries = 0;
-                            target.LastCookCommandAt = now;
-                            target.NextActionAt = now + NetCookPhaseAdvanceDelaySeconds;
-                            readyTargets++;
+                            if (this.TryInvokeNetCookStart())
+                            {
+                                target.Phase = 2;
+                                target.IdleRetries = 0;
+                                target.LastCookCommandAt = now;
+                                target.NextActionAt = now + NetCookPhaseAdvanceDelaySeconds;
+                                readyTargets++;
+                            }
+                            else
+                            {
+                                this.netCookStatus = "StartCooking failed on stove " + target.CookerNetId + ". Retrying...";
+                                target.Phase = 1;
+                                target.NextActionAt = now + 2f;
+                            }
                         }
                         else
                         {
-                            this.netCookStatus = "StartCooking failed on stove " + target.CookerNetId + ". Retrying...";
-                            target.Phase = 1;
-                            target.NextActionAt = now + 2f;
+                            target.NextActionAt = now + NetCookPhaseAdvanceDelaySeconds;
                         }
-                    }
-                    else if (this.HasPendingNetCookPrepareTarget(now)
-                        && target.UrgentStatus != 5
-                        && target.UrgentStatus != 6)
-                    {
-                        target.NextActionAt = now + NetCookBatchStartHoldSeconds;
                     }
                     else if (this.TryInvokeNetCookStart())
                     {
@@ -5644,45 +5641,6 @@ namespace HeartopiaMod
             }
 
             this.NetCookLog("Continue direct fallback failed: " + directStatus);
-            return false;
-        }
-
-        private bool HasPendingNetCookPrepareTarget(float now)
-        {
-            if (this.netCookTargets.Count <= 1)
-            {
-                return false;
-            }
-
-            // A phase-0 stove that cannot issue another prepare is not a reason to hold
-            // StartCooking. After DISH LIMIT / batch fill those idle stoves stay due and
-            // used to pin every phase-1 stove in Preparing until it burned.
-            if (this.netCookDrainAfterIngredientsRunOut)
-            {
-                return false;
-            }
-
-            if (this.netCookFiveStarModeEngaged
-                ? this.IsNetCookBatchFull()
-                : this.IsNetCookCookQuantityBudgetSpent())
-            {
-                return false;
-            }
-
-            for (int i = 0; i < this.netCookTargets.Count; i++)
-            {
-                NetCookTargetContext other = this.netCookTargets[i];
-                if (other == null)
-                {
-                    continue;
-                }
-
-                if (other.Phase == 0 && now >= other.NextActionAt)
-                {
-                    return true;
-                }
-            }
-
             return false;
         }
 
