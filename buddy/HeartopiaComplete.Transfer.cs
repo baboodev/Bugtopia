@@ -180,6 +180,14 @@ namespace HeartopiaMod
                         "[WarehouseBypass] Mono tab unlock OK — TabWidget.SetInteractable(true) on warehouse tab.");
                 }
 
+                // BagPanelLogic.OnStart caches ViewData.inHomeland from IsPlayerInHomeLand while
+                // the bag is still Opening, before the homeland spoof turns on. Rewrite that
+                // cache and refresh so the first single click reads true and shows the Store bar.
+                if (!this.ModRewriteBagPanelHomelandCache(bagPanelObj))
+                {
+                    return false;
+                }
+
                 if (itemSelected)
                 {
                     IntPtr bagPanelClass = auraMonoObjectGetClass(bagPanelObj);
@@ -211,6 +219,72 @@ namespace HeartopiaMod
                 this.warehouseMonoTabGiveUp = true;
                 ModLogger.Msg("[WarehouseBypass] Mono tab unlock failed: " + ex.Message);
                 return true;
+            }
+        }
+
+        // Pin ViewData, write inHomeland true, then RefreshConditions so ban@btn / warehouse tab
+        // follow the rewritten cache. Returns false while ViewData is not readable yet.
+        private unsafe bool ModRewriteBagPanelHomelandCache(IntPtr bagPanelObj)
+        {
+            if (bagPanelObj == IntPtr.Zero
+                || auraMonoFieldSetValue == null
+                || auraMonoObjectGetClass == null
+                || auraMonoRuntimeInvoke == null)
+            {
+                return false;
+            }
+
+            if (!this.TryInvokeAuraMonoZeroArg(bagPanelObj, out IntPtr viewDataObj, "get_ViewData")
+                || viewDataObj == IntPtr.Zero)
+            {
+                return false;
+            }
+
+            uint viewDataPin = AuraMonoPinNew(viewDataObj);
+            try
+            {
+                if (viewDataPin != 0U)
+                {
+                    IntPtr pinnedViewData = AuraMonoPinTarget(viewDataPin);
+                    if (pinnedViewData != IntPtr.Zero)
+                    {
+                        viewDataObj = pinnedViewData;
+                    }
+                }
+
+                IntPtr viewDataClass = this.FindAuraMonoClassByFullName("XDTGame.UI.Panel.BagPanelViewData");
+                if (viewDataClass == IntPtr.Zero)
+                {
+                    viewDataClass = auraMonoObjectGetClass(viewDataObj);
+                }
+
+                IntPtr inHomelandField = viewDataClass != IntPtr.Zero
+                    ? this.FindAuraMonoFieldOnHierarchy(viewDataClass, "inHomeland")
+                    : IntPtr.Zero;
+                if (inHomelandField == IntPtr.Zero)
+                {
+                    return false;
+                }
+
+                bool inHomeland = true;
+                auraMonoFieldSetValue(viewDataObj, inHomelandField, (IntPtr)(&inHomeland));
+
+                IntPtr bagPanelClass = auraMonoObjectGetClass(bagPanelObj);
+                IntPtr refreshConditions = bagPanelClass != IntPtr.Zero
+                    ? this.FindAuraMonoMethodOnHierarchy(bagPanelClass, "RefreshConditions", 0)
+                    : IntPtr.Zero;
+                if (refreshConditions == IntPtr.Zero)
+                {
+                    return false;
+                }
+
+                IntPtr exc = IntPtr.Zero;
+                auraMonoRuntimeInvoke(refreshConditions, bagPanelObj, IntPtr.Zero, ref exc);
+                return exc == IntPtr.Zero;
+            }
+            finally
+            {
+                AuraMonoPinFree(viewDataPin);
             }
         }
 
