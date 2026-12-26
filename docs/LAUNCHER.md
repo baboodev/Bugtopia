@@ -9,7 +9,13 @@ build, its own release assets. The mod does not know it exists.
 - Publish only: `ci/publish-launcher.ps1`
 - GitHub release kit: `ci/build-github-release.ps1`
 - GitHub release upload: `ci/publish-github-release.ps1`
+- Shipping builds: sibling loader worktree `Heartopia-Helper-launcher/release`
 - Related: [BUILD_AND_RUN.md](BUILD_AND_RUN.md) for the mod's own build
+
+Take launcher exes and the GitHub kit from the sibling loader worktree
+`Heartopia-Helper-launcher` on branch `loader`: daily flavours from `release/`,
+the staged kit from `release/github/`. Do not take shipping builds from the
+`main` tree `release/`.
 
 ---
 
@@ -281,7 +287,8 @@ pwsh launcher/build-launchers.ps1
 ```
 
 Builds the bootstrap, the shim and the mod's BepInEx flavour, then publishes both launchers into
-`release/`. The mod is built the way CI ships it — `-c ReleaseShip -p:Loader=BepInEx
+that tree's `release/`. Shipping copies are taken from the sibling loader worktree
+`Heartopia-Helper-launcher/release`, not from a `main` build. The mod is built the way CI ships it — `-c ReleaseShip -p:Loader=BepInEx
 -p:ContinuousIntegrationBuild=true` — and that last switch is also what turns the csproj's
 `DeployModToGame` target off, so packaging a launcher never replaces the mod installed in the game
 folder. Useful switches:

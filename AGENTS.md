@@ -129,7 +129,9 @@ pwsh launcher/build-launchers.ps1
 ```
 
 Builds the native bootstrap, the net6.0 interop shim and the mod's BepInEx flavour, then publishes
-both launchers into `release/` as one file each:
+both launchers into that tree's `release/` as one file each. Shipping builds are taken from the
+sibling loader worktree `Heartopia-Helper-launcher/release` (GitHub kit: `release/github/`), not
+from the `main` tree `release/`:
 
 | | Carries | Size |
 |---|---|---|

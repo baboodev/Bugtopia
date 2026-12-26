@@ -108,8 +108,10 @@ pwsh launcher/build-launchers.ps1
 ```
 
 That builds the payload (native bootstrap, net6.0 interop shim, the mod's BepInEx flavour) and
-publishes both flavours into `release/`: one that carries the mod and downloads nothing, and one
-that carries no mod and fetches the newest release from GitHub.
+publishes both flavours into that tree's `release/`: one that carries the mod and downloads nothing, and one
+that carries no mod and fetches the newest release from GitHub. Take shipping launcher builds from
+the sibling loader worktree `Heartopia-Helper-launcher/release` (GitHub kit: `release/github/`).
+Do not take them from the `main` tree `release/`.
 
 It needs **MSVC with the C++ workload** in addition to everything below. See
 [LAUNCHER.md](LAUNCHER.md) for the architecture, the storage tree, the two flavours and the traps.
