@@ -95,7 +95,7 @@ Inventory scan / sort / filter rules for these (and Auto Sell, Bag transfer, pet
 
 - **Toggle menu:** Insert (default), rebindable in Settings. The mod toasts the current key once at startup, while the game is still booting (`StartupMenuHintFeature.cs`); it follows the Notifications toggle below.
 - **Disable all:** Optional hotkey stops active farms and automation.
-- **Status overlay:** Optional HUD showing active features and farm states.
+- **Status overlay:** Optional HUD showing active features and farm states. Settings → Status Overlay has a checkbox per overlay row; every new overlay label must be added to `StatusOverlayEntryLabels` or it always draws and has no toggle.
 - **Notifications:** Toast-style messages inside the mod UI (position configurable).
 
 ### Risk marks
@@ -2733,7 +2733,7 @@ Sections typically include:
 | Localization | Language: en, es, zh-CN, pt-BR |
 | Notifications | Enable, screen position (9 positions) |
 | Behavior | Auto start/close lobby flow, ID display, Block Input |
-| Overlay | Status overlay toggle |
+| Overlay | Status overlay toggle, scale, and a per-row show checkbox for every `StatusOverlayEntryLabels` entry |
 | Performance | FPS bypass; **FPS Watchdog** (see below); LOD override (game default / better / performance / custom bias & max level) |
 | Misc | Restore defaults, export-related options |
 

@@ -460,6 +460,7 @@ namespace HeartopiaMod
             { "When a draft allows several models, pick the one missing from your 5★ collection (rarest first).", "When a draft allows several models, pick the one missing from your 5★ collection (rarest first)." },
             // Resort Auto-Confirm (Extra tab)
             { "Resort Auto-Confirm", "Resort Auto-Confirm" },
+            { "Resort Shop Price Sort", "Resort Shop Price Sort" },
             { "Confirm finished resort construction for placed objects and land unlock.", "Confirm finished resort construction for placed objects and land unlock." },
             { "Auto-confirm placed resort builds", "Auto-confirm placed resort builds" },
             { "Auto-confirm resort land unlock", "Auto-confirm resort land unlock" },
@@ -1859,6 +1860,7 @@ namespace HeartopiaMod
             { "When a draft allows several models, pick the one missing from your 5★ collection (rarest first).", "Cuando un borrador permite varios modelos, elige el que falte en tu colección 5★ (los más raros primero)." },
             // Resort Auto-Confirm (Extra tab)
             { "Resort Auto-Confirm", "Autoconfirmar resort" },
+            { "Resort Shop Price Sort", "Ordenar precios de la tienda del resort" },
             { "Confirm finished resort construction for placed objects and land unlock.", "Confirma la construcción terminada del resort: objetos colocados y desbloqueo de terreno." },
             { "Auto-confirm placed resort builds", "Autoconfirmar obras de objetos colocados" },
             { "Auto-confirm resort land unlock", "Autoconfirmar desbloqueo de terreno" },
@@ -3291,6 +3293,7 @@ namespace HeartopiaMod
             { "When a draft allows several models, pick the one missing from your 5★ collection (rarest first).", "当草稿可做出多个模型时，优先选择你5星图鉴中缺失的（稀有优先）。" },
             // Resort Auto-Confirm (Extra tab)
             { "Resort Auto-Confirm", "度假村自动确认" },
+            { "Resort Shop Price Sort", "度假村商店价格排序" },
             { "Confirm finished resort construction for placed objects and land unlock.", "自动确认已完成的度假村建造：放置物体与土地解锁。" },
             { "Auto-confirm placed resort builds", "自动确认已放置物体的建造" },
             { "Auto-confirm resort land unlock", "自动确认土地解锁" },
@@ -4711,6 +4714,7 @@ namespace HeartopiaMod
             { "When a draft allows several models, pick the one missing from your 5★ collection (rarest first).", "Quando um rascunho permite vários modelos, escolhe o que falta na sua coleção 5★ (mais raros primeiro)." },
             // Resort Auto-Confirm (Extra tab)
             { "Resort Auto-Confirm", "Autoconfirmar resort" },
+            { "Resort Shop Price Sort", "Ordenar preços da loja do resort" },
             { "Confirm finished resort construction for placed objects and land unlock.", "Confirma a construção concluída do resort: objetos colocados e desbloqueio de terreno." },
             { "Auto-confirm placed resort builds", "Autoconfirmar obras de objetos colocados" },
             { "Auto-confirm resort land unlock", "Autoconfirmar desbloqueio de terreno" },
@@ -6140,6 +6144,7 @@ namespace HeartopiaMod
             { "When a draft allows several models, pick the one missing from your 5★ collection (rarest first).", "เมื่อร่างทำได้หลายแบบ ให้เลือกแบบที่ยังไม่มีในคอลเลกชัน 5★ (หายากก่อน)" },
             // Resort Auto-Confirm (Extra tab)
             { "Resort Auto-Confirm", "ยืนยันรีสอร์ทอัตโนมัติ" },
+            { "Resort Shop Price Sort", "เรียงราคาในร้านรีสอร์ท" },
             { "Confirm finished resort construction for placed objects and land unlock.", "ยืนยันการก่อสร้างรีสอร์ทที่เสร็จแล้ว ทั้งวัตถุที่วางและการปลดล็อกที่ดิน" },
             { "Auto-confirm placed resort builds", "ยืนยันการสร้างวัตถุที่วางอัตโนมัติ" },
             { "Auto-confirm resort land unlock", "ยืนยันการปลดล็อกที่ดินอัตโนมัติ" },
@@ -7611,6 +7616,7 @@ namespace HeartopiaMod
             { "When a draft allows several models, pick the one missing from your 5★ collection (rarest first).", "초안에서 여러 모형이 가능할 때, 5★ 컬렉션에 없는 것을 먼저 고릅니다 (희귀한 순)." },
             // Resort Auto-Confirm (Extra tab)
             { "Resort Auto-Confirm", "리조트 자동 확인" },
+            { "Resort Shop Price Sort", "리조트 상점 가격 정렬" },
             { "Confirm finished resort construction for placed objects and land unlock.", "완료된 리조트 건설을 확인합니다. 배치 오브젝트와 토지 잠금 해제." },
             { "Auto-confirm placed resort builds", "배치 오브젝트 건설 자동 확인" },
             { "Auto-confirm resort land unlock", "리조트 토지 잠금 해제 자동 확인" },

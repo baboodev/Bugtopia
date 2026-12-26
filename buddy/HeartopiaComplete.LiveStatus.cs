@@ -59,6 +59,7 @@ namespace HeartopiaMod
             "Quiet Popups",
             "Quiet BP Reward Popup",
             "Quiet Animal Cards",
+            "Hide Mod UI/ESP In Photos",
             "Auto-Claim Event Rewards",
             "Hide Event Results Panel",
             "Emote Unlock",
@@ -81,8 +82,9 @@ namespace HeartopiaMod
             "Persistent HUD",
             "Stranger Chat Bypass",
             "Chat Translate Unlock",
-            "Hide Mod UI/ESP In Photos",
             "Resort Auto-Confirm",
+            "Resort Shop Price Sort",
+            "Resort Auto-Repair",
         };
 
         private static readonly HashSet<string> StatusOverlayEntryLabelSet =

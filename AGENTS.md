@@ -16,6 +16,7 @@ Guide for AI agents and developers working on this mod. Read this file first, th
 | Hard rule | **No RVA / offset patching** — resolve types and methods at runtime |
 | Hard rule | **Warm-ups and hook installs run on the world-ready gate, not from `OnUpdate`** — register with `RegisterWorldReadyCallback` (`buddy/HeartopiaComplete.WorldReady.cs`); never add a new `Ensure*()` poll or `nextXxxAttemptAt` retry timer to `OnUpdate`. Resolving/inflating/compiling game code before a world exists fails at best and AVs the process at worst — see [TECHNICAL.md §World-ready gate](docs/TECHNICAL.md#world-ready-gate-heartopiacompleteworldreadycs) |
 | Hard rule | **No new IL2CPP `.text` patches** — never `[HarmonyPatch]` / `harmony.Patch(...)` on GameAssembly / UnityPlayer / Il2Cpp-interop methods (native **Themis** integrity-hashes module `.text`; the mod ships **zero**). Hook via Mono `NativeDetour`, AuraMono, or an EventCenter dispatch-detour — see [TYPE_RESOLUTION.md §Integration strategies](docs/TYPE_RESOLUTION.md#integration-strategies-after-type-is-found) |
+| Hard rule | **Every Status Overlay row needs a Settings toggle** — a label added to `CollectLiveFeatureStatusEntries` must also be added to `StatusOverlayEntryLabels` in `buddy/HeartopiaComplete.LiveStatus.cs` (same order). Settings → Status Overlay builds checkboxes only from that catalog; a missing label still draws and cannot be hidden. |
 
 ---
 
@@ -396,6 +397,7 @@ Only files listed in `buddy/buddy.csproj` `<Compile Include="...">` ship. Adding
 7. **Build** — `build-all.bat` or `dotnet build buddy.csproj -c Release`.
 8. **Test in private town** — verify logs, no native crash (Mono generic/ref mistakes crash the process).
 9. **Update docs** — `DECOMPILED_SOURCE_MAP.md` matrix row + `FEATURES.md` if user-visible.
+10. **Status Overlay toggle** — if the feature adds a `CollectLiveFeatureStatusEntries` row, add the same label to `StatusOverlayEntryLabels` (§1 hard rule).
 
 ---
 
