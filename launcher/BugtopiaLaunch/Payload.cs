@@ -50,8 +50,10 @@ namespace Bugtopia.Launch
         /// <summary>
         /// Checks that a folder the user picked really is an unpacked
         /// <c>BepInEx-Unity.IL2CPP-win-x64</c> archive, and says which file is missing when it is not.
-        /// This is the check that catches the likeliest mistake — downloading the Unity.Mono or
-        /// NET.Framework flavour, neither of which has both of these.
+        /// Unity.Mono and NET.* fail on the missing IL2CPP preloader; linux and macOS fail on the
+        /// missing Windows CoreCLR; win-x86 has both files and is rejected by the PE machine of
+        /// <c>dotnet\coreclr.dll</c>. A leftover Windows <c>coreclr.dll</c> next to
+        /// <c>libcoreclr.so</c> or <c>libcoreclr.dylib</c> is a mixed tree and is rejected too.
         /// </summary>
         public static void ValidateSource(string sourceFolder, out string coreDir, out string runtimeDir)
         {
@@ -90,6 +92,48 @@ namespace Bugtopia.Launch
                     "BepInEx and holds the runtime the bootstrap hosts; unpack the whole archive, " +
                     "not just the BepInEx folder.");
             }
+
+            string flavour = DescribeFolderRuntime(runtimeDir);
+            if (flavour != Il2CppWinX64)
+            {
+                throw new PayloadException(
+                    root + " is not a BepInEx Unity.IL2CPP win-x64 folder (" + flavour + ").");
+            }
+        }
+
+        /// <summary>
+        /// Opens a BepInEx zip and refuses anything that is not Unity.IL2CPP win-x64, before a
+        /// single file is written. The managed <c>BepInEx.Unity.IL2CPP.dll</c> is i386 in every
+        /// IL2CPP pack, so bitness is taken from <c>dotnet/coreclr.dll</c>.
+        /// </summary>
+        public static void ValidateArchive(string zipPath)
+        {
+            if (string.IsNullOrWhiteSpace(zipPath) || !File.Exists(zipPath))
+                throw new PayloadException("No such archive: " + zipPath);
+
+            ZipArchive zip;
+            try
+            {
+                zip = ZipFile.OpenRead(zipPath);
+            }
+            catch (InvalidDataException)
+            {
+                throw new PayloadException(zipPath + " is not a readable zip archive.");
+            }
+            catch (IOException)
+            {
+                throw new PayloadException(zipPath + " is not a readable zip archive.");
+            }
+
+            using (zip)
+            {
+                string flavour = DescribeZipFlavour(zip);
+                if (flavour != Il2CppWinX64)
+                {
+                    throw new PayloadException(
+                        zipPath + " is not a BepInEx Unity.IL2CPP win-x64 archive (" + flavour + ").");
+                }
+            }
         }
 
         /// <summary>
@@ -105,10 +149,164 @@ namespace Bugtopia.Launch
             if (string.IsNullOrWhiteSpace(zipPath) || !File.Exists(zipPath))
                 throw new PayloadException("No such archive: " + zipPath);
 
+            ValidateArchive(zipPath);
             log("Unpacking " + zipPath);
             Directory.CreateDirectory(targetFolder);
             ZipFile.ExtractToDirectory(zipPath, targetFolder, overwriteFiles: true);
             log("Unpacked to " + targetFolder);
+        }
+
+        private const string Il2CppWinX64 = "Unity.IL2CPP win-x64";
+        private const ushort ImageFileMachineI386 = 0x014C;
+        private const ushort ImageFileMachineAmd64 = 0x8664;
+
+        private static string DescribeZipFlavour(ZipArchive zip)
+        {
+            if (ZipHasFileName(zip, "BepInEx.Unity.Mono.dll"))
+                return "Unity.Mono";
+            if (ZipHasFileName(zip, "BepInEx.NET.CoreCLR.dll"))
+                return "NET.CoreCLR";
+            if (ZipHasFileName(zip, "BepInEx.NET.Framework.Launcher.exe"))
+                return "NET.Framework";
+            if (ZipHasFileName(zip, "libcoreclr.so"))
+                return "Unity.IL2CPP linux";
+            if (ZipHasFileName(zip, "libcoreclr.dylib"))
+                return "Unity.IL2CPP macos";
+
+            ZipArchiveEntry il2cpp = FindZipPath(zip, "BepInEx/core/BepInEx.Unity.IL2CPP.dll");
+            ZipArchiveEntry coreclr = FindZipPath(zip, "dotnet/coreclr.dll");
+            if (il2cpp == null)
+                return "not Unity.IL2CPP";
+            if (coreclr == null)
+                return "not Unity.IL2CPP win-x64";
+
+            if (!TryReadZipPeMachine(coreclr, out ushort machine))
+                return "dotnet/coreclr.dll is not a Windows PE";
+            if (machine == ImageFileMachineI386)
+                return "Unity.IL2CPP win-x86";
+            if (machine != ImageFileMachineAmd64)
+                return "dotnet/coreclr.dll is not AMD64";
+            return Il2CppWinX64;
+        }
+
+        private static string DescribeFolderRuntime(string runtimeDir)
+        {
+            if (File.Exists(Path.Combine(runtimeDir, "libcoreclr.so")))
+                return "Unity.IL2CPP linux";
+            if (File.Exists(Path.Combine(runtimeDir, "libcoreclr.dylib")))
+                return "Unity.IL2CPP macos";
+
+            string coreclr = Path.Combine(runtimeDir, "coreclr.dll");
+            if (!TryReadFilePeMachine(coreclr, out ushort machine))
+                return "dotnet\\coreclr.dll is not a Windows PE";
+            if (machine == ImageFileMachineI386)
+                return "Unity.IL2CPP win-x86";
+            if (machine != ImageFileMachineAmd64)
+                return "dotnet\\coreclr.dll is not AMD64";
+            return Il2CppWinX64;
+        }
+
+        private static ZipArchiveEntry FindZipPath(ZipArchive zip, string relative)
+        {
+            string want = NormalizeZipName(relative);
+            ZipArchiveEntry nested = null;
+            foreach (ZipArchiveEntry entry in zip.Entries)
+            {
+                string name = NormalizeZipName(entry.FullName);
+                if (name.EndsWith("/", StringComparison.Ordinal))
+                    continue;
+                if (string.Equals(name, want, StringComparison.OrdinalIgnoreCase))
+                    return entry;
+                if (nested == null && name.EndsWith("/" + want, StringComparison.OrdinalIgnoreCase))
+                {
+                    string prefix = name.Substring(0, name.Length - want.Length - 1);
+                    if (prefix.IndexOf('/') < 0)
+                        nested = entry;
+                }
+            }
+
+            return nested;
+        }
+
+        private static bool ZipHasFileName(ZipArchive zip, string fileName)
+        {
+            foreach (ZipArchiveEntry entry in zip.Entries)
+            {
+                string name = NormalizeZipName(entry.FullName);
+                int slash = name.LastIndexOf('/');
+                string leaf = slash < 0 ? name : name.Substring(slash + 1);
+                if (string.Equals(leaf, fileName, StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+
+            return false;
+        }
+
+        private static string NormalizeZipName(string name)
+        {
+            return (name ?? "").Replace('\\', '/').TrimStart('/');
+        }
+
+        private static bool TryReadZipPeMachine(ZipArchiveEntry entry, out ushort machine)
+        {
+            machine = 0;
+            try
+            {
+                using Stream raw = entry.Open();
+                using var copy = new MemoryStream();
+                raw.CopyTo(copy);
+                copy.Position = 0;
+                return TryReadPeMachine(copy, out machine);
+            }
+            catch (IOException)
+            {
+                return false;
+            }
+            catch (InvalidDataException)
+            {
+                return false;
+            }
+        }
+
+        private static bool TryReadFilePeMachine(string path, out ushort machine)
+        {
+            machine = 0;
+            try
+            {
+                using FileStream stream = File.OpenRead(path);
+                return TryReadPeMachine(stream, out machine);
+            }
+            catch (IOException)
+            {
+                return false;
+            }
+        }
+
+        private static bool TryReadPeMachine(Stream stream, out ushort machine)
+        {
+            machine = 0;
+            if (!stream.CanSeek || stream.Length < 64)
+                return false;
+
+            var header = new byte[64];
+            if (stream.Read(header, 0, 64) < 64)
+                return false;
+            if (header[0] != 0x4D || header[1] != 0x5A)
+                return false;
+
+            int pe = BitConverter.ToInt32(header, 0x3C);
+            if (pe < 0 || pe + 6 > stream.Length)
+                return false;
+
+            stream.Position = pe;
+            var peHead = new byte[6];
+            if (stream.Read(peHead, 0, 6) < 6)
+                return false;
+            if (peHead[0] != 0x50 || peHead[1] != 0x45 || peHead[2] != 0 || peHead[3] != 0)
+                return false;
+
+            machine = BitConverter.ToUInt16(peHead, 4);
+            return true;
         }
 
         /// <summary>Reads the BepInEx build out of the archive, for the version stamp and the status line.</summary>

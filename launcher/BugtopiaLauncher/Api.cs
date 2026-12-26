@@ -505,9 +505,9 @@ namespace Bugtopia.Launcher
         }
 
         /// <summary>
-        /// Takes a downloaded archive as the BepInEx source, unpacking it into storage. Validated
-        /// here rather than at Prepare, so picking the wrong flavour is answered while the file
-        /// picker is still the thing on the user's mind.
+        /// Takes a downloaded archive as the BepInEx source, unpacking it into storage. The zip is
+        /// checked for Unity.IL2CPP win-x64 before extract, and the unpacked folder is checked again,
+        /// so picking the wrong flavour is answered while the file picker is still on the user's mind.
         /// </summary>
         private void UseArchive(string zipPath)
         {

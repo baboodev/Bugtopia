@@ -193,6 +193,18 @@ namespace Bugtopia.Launcher
                              english.Substring("No dotnet\\coreclr.dll beside ".Length, cut - "No dotnet\\coreclr.dll beside ".Length));
             }
 
+            hit = TranslatePathFlavour(english, " is not a BepInEx Unity.IL2CPP win-x64 archive (",
+                "{0} is not a BepInEx Unity.IL2CPP win-x64 archive ({1}).");
+            if (hit != null) return hit;
+            hit = TranslatePathFlavour(english, " is not a BepInEx Unity.IL2CPP win-x64 folder (",
+                "{0} is not a BepInEx Unity.IL2CPP win-x64 folder ({1}).");
+            if (hit != null) return hit;
+            if (english.EndsWith(" is not a readable zip archive.", StringComparison.Ordinal))
+            {
+                return F("{0} is not a readable zip archive.",
+                         english.Substring(0, english.Length - " is not a readable zip archive.".Length));
+            }
+
             if (english.StartsWith("OpenProcess failed with error ", StringComparison.Ordinal) && english.EndsWith(".", StringComparison.Ordinal))
                 return F("OpenProcess failed with error {0}.", english.Substring("OpenProcess failed with error ".Length).TrimEnd('.'));
             if (english.StartsWith("VirtualAllocEx failed with error ", StringComparison.Ordinal) && english.EndsWith(".", StringComparison.Ordinal))
@@ -306,6 +318,16 @@ namespace Bugtopia.Launcher
             string os = english.Substring(links + mid.Length, close - (links + mid.Length));
             return F("Could not ask the game's client to start it - is it installed? Nothing answers {0}:// links ({1}). Start the game from the client and tick \"I start the game myself\" instead.",
                      scheme, os);
+        }
+
+        private static string TranslatePathFlavour(string english, string mid, string formatKey)
+        {
+            int at = english.IndexOf(mid, StringComparison.Ordinal);
+            if (at <= 0 || !english.EndsWith(").", StringComparison.Ordinal))
+                return null;
+            string path = english.Substring(0, at);
+            string flavour = english.Substring(at + mid.Length, english.Length - (at + mid.Length) - 2);
+            return F(formatKey, path, flavour);
         }
 
         private static string After(string english, string prefix, string formatKey)
@@ -581,6 +603,9 @@ namespace Bugtopia.Launcher
             { "BepInEx folder does not exist: {0}", "La carpeta de BepInEx no existe: {0}" },
             { "No BepInEx.Unity.IL2CPP.dll under {0}. This must be the BepInEx-Unity.IL2CPP-win-x64 archive — the Unity.Mono and NET.Framework builds do not contain it.", "No hay BepInEx.Unity.IL2CPP.dll en {0}. Debe ser el archivo BepInEx-Unity.IL2CPP-win-x64 — las versiones Unity.Mono y NET.Framework no lo contienen." },
             { "No dotnet\\coreclr.dll beside {0}. It ships in the same archive as BepInEx and holds the runtime the bootstrap hosts; unpack the whole archive, not just the BepInEx folder.", "No hay dotnet\\coreclr.dll junto a {0}. Viene en el mismo archivo que BepInEx y contiene el runtime que aloja el bootstrap; extrae el archivo entero, no solo la carpeta BepInEx." },
+            { "{0} is not a BepInEx Unity.IL2CPP win-x64 archive ({1}).", "{0} no es un archivo BepInEx Unity.IL2CPP win-x64 ({1})." },
+            { "{0} is not a BepInEx Unity.IL2CPP win-x64 folder ({1}).", "{0} no es una carpeta BepInEx Unity.IL2CPP win-x64 ({1})." },
+            { "{0} is not a readable zip archive.", "{0} no es un archivo zip legible." },
             { "No such archive: {0}", "No existe el archivo: {0}" },
             { "Missing payload file: {0}", "Falta el archivo incluido: {0}" },
             { "No such Unity base libraries zip: {0}", "No existe el zip de bibliotecas base de Unity: {0}" },
@@ -783,6 +808,9 @@ namespace Bugtopia.Launcher
             { "BepInEx folder does not exist: {0}", "BepInEx 文件夹不存在：{0}" },
             { "No BepInEx.Unity.IL2CPP.dll under {0}. This must be the BepInEx-Unity.IL2CPP-win-x64 archive — the Unity.Mono and NET.Framework builds do not contain it.", "{0} 下没有 BepInEx.Unity.IL2CPP.dll。必须使用 BepInEx-Unity.IL2CPP-win-x64 压缩包 — Unity.Mono 和 NET.Framework 版本不含此文件。" },
             { "No dotnet\\coreclr.dll beside {0}. It ships in the same archive as BepInEx and holds the runtime the bootstrap hosts; unpack the whole archive, not just the BepInEx folder.", "{0} 旁边没有 dotnet\\coreclr.dll。它与 BepInEx 在同一压缩包中，包含引导程序托管的运行时；请解压整个压缩包，而不只是 BepInEx 文件夹。" },
+            { "{0} is not a BepInEx Unity.IL2CPP win-x64 archive ({1}).", "{0} 不是 BepInEx Unity.IL2CPP win-x64 压缩包（{1}）。" },
+            { "{0} is not a BepInEx Unity.IL2CPP win-x64 folder ({1}).", "{0} 不是 BepInEx Unity.IL2CPP win-x64 文件夹（{1}）。" },
+            { "{0} is not a readable zip archive.", "{0} 不是可读取的 zip 压缩包。" },
             { "No such archive: {0}", "找不到压缩包：{0}" },
             { "Missing payload file: {0}", "缺少附带文件：{0}" },
             { "No such Unity base libraries zip: {0}", "找不到 Unity 基础库 zip：{0}" },
@@ -985,6 +1013,9 @@ namespace Bugtopia.Launcher
             { "BepInEx folder does not exist: {0}", "A pasta do BepInEx não existe: {0}" },
             { "No BepInEx.Unity.IL2CPP.dll under {0}. This must be the BepInEx-Unity.IL2CPP-win-x64 archive — the Unity.Mono and NET.Framework builds do not contain it.", "Não há BepInEx.Unity.IL2CPP.dll em {0}. Precisa ser o arquivo BepInEx-Unity.IL2CPP-win-x64 — as versões Unity.Mono e NET.Framework não o contêm." },
             { "No dotnet\\coreclr.dll beside {0}. It ships in the same archive as BepInEx and holds the runtime the bootstrap hosts; unpack the whole archive, not just the BepInEx folder.", "Não há dotnet\\coreclr.dll ao lado de {0}. Ele vem no mesmo arquivo que o BepInEx e contém o runtime que o bootstrap hospeda; extraia o arquivo inteiro, não só a pasta BepInEx." },
+            { "{0} is not a BepInEx Unity.IL2CPP win-x64 archive ({1}).", "{0} não é um arquivo BepInEx Unity.IL2CPP win-x64 ({1})." },
+            { "{0} is not a BepInEx Unity.IL2CPP win-x64 folder ({1}).", "{0} não é uma pasta BepInEx Unity.IL2CPP win-x64 ({1})." },
+            { "{0} is not a readable zip archive.", "{0} não é um arquivo zip legível." },
             { "No such archive: {0}", "Arquivo inexistente: {0}" },
             { "Missing payload file: {0}", "Arquivo incluso ausente: {0}" },
             { "No such Unity base libraries zip: {0}", "Zip das bibliotecas base do Unity inexistente: {0}" },
@@ -1187,6 +1218,9 @@ namespace Bugtopia.Launcher
             { "BepInEx folder does not exist: {0}", "ไม่มีโฟลเดอร์ BepInEx: {0}" },
             { "No BepInEx.Unity.IL2CPP.dll under {0}. This must be the BepInEx-Unity.IL2CPP-win-x64 archive — the Unity.Mono and NET.Framework builds do not contain it.", "ไม่มี BepInEx.Unity.IL2CPP.dll ใต้ {0} ต้องเป็นไฟล์ BepInEx-Unity.IL2CPP-win-x64 — รุ่น Unity.Mono และ NET.Framework ไม่มีไฟล์นี้" },
             { "No dotnet\\coreclr.dll beside {0}. It ships in the same archive as BepInEx and holds the runtime the bootstrap hosts; unpack the whole archive, not just the BepInEx folder.", "ไม่มี dotnet\\coreclr.dll ข้าง {0} ไฟล์นี้อยู่ในชุดเดียวกับ BepInEx และเป็นรันไทม์ที่บูตสแตรปใช้ โปรดแตกทั้งชุด ไม่ใช่แค่โฟลเดอร์ BepInEx" },
+            { "{0} is not a BepInEx Unity.IL2CPP win-x64 archive ({1}).", "{0} ไม่ใช่ไฟล์ BepInEx Unity.IL2CPP win-x64 ({1})" },
+            { "{0} is not a BepInEx Unity.IL2CPP win-x64 folder ({1}).", "{0} ไม่ใช่โฟลเดอร์ BepInEx Unity.IL2CPP win-x64 ({1})" },
+            { "{0} is not a readable zip archive.", "{0} ไม่ใช่ไฟล์ zip ที่อ่านได้" },
             { "No such archive: {0}", "ไม่มีไฟล์นี้: {0}" },
             { "Missing payload file: {0}", "ไม่มีไฟล์ที่มากับตัวเปิด: {0}" },
             { "No such Unity base libraries zip: {0}", "ไม่มี zip ไลบรารีพื้นฐานของ Unity: {0}" },
@@ -1389,6 +1423,9 @@ namespace Bugtopia.Launcher
             { "BepInEx folder does not exist: {0}", "BepInEx 폴더가 없습니다: {0}" },
             { "No BepInEx.Unity.IL2CPP.dll under {0}. This must be the BepInEx-Unity.IL2CPP-win-x64 archive — the Unity.Mono and NET.Framework builds do not contain it.", "{0} 아래에 BepInEx.Unity.IL2CPP.dll이 없습니다. BepInEx-Unity.IL2CPP-win-x64 압축 파일이어야 합니다 — Unity.Mono 및 NET.Framework 빌드에는 들어 있지 않습니다." },
             { "No dotnet\\coreclr.dll beside {0}. It ships in the same archive as BepInEx and holds the runtime the bootstrap hosts; unpack the whole archive, not just the BepInEx folder.", "{0} 옆에 dotnet\\coreclr.dll이 없습니다. BepInEx와 같은 압축 파일에 들어 있으며 부트스트랩이 호스트하는 런타임입니다. BepInEx 폴더만이 아니라 압축 파일 전체를 푸세요." },
+            { "{0} is not a BepInEx Unity.IL2CPP win-x64 archive ({1}).", "{0}은(는) BepInEx Unity.IL2CPP win-x64 압축 파일이 아닙니다 ({1})." },
+            { "{0} is not a BepInEx Unity.IL2CPP win-x64 folder ({1}).", "{0}은(는) BepInEx Unity.IL2CPP win-x64 폴더가 아닙니다 ({1})." },
+            { "{0} is not a readable zip archive.", "{0}은(는) 읽을 수 있는 zip 압축 파일이 아닙니다." },
             { "No such archive: {0}", "압축 파일이 없습니다: {0}" },
             { "Missing payload file: {0}", "포함된 파일이 없습니다: {0}" },
             { "No such Unity base libraries zip: {0}", "Unity 기본 라이브러리 zip이 없습니다: {0}" },

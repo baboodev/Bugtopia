@@ -64,6 +64,11 @@ One job, each step skipped when its result is already on disk:
    so a prepared plugin is not replaced and a missing `unity-libs` or `interop` still arrives.
    MelonLoader is removed. Never without a modal yes.
 3. **Fetch BepInEx** (online build) or use the archive the user chose (offline build).
+   The zip is opened before it is unpacked and must be `BepInEx-Unity.IL2CPP-win-x64`:
+   `BepInEx/core/BepInEx.Unity.IL2CPP.dll` plus a Windows `dotnet/coreclr.dll` whose PE machine is
+   AMD64. Unity.Mono, NET.Framework, NET.CoreCLR, linux, macOS and win-x86 are refused, so a wrong
+   flavour cannot overwrite a previous unpack. An unpacked folder is checked the same way; a leftover
+   `coreclr.dll` beside `libcoreclr.so` or `libcoreclr.dylib` is treated as a mixed tree and refused.
 4. **Lay out the storage tree** — see §5. After that, the files the launcher carries — the
    bootstrap, the generator shim and, in the offline build, the mod — are rewritten only when a
    different launcher ran here last: `bin\launcher.version` records the version, commit and flavour
