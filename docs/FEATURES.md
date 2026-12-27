@@ -2042,7 +2042,8 @@ See [BACKPACK_AND_ITEMS.md](./BACKPACK_AND_ITEMS.md#pet-feed-detail).
   `PictorialBird.GetStarRate`, which reads `maxScore`; the bird `_starRate` field stays 0).
   Not master is an open certification whose `GetCount()` is below the rank-4 threshold
   (insect types 8001/8002 = 1200, 8003 = 720, 8004 = 480, 8005 = 300; bird types 7001/7002 = 2400,
-  7003 = 1440, 7004 = 1080, 7005 = 600). Species with `openCertification = 0` are excluded.
+  7003 = 1440, 7004 = 1080, 7005 = 600). Species with `openCertification = 0` have no master
+  rank, so Not Master always selects them.
   Hidden book ids 51305, 51406, 51503 and 63001 are excluded from the quick sets. A predicate
   that matches nothing is stored as the sentinel id 1 in the existing list, so the allow-list
   stays restrictive and the summary shows `0 selected`.
