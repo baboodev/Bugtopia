@@ -834,9 +834,8 @@ namespace HeartopiaMod
                 return null;
             }
 
-            IntPtr expr = expression;
             IntPtr* args = stackalloc IntPtr[1];
-            args[0] = (IntPtr)(&expr);
+            args[0] = expression;
             if (!TryAuraInvoke(this.eventGatherGetPeriodFromExpr, IntPtr.Zero, (IntPtr)args, out IntPtr arr, out _)
                 || arr == IntPtr.Zero)
             {
