@@ -720,6 +720,7 @@ namespace HeartopiaMod
             // Camera Toggle now just flips the game's own free-look setting on its edges
             // (HeartopiaComplete.CameraRig.cs) — there is no per-frame camera steering any more.
             this.UpdateMouseLookState();
+            this.RepairInvalidNativeCameraDrag();
             // Keeps the game's on-screen key hints agreeing with whatever Settings→Game Keys has
             // rebound (InputRebindFeature.cs) — self-throttled, and a no-op with no overrides set.
             this.ProcessGameKeyIconsOnUpdate();

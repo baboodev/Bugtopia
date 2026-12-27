@@ -1,4 +1,4 @@
-﻿﻿using HarmonyLib;
+﻿using HarmonyLib;
 using Il2CppInterop.Runtime;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using Il2CppInterop.Runtime.Runtime;
@@ -474,6 +474,356 @@ namespace HeartopiaMod
             {
                 ModLogger.Msg("[CAMERA] Failed to rotate - camera controller axis unavailable");
             }
+        }
+
+        // After a window-focus switch the DragRotate camera bar can mark its native mouse
+        // gesture invalid and drop the generation, while InputManager.TryReadNativeMouseDrag
+        // still reports live deltas and the button is still held. ProcessNativeDrag then
+        // swallows the drag and skips the Unity pointer-delta fallback, so camera look dies
+        // and UI clicks keep working. Restore the generation while the native drag is alive
+        // so SwapComponent can deliver the game's own look deltas again.
+        private FeatureBreakerState nativeCameraDragRepairBreaker;
+        private int nativeCameraDragLease;
+        private long nativeCameraDragGeneration;
+        private bool nativeCameraDragRepairLogged;
+        private IntPtr nativeCameraDragInputClass;
+        private IntPtr nativeCameraDragGetInstance;
+        private IntPtr nativeCameraDragTryRead;
+        private IntPtr nativeCameraDragRouteMethod;
+
+        private void RepairInvalidNativeCameraDrag()
+        {
+            if (!this.IsWorldReady)
+            {
+                this.nativeCameraDragLease = 0;
+                this.nativeCameraDragGeneration = 0L;
+                return;
+            }
+
+            if (!this.nativeCameraDragRepairBreaker.ShouldRun(Time.unscaledTime))
+            {
+                return;
+            }
+
+            try
+            {
+                this.RepairInvalidNativeCameraDragCore();
+                this.nativeCameraDragRepairBreaker.Success();
+            }
+            catch (Exception ex)
+            {
+                this.nativeCameraDragRepairBreaker.Failure("NativeCameraDragRepair", ex, Time.unscaledTime);
+            }
+        }
+
+        private unsafe void RepairInvalidNativeCameraDragCore()
+        {
+            if (!Input.GetMouseButton(0) || !Application.isFocused)
+            {
+                if (!Input.GetMouseButton(0))
+                {
+                    this.nativeCameraDragLease = 0;
+                    this.nativeCameraDragGeneration = 0L;
+                }
+
+                return;
+            }
+
+            if (!this.TryGetNativeCameraDragSwap(out IntPtr swapObj, out IntPtr commonControlObj, out uint swapPin, out uint controlPin))
+            {
+                return;
+            }
+
+            try
+            {
+                if (!this.TryGetMonoBoolMember(swapObj, "_nativeGesture", out bool gesture) || !gesture)
+                {
+                    return;
+                }
+
+                this.TryGetMonoBoolMember(swapObj, "_nativeGestureInvalid", out bool invalid);
+                this.TryGetMonoIntMember(swapObj, "_nativeLease", out int lease);
+                this.TryReadAuraMonoInt64Field(swapObj, "_nativeGeneration", out long generation);
+
+                if (!invalid && generation != 0L && lease != 0)
+                {
+                    this.nativeCameraDragLease = lease;
+                    this.nativeCameraDragGeneration = generation;
+                    return;
+                }
+
+                if (!invalid || this.nativeCameraDragGeneration == 0L || this.nativeCameraDragLease == 0)
+                {
+                    return;
+                }
+
+                if (!this.TryGetNativeCameraDragRoute(commonControlObj, out int route) || route != 0)
+                {
+                    return;
+                }
+
+                if (!this.TryReadNativeCameraDrag(this.nativeCameraDragLease, this.nativeCameraDragGeneration, out Vector2 total, out bool ended) || ended)
+                {
+                    this.nativeCameraDragLease = 0;
+                    this.nativeCameraDragGeneration = 0L;
+                    return;
+                }
+
+                if (!this.TryWriteAuraMonoInt64Field(swapObj, "_nativeGeneration", this.nativeCameraDragGeneration)
+                    || !this.TryWriteAuraMonoBoolField(swapObj, "_nativeGestureInvalid", false)
+                    || !this.TryWriteAuraMonoVector2Field(swapObj, "_nativeWatermark", total))
+                {
+                    return;
+                }
+
+                if (!this.nativeCameraDragRepairLogged)
+                {
+                    this.nativeCameraDragRepairLogged = true;
+                    ModLogger.Msg("[CAMERA] Restored native mouse drag after the gesture was invalidated.");
+                }
+            }
+            finally
+            {
+                AuraMonoPinFree(swapPin);
+                AuraMonoPinFree(controlPin);
+            }
+        }
+
+        private bool TryGetNativeCameraDragSwap(out IntPtr swapObj, out IntPtr commonControlObj, out uint swapPin, out uint controlPin)
+        {
+            swapObj = IntPtr.Zero;
+            commonControlObj = IntPtr.Zero;
+            swapPin = 0;
+            controlPin = 0;
+            if (!this.TryGetAuraMonoTrackingPanel(out IntPtr trackingObj, out _) || trackingObj == IntPtr.Zero)
+            {
+                return false;
+            }
+
+            uint trackingPin = AuraMonoPinNew(trackingObj);
+            try
+            {
+                if (!this.TryReadAuraMonoObjectField(trackingObj, out IntPtr trackingUi, "ui") || trackingUi == IntPtr.Zero)
+                {
+                    return false;
+                }
+
+                uint trackingUiPin = AuraMonoPinNew(trackingUi);
+                try
+                {
+                    if (!this.TryReadAuraMonoObjectField(trackingUi, out commonControlObj, "common_control_widget") || commonControlObj == IntPtr.Zero)
+                    {
+                        return false;
+                    }
+
+                    controlPin = AuraMonoPinNew(commonControlObj);
+                    if (!this.TryReadAuraMonoObjectField(commonControlObj, out IntPtr controlUi, "ui") || controlUi == IntPtr.Zero)
+                    {
+                        AuraMonoPinFree(controlPin);
+                        controlPin = 0;
+                        commonControlObj = IntPtr.Zero;
+                        return false;
+                    }
+
+                    uint controlUiPin = AuraMonoPinNew(controlUi);
+                    try
+                    {
+                        if (!this.TryReadAuraMonoObjectField(controlUi, out swapObj, "camera_control_bar_widget") || swapObj == IntPtr.Zero)
+                        {
+                            AuraMonoPinFree(controlPin);
+                            controlPin = 0;
+                            commonControlObj = IntPtr.Zero;
+                            return false;
+                        }
+
+                        swapPin = AuraMonoPinNew(swapObj);
+                        return swapObj != IntPtr.Zero;
+                    }
+                    finally
+                    {
+                        AuraMonoPinFree(controlUiPin);
+                    }
+                }
+                finally
+                {
+                    AuraMonoPinFree(trackingUiPin);
+                }
+            }
+            finally
+            {
+                AuraMonoPinFree(trackingPin);
+            }
+        }
+
+        private unsafe bool TryGetNativeCameraDragRoute(IntPtr commonControlObj, out int route)
+        {
+            route = -1;
+            if (commonControlObj == IntPtr.Zero)
+            {
+                return false;
+            }
+
+            if (this.nativeCameraDragRouteMethod == IntPtr.Zero)
+            {
+                IntPtr klass = auraMonoObjectGetClass != null ? auraMonoObjectGetClass(commonControlObj) : IntPtr.Zero;
+                this.nativeCameraDragRouteMethod = klass != IntPtr.Zero ? this.FindAuraMonoMethodOnHierarchy(klass, "GetNativeMouseDragRoute", 0) : IntPtr.Zero;
+            }
+
+            if (this.nativeCameraDragRouteMethod == IntPtr.Zero
+                || !TryAuraInvoke(this.nativeCameraDragRouteMethod, commonControlObj, IntPtr.Zero, out IntPtr boxed, out _)
+                || boxed == IntPtr.Zero
+                || auraMonoObjectUnbox == null)
+            {
+                return false;
+            }
+
+            IntPtr raw = auraMonoObjectUnbox(boxed);
+            if (raw == IntPtr.Zero)
+            {
+                return false;
+            }
+
+            route = *(int*)raw;
+            return true;
+        }
+
+        private unsafe bool TryReadNativeCameraDrag(int lease, long generation, out Vector2 total, out bool ended)
+        {
+            total = Vector2.zero;
+            ended = false;
+            if (!this.EnsureNativeCameraDragInputMethods())
+            {
+                return false;
+            }
+
+            if (!TryAuraInvoke(this.nativeCameraDragGetInstance, IntPtr.Zero, IntPtr.Zero, out IntPtr inputObj, out _) || inputObj == IntPtr.Zero)
+            {
+                return false;
+            }
+
+            uint inputPin = AuraMonoPinNew(inputObj);
+            try
+            {
+                int leaseArg = lease;
+                long generationArg = generation;
+                Vector2 totalArg = Vector2.zero;
+                byte endedArg = 0;
+                IntPtr* args = stackalloc IntPtr[4];
+                args[0] = (IntPtr)(&leaseArg);
+                args[1] = (IntPtr)(&generationArg);
+                args[2] = (IntPtr)(&totalArg);
+                args[3] = (IntPtr)(&endedArg);
+                if (!TryAuraInvoke(this.nativeCameraDragTryRead, inputObj, (IntPtr)args, out IntPtr boxed, out _)
+                    || boxed == IntPtr.Zero
+                    || !this.TryUnboxMonoBoolean(boxed, out bool ok)
+                    || !ok)
+                {
+                    return false;
+                }
+
+                total = totalArg;
+                ended = endedArg != 0;
+                return true;
+            }
+            finally
+            {
+                AuraMonoPinFree(inputPin);
+            }
+        }
+
+        private bool EnsureNativeCameraDragInputMethods()
+        {
+            if (this.nativeCameraDragTryRead != IntPtr.Zero && this.nativeCameraDragGetInstance != IntPtr.Zero)
+            {
+                return true;
+            }
+
+            if (!this.EnsureAuraMonoApiReady() || !this.AttachAuraMonoThread())
+            {
+                return false;
+            }
+
+            this.nativeCameraDragInputClass = this.FindAuraMonoClassByFullName("ScriptsRefactory.BaseService.Input.InputManager");
+            if (this.nativeCameraDragInputClass == IntPtr.Zero)
+            {
+                return false;
+            }
+
+            this.nativeCameraDragGetInstance = this.FindAuraMonoMethodOnHierarchy(this.nativeCameraDragInputClass, "get_Instance", 0);
+            this.nativeCameraDragTryRead = this.FindAuraMonoMethodOnHierarchy(this.nativeCameraDragInputClass, "TryReadNativeMouseDrag", 4);
+            return this.nativeCameraDragGetInstance != IntPtr.Zero && this.nativeCameraDragTryRead != IntPtr.Zero;
+        }
+
+        private unsafe bool TryReadAuraMonoInt64Field(IntPtr obj, string fieldName, out long value)
+        {
+            value = 0L;
+            if (obj == IntPtr.Zero || !this.TryGetMonoObjectMember(obj, fieldName, out IntPtr boxed) || boxed == IntPtr.Zero || auraMonoObjectUnbox == null)
+            {
+                return false;
+            }
+
+            IntPtr raw = auraMonoObjectUnbox(boxed);
+            if (raw == IntPtr.Zero)
+            {
+                return false;
+            }
+
+            value = *(long*)raw;
+            return true;
+        }
+
+        private unsafe bool TryWriteAuraMonoInt64Field(IntPtr obj, string fieldName, long value)
+        {
+            if (!this.TryGetAuraMonoFieldPtr(obj, fieldName, out IntPtr field))
+            {
+                return false;
+            }
+
+            long local = value;
+            auraMonoFieldSetValue(obj, field, (IntPtr)(&local));
+            return true;
+        }
+
+        private unsafe bool TryWriteAuraMonoBoolField(IntPtr obj, string fieldName, bool value)
+        {
+            if (!this.TryGetAuraMonoFieldPtr(obj, fieldName, out IntPtr field))
+            {
+                return false;
+            }
+
+            byte local = value ? (byte)1 : (byte)0;
+            auraMonoFieldSetValue(obj, field, (IntPtr)(&local));
+            return true;
+        }
+
+        private unsafe bool TryWriteAuraMonoVector2Field(IntPtr obj, string fieldName, Vector2 value)
+        {
+            if (!this.TryGetAuraMonoFieldPtr(obj, fieldName, out IntPtr field))
+            {
+                return false;
+            }
+
+            Vector2 local = value;
+            auraMonoFieldSetValue(obj, field, (IntPtr)(&local));
+            return true;
+        }
+
+        private bool TryGetAuraMonoFieldPtr(IntPtr obj, string fieldName, out IntPtr field)
+        {
+            field = IntPtr.Zero;
+            if (obj == IntPtr.Zero || auraMonoObjectGetClass == null || auraMonoFieldSetValue == null)
+            {
+                return false;
+            }
+
+            IntPtr klass = auraMonoObjectGetClass(obj);
+            if (klass == IntPtr.Zero)
+            {
+                return false;
+            }
+
+            field = this.FindAuraMonoFieldOnHierarchy(klass, fieldName);
+            return field != IntPtr.Zero;
         }
 
     }
