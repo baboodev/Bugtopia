@@ -1436,13 +1436,16 @@ longer exposes start/stop, category lists, or custom-spot save controls — only
 ### Birds (`BirdNetFarm`)
 
 - Auto equips the bird scanner while enabled. Stopping leaves the scanner in hand. Multi-catch support (1–10, default 1).
-- Capture modes: **Safe Capture** vs **Spam Capture**.
+- Capture modes: **Safe Capture** vs **Spam Capture**. Spam Capture photographs birds in Fly; Safe Capture waits until Fly ends. The scanner-lock path already sends Fly birds with no state gate.
 - Perfect photo / auto-scare options.
 - **Ignore bird alert** — when on, calls `BirdAIClientService.SetBirdIgnoreAlert(true)` so proximity/sound/photo/dog alert no longer frightens birds into escape. Local client flag only.
 - Safety stop after 90 s continuous run; 60 s re-enable cooldown.
 - Stationary throttling reduces multi-catch when player barely moves.
 - Pending server ACK tracking for burst catches.
 - Client-local birds (pendant long-tailed tit and any other netId `>= 4000000000`) are photographed with command `BirdNetId = 0` and the real static id. The farm still tracks the entity netId for cooldown and the capture count. A stand netId still forces command `BirdNetId = 0`, matching manual `SavePhotoData`.
+- Species id for the farm, Combined Farm census, and radar is `BirdComponent._componentData.staticId`, then the entity walk, then `LevelEntity` res id. DOTS GameObject names (`p_bird_bird502_dots_t`) are mesh labels and can belong to a different species (`staticId` 61501, table prefab `p_bird_bird501`).
+- Photo send, radar, and Combined Farm census skip a bird whose entity is dead or whose `BirdComponent._levelEntityComponent` is null after despawn. The leftover entity can still carry `LevelEntityComponent`, a scannable, and a bird `staticId`. Pendant birds stay photographable while that field is bound. A species-only census would otherwise keep Combined Farm on Birds.
+- `TakingBirdPhotoResultEvent` with `BirdErrorCode.BirdNotExist` (1) blacklists the attempted netId for 60 s, including in Spam Capture. The 12 h MaxPhoto exhaust TTL is not used for this reject.
 - Optional crash trace logging to file when verbose flags enabled in source.
 - **Bird magnet** (default off) — active only while Auto Bird Farm is on. Same 3 m in-front placement as insects. Hooks `BirdProtocolManager.SpawnBird`, `BirdMove`, and `ReportBirdPosToServer` only (`BirdFly` has no `Vector3`). A non-empty radar bird filter rewrites only those species (`BirdId`); an empty filter rewrites every bird.
 - **Bird Vacuum (Client Side)** — pulls `p_bird` objects to 3 m in front of the player at body height. When the radar bird species filter is non-empty, only prefabs whose item id is in that set are moved (same rule as the radar: an empty filter moves every bird). Flag only (no save). Hotkey still toggles it. DISABLE ALL on Features → Main clears it.

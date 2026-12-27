@@ -3457,20 +3457,14 @@ namespace HeartopiaMod
                                 continue;
                             }
 
-                            int itemId = this.TryReadBirdStaticIdViaAuraMonoObject(componentObj);
-                            if (itemId <= 0)
+                            IntPtr birdComponentForView = (c == 0 && birdComponentClass != IntPtr.Zero) ? componentObj : IntPtr.Zero;
+                            if (!this.TryBirdFarmEntityHasBoundLevelView(entityObj, birdComponentForView))
                             {
-                                TryGetBirdItemIdFromPrefabName(entityName, out itemId);
+                                this.radarCreatureSeen.Add(netId);
+                                continue;
                             }
 
-                            if (itemId <= 0 && filterSpecies)
-                            {
-                                itemId = this.TryReadBirdStaticIdViaAuraMono(entityObj);
-                                if (itemId <= 0)
-                                {
-                                    itemId = this.TryGetEntityStaticId(netId);
-                                }
-                            }
+                            int itemId = this.ResolveBirdStaticIdLikeRadar(componentObj, entityObj, entityName, netId);
 
                             if (filterSpecies && !this.IsBirdSpeciesAllowed(itemId))
                             {

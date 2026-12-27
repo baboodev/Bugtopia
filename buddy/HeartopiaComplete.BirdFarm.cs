@@ -764,6 +764,8 @@ namespace HeartopiaMod
             this.lastBirdFarmSentNetIds.Clear();
             this.birdFarmBurstSentNetIds.Clear();
             this.recentBirdFarmPhotoNetIds.Clear();
+            this.birdFarmPhotoNotExistNetIds.Clear();
+            this.birdFarmPhotoNotExistMissingNetIdLogged = false;
             this.birdFarmPhotoCountByNetId.Clear();
             this.cachedBirdFarmAuraCandidates.Clear();
             this.birdFarmAuraPhotoModeScannablesBuffer.Clear();
@@ -805,6 +807,12 @@ namespace HeartopiaMod
 
             // Exhausted (OnlyTakeOnceDaily / MaxPhoto) always skips — including Spam Capture mode.
             if (this.IsBirdFarmPhotoExhausted(netId))
+            {
+                return true;
+            }
+
+            // BirdNotExist leftovers stay skipped in Spam Capture; recentBirdFarmPhotoNetIds is ignored there.
+            if (this.IsBirdFarmPhotoNotExistRejected(netId))
             {
                 return true;
             }
@@ -852,6 +860,275 @@ namespace HeartopiaMod
 
             this.birdFarmPhotoExhaustedNetIds.Remove(netId);
             return false;
+        }
+
+        private const float BirdFarmPhotoNotExistDurationSeconds = 60f;
+        private readonly Dictionary<uint, float> birdFarmPhotoNotExistNetIds = new Dictionary<uint, float>();
+        private bool birdFarmPhotoNotExistMissingNetIdLogged;
+
+        private bool IsBirdFarmPhotoNotExistRejected(uint netId)
+        {
+            if (netId == 0U)
+            {
+                return false;
+            }
+
+            if (!this.birdFarmPhotoNotExistNetIds.TryGetValue(netId, out float until))
+            {
+                return false;
+            }
+
+            if (Time.unscaledTime <= until)
+            {
+                return true;
+            }
+
+            this.birdFarmPhotoNotExistNetIds.Remove(netId);
+            return false;
+        }
+
+        private void MarkBirdFarmPhotoNotExist(uint netId)
+        {
+            if (netId == 0U)
+            {
+                return;
+            }
+
+            bool alreadyRejected = this.IsBirdFarmPhotoNotExistRejected(netId);
+            this.birdFarmPhotoNotExistNetIds[netId] = Time.unscaledTime + BirdFarmPhotoNotExistDurationSeconds;
+            this.cachedBirdFarmAuraCandidates.Clear();
+            this.cachedBirdFarmAuraCandidatesAt = -999f;
+            if (!alreadyRejected)
+            {
+                this.BirdFarmNetLog($"BirdNotExist blacklisted netId={netId} ttl={BirdFarmPhotoNotExistDurationSeconds:F0}s");
+            }
+        }
+
+        // Photo send, radar, and Combined Farm census require BirdComponent._levelEntityComponent.
+        // OnBeforeDestroy nulls that field; the leftover entity can still carry LevelEntityComponent,
+        // a scannable, a bird staticId, and alived=1. The server answers BirdNotExist for that netId.
+        // House perch birds have PerchBirdComponent and no BirdComponent — those keep the
+        // LevelEntityComponent presence check. Call only inside an existing pin scope.
+        private bool TryBirdFarmEntityHasBoundLevelView(IntPtr entityObj, IntPtr birdComponentObj)
+        {
+            if (entityObj == IntPtr.Zero || auraMonoObjectGetClass == null)
+            {
+                return false;
+            }
+
+            uint entityPin = AuraMonoPinNew(entityObj);
+            uint birdPin = birdComponentObj != IntPtr.Zero ? AuraMonoPinNew(birdComponentObj) : 0U;
+            try
+            {
+                IntPtr entityClass = auraMonoObjectGetClass(entityObj);
+                if (entityClass == IntPtr.Zero)
+                {
+                    return false;
+                }
+
+                IntPtr getAlivedMethod = this.FindAuraMonoMethodOnHierarchy(entityClass, "get_alived", 0);
+                if (getAlivedMethod != IntPtr.Zero && auraMonoRuntimeInvoke != null)
+                {
+                    IntPtr exc = IntPtr.Zero;
+                    IntPtr alivedResult = auraMonoRuntimeInvoke(getAlivedMethod, entityObj, IntPtr.Zero, ref exc);
+                    if (exc == IntPtr.Zero
+                        && alivedResult != IntPtr.Zero
+                        && this.TryUnboxMonoBoolean(alivedResult, out bool isAlive)
+                        && !isAlive)
+                    {
+                        return false;
+                    }
+                }
+
+                IntPtr resolvedBird = birdComponentObj;
+                if (resolvedBird == IntPtr.Zero
+                    && this.TryFindAuraMonoBirdComponentOnEntity(entityObj, out resolvedBird, out uint foundPin))
+                {
+                    birdPin = foundPin;
+                }
+
+                if (resolvedBird != IntPtr.Zero)
+                {
+                    return this.TryBirdFarmBirdComponentHasBoundLevelView(resolvedBird);
+                }
+
+                return this.TryBirdFarmEntityHasLevelEntityComponent(entityObj);
+            }
+            finally
+            {
+                AuraMonoPinFree(birdPin);
+                AuraMonoPinFree(entityPin);
+            }
+        }
+
+        private bool TryBirdFarmBirdComponentHasBoundLevelView(IntPtr birdComponentObj)
+        {
+            if (birdComponentObj == IntPtr.Zero || auraMonoObjectGetClass == null)
+            {
+                return false;
+            }
+
+            IntPtr birdClass = auraMonoObjectGetClass(birdComponentObj);
+            if (birdClass == IntPtr.Zero)
+            {
+                return false;
+            }
+
+            IntPtr fieldPtr = this.FindAuraMonoFieldOnHierarchy(birdClass, "_levelEntityComponent");
+            if (fieldPtr == IntPtr.Zero)
+            {
+                fieldPtr = this.FindAuraMonoFieldOnHierarchy(birdClass, "levelEntityComponent");
+            }
+
+            if (fieldPtr == IntPtr.Zero
+                || auraMonoFieldGetValueObject == null
+                || this.auraMonoRootDomain == IntPtr.Zero)
+            {
+                return false;
+            }
+
+            IntPtr levelEntityObj = auraMonoFieldGetValueObject(this.auraMonoRootDomain, fieldPtr, birdComponentObj);
+            return levelEntityObj != IntPtr.Zero;
+        }
+
+        private bool TryFindAuraMonoBirdComponentOnEntity(IntPtr entityObj, out IntPtr birdComponentObj, out uint birdPin)
+        {
+            birdComponentObj = IntPtr.Zero;
+            birdPin = 0U;
+            if (entityObj == IntPtr.Zero || auraMonoObjectGetClass == null)
+            {
+                return false;
+            }
+
+            if (!this.TryResolveAuraMonoBirdComponentClasses(out IntPtr birdComponentClass, out _, out _, out _, out _)
+                || birdComponentClass == IntPtr.Zero)
+            {
+                return false;
+            }
+
+            try
+            {
+                if (!this.TryInvokeAuraMonoZeroArg(entityObj, out IntPtr componentsObj, "GetAllComponents") || componentsObj == IntPtr.Zero)
+                {
+                    return false;
+                }
+
+                List<IntPtr> components = this.birdFarmAuraLevelEntityComponentsBuffer;
+                List<uint> componentPins = new List<uint>();
+                components.Clear();
+                try
+                {
+                    if (!this.TryEnumerateAuraMonoCollectionItems(componentsObj, components, componentPins))
+                    {
+                        return false;
+                    }
+
+                    for (int i = 0; i < components.Count && i < 64; i++)
+                    {
+                        IntPtr componentObj = components[i];
+                        if (componentObj == IntPtr.Zero)
+                        {
+                            continue;
+                        }
+
+                        IntPtr componentClass = auraMonoObjectGetClass(componentObj);
+                        if (componentClass == IntPtr.Zero
+                            || !this.IsAuraMonoClassAssignableTo(componentClass, birdComponentClass))
+                        {
+                            continue;
+                        }
+
+                        birdComponentObj = componentObj;
+                        birdPin = AuraMonoPinNew(componentObj);
+                        return true;
+                    }
+                }
+                finally
+                {
+                    FreeAuraMonoPins(componentPins);
+                    components.Clear();
+                }
+            }
+            catch (Exception ex)
+            {
+                this.BirdFarmNetLog("TryFindAuraMonoBirdComponentOnEntity error: " + ex.Message);
+            }
+
+            return false;
+        }
+
+        private bool TryBirdFarmEntityHasLevelEntityComponent(IntPtr entityObj)
+        {
+            if (entityObj == IntPtr.Zero || auraMonoObjectGetClass == null)
+            {
+                return false;
+            }
+
+            try
+            {
+                if (!this.TryInvokeAuraMonoZeroArg(entityObj, out IntPtr componentsObj, "GetAllComponents") || componentsObj == IntPtr.Zero)
+                {
+                    return false;
+                }
+
+                List<IntPtr> components = this.birdFarmAuraLevelEntityComponentsBuffer;
+                List<uint> componentPins = new List<uint>();
+                components.Clear();
+                try
+                {
+                    if (!this.TryEnumerateAuraMonoCollectionItems(componentsObj, components, componentPins))
+                    {
+                        return false;
+                    }
+
+                    for (int i = 0; i < components.Count && i < 64; i++)
+                    {
+                        IntPtr componentObj = components[i];
+                        if (componentObj == IntPtr.Zero)
+                        {
+                            continue;
+                        }
+
+                        string className = this.GetAuraMonoClassDisplayName(auraMonoObjectGetClass(componentObj));
+                        if (className.EndsWith(".LevelEntityComponent", StringComparison.OrdinalIgnoreCase)
+                            || className.IndexOf("LevelEntityComponent", StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            return true;
+                        }
+                    }
+                }
+                finally
+                {
+                    FreeAuraMonoPins(componentPins);
+                    components.Clear();
+                }
+            }
+            catch (Exception ex)
+            {
+                this.BirdFarmNetLog("TryBirdFarmEntityHasLevelEntityComponent error: " + ex.Message);
+            }
+
+            return false;
+        }
+
+        private bool TryBirdFarmNetIdHasBoundLevelView(uint netId)
+        {
+            if (netId == 0U)
+            {
+                return false;
+            }
+
+            if (!this.EnsureAuraMonoApiReady() || !this.AttachAuraMonoThread())
+            {
+                return false;
+            }
+
+            if (!this.TryGetAuraMonoEntityObjectByNetId(netId, out IntPtr entityObj) || entityObj == IntPtr.Zero)
+            {
+                return false;
+            }
+
+            return this.TryBirdFarmEntityHasBoundLevelView(entityObj, IntPtr.Zero);
         }
 
         // House-perch daily limit and wild MaxPhoto both leave the bird in the world. Mark it so
@@ -1397,6 +1674,12 @@ namespace HeartopiaMod
                         continue;
                     }
 
+                    if (!this.TryBirdFarmEntityHasBoundLevelView(entityObj, IntPtr.Zero))
+                    {
+                        filteredCount++;
+                        continue;
+                    }
+
                     IntPtr dataObj = IntPtr.Zero;
                     bool hasDataObj = (this.TryGetMonoObjectMember(scannableObj, "data", out dataObj) || this.TryGetMonoObjectMember(scannableObj, "_data", out dataObj)) && dataObj != IntPtr.Zero;
                     float now = Time.unscaledTime;
@@ -1412,11 +1695,11 @@ namespace HeartopiaMod
                     }
                     if (candidateStaticId <= 0)
                     {
-                        candidateStaticId = this.TryReadLevelEntityStaticIdViaAuraMonoEntity(entityObj);
+                        candidateStaticId = this.ResolveBirdStaticIdLikeRadar(scannableObj, entityObj, null, candidateNetId);
                     }
                     if (candidateStaticId <= 0)
                     {
-                        candidateStaticId = this.TryReadBirdStaticIdViaAuraMono(entityObj);
+                        candidateStaticId = this.TryReadLevelEntityStaticIdViaAuraMonoEntity(entityObj);
                     }
                     if (candidateStaticId <= 0)
                     {
@@ -1881,6 +2164,11 @@ namespace HeartopiaMod
                         continue;
                     }
 
+                    if (!this.TryBirdFarmEntityHasBoundLevelView(entityObj, IntPtr.Zero))
+                    {
+                        continue;
+                    }
+
                     int candidateStaticId;
                     int candidateBirdActionType;
                     int candidateBirdState;
@@ -1902,10 +2190,10 @@ namespace HeartopiaMod
                             BirdNetFarm.TraceCrashBreadcrumb($"Scan entity candidate index={i} netId={candidateNetId} stage=staticId");
                         }
 
-                        candidateStaticId = this.TryReadBirdStaticIdViaAuraMono(entityObj);
+                        candidateStaticId = this.ResolveBirdStaticIdLikeRadar(IntPtr.Zero, entityObj, null, candidateNetId);
                         if (candidateStaticId <= 0)
                         {
-                            candidateStaticId = this.TryGetEntityStaticId(candidateNetId);
+                            candidateStaticId = this.TryReadLevelEntityStaticIdViaAuraMonoEntity(entityObj);
                         }
 
                         candidateBirdActionType = 0;
@@ -2343,6 +2631,14 @@ namespace HeartopiaMod
                 case 7:
                     return true;
                 case 5:
+                    // Scanner-target path photographs Fly birds with no state gate; entity scan
+                    // must match that in Spam Capture or the farm sits on "Waiting for capturable
+                    // bird" until the player walks into scanner lock range.
+                    if (this.birdFarmSpamMaxPhotoModeActive)
+                    {
+                        return true;
+                    }
+
                     status = "Skipping bird in Fly state";
                     return false;
                 case 8:
@@ -2447,6 +2743,11 @@ namespace HeartopiaMod
                     }
 
                     if (!seenNetIds.Add(candidateNetId) || this.ShouldSkipRecentBirdFarmNetId(candidateNetId) || this.HasReachedBirdFarmPhotoLimit(candidateNetId))
+                    {
+                        continue;
+                    }
+
+                    if (!this.TryBirdFarmNetIdHasBoundLevelView(candidateNetId))
                     {
                         continue;
                     }
@@ -2626,6 +2927,11 @@ namespace HeartopiaMod
                     }
 
                     if (this.HasReachedBirdFarmPhotoLimit(candidateNetId))
+                    {
+                        continue;
+                    }
+
+                    if (!this.TryBirdFarmNetIdHasBoundLevelView(candidateNetId))
                     {
                         continue;
                     }
@@ -3330,11 +3636,51 @@ namespace HeartopiaMod
             return 0;
         }
 
+        // Species id: BirdComponent._componentData.staticId, then the same field via the entity
+        // walk, then LevelEntity.resId. GameObject names are DOTS mesh labels
+        // (p_bird_bird502_dots_t can be staticId 61501 / prefab p_bird_bird501) and must not
+        // override the component. entityName is unused here; callers still pass it for reject checks.
+        private int ResolveBirdStaticIdLikeRadar(IntPtr componentObj, IntPtr entityObj, string entityName, uint netId)
+        {
+            int staticId = componentObj != IntPtr.Zero
+                ? this.TryReadBirdStaticIdViaAuraMonoObject(componentObj)
+                : 0;
+
+            if (staticId <= 0 && entityObj != IntPtr.Zero)
+            {
+                staticId = this.TryReadBirdStaticIdViaAuraMono(entityObj);
+            }
+
+            if (staticId <= 0 && entityObj != IntPtr.Zero)
+            {
+                staticId = this.TryReadLevelEntityStaticIdViaAuraMonoEntity(entityObj);
+            }
+
+            if (staticId <= 0 && netId != 0U)
+            {
+                staticId = this.TryGetEntityStaticId(netId);
+            }
+
+            return staticId > 0 ? staticId : 0;
+        }
+
         private int TryReadBirdStaticIdViaAuraMonoObject(IntPtr obj)
         {
             if (obj == IntPtr.Zero)
             {
                 return 0;
+            }
+
+            // BirdComponent stores the table id on the bound data struct, not as a top-level
+            // staticId field. _tableBird can still be null after spawn; _componentData.staticId is set in OnCreate.
+            foreach (string dataName in new string[] { "_componentData", "componentData" })
+            {
+                if (this.TryGetMonoObjectMember(obj, dataName, out IntPtr componentDataObj) && componentDataObj != IntPtr.Zero
+                    && this.TryGetMonoInt32Member(componentDataObj, "staticId", out int componentStaticId)
+                    && componentStaticId > 0)
+                {
+                    return componentStaticId;
+                }
             }
 
             if (this.TryGetMonoObjectMember(obj, "resId", out IntPtr resIdObj) && resIdObj != IntPtr.Zero)
@@ -3838,6 +4184,12 @@ namespace HeartopiaMod
                 return false;
             }
 
+            if (!this.TryBirdFarmNetIdHasBoundLevelView(birdNetId))
+            {
+                status = "Skipping bird with unbound LevelEntity view";
+                return false;
+            }
+
             return true;
         }
 
@@ -3971,6 +4323,7 @@ namespace HeartopiaMod
         // MaxPhoto (wild card limit) is scare-able. Both must exhaust the netId so Spam Capture and Gather Locations
         // stop treating the bird as a live target.
         private const string BirdFarmMaxPhotoResultEventName = "ScriptsRefactory.DataAndProtocol.Events.TakingBirdPhotoResultEvent";
+        private const int BirdErrorCodeBirdNotExist = 1; // BirdErrorCode.BirdNotExist
         private const int BirdErrorCodeOnlyTakeOnceDaily = 13; // BirdErrorCode.OnlyTakeOnceDaily
         private const int BirdErrorCodeMaxPhoto = 15; // BirdErrorCode.MaxPhoto
 
@@ -3994,6 +4347,12 @@ namespace HeartopiaMod
         private void OnTakingBirdPhotoResultMaxPhotoEvent(GameEventSnapshot e)
         {
             int errorCode = e.ReadInt32(0);
+            if (errorCode == BirdErrorCodeBirdNotExist)
+            {
+                this.TryHandleBirdFarmPhotoNotExist("TakingBirdPhotoResultEvent");
+                return;
+            }
+
             if (errorCode == BirdErrorCodeOnlyTakeOnceDaily)
             {
                 this.BirdFarmNetLog("[BirdPhotoReject] TakingBirdPhotoResultEvent observed: OnlyTakeOnceDaily");
@@ -4008,6 +4367,22 @@ namespace HeartopiaMod
 
             this.BirdFarmNetLog("[MaxPhotoDirect] TakingBirdPhotoResultEvent observed: MaxPhoto");
             this.TryHandleBirdFarmMaxPhotoAutoScare("TakingBirdPhotoResultEvent");
+        }
+
+        private void TryHandleBirdFarmPhotoNotExist(string source)
+        {
+            if (!this.TryPeekRecentBirdFarmAttempt(out uint netId) || netId == 0U)
+            {
+                if (!this.birdFarmPhotoNotExistMissingNetIdLogged)
+                {
+                    this.birdFarmPhotoNotExistMissingNetIdLogged = true;
+                    this.BirdFarmNetLog($"BirdNotExist observed via {source} but no recent bird farm netId was available.");
+                }
+
+                return;
+            }
+
+            this.MarkBirdFarmPhotoNotExist(netId);
         }
 
         private void TryHandleBirdFarmDailyPhotoExhaust(string source)
@@ -4828,21 +5203,20 @@ namespace HeartopiaMod
                                     continue;
                                 }
 
+                                IntPtr birdComponentForView = (c == 0 && birdComponentClass != IntPtr.Zero) ? componentObj : IntPtr.Zero;
+                                if (!this.TryBirdFarmEntityHasBoundLevelView(entityObj, birdComponentForView))
+                                {
+                                    if (hasNetId)
+                                    {
+                                        this.birdPresenceSeenNetIds.Add(netId);
+                                    }
+
+                                    continue;
+                                }
+
                                 if (filterSpecies)
                                 {
-                                    // The component is already pinned. Read its id before falling
-                                    // back to the entity-wide GetAllComponents walk.
-                                    int staticId = this.TryReadBirdStaticIdViaAuraMonoObject(componentObj);
-                                    if (staticId <= 0)
-                                    {
-                                        staticId = this.TryReadBirdStaticIdViaAuraMono(entityObj);
-                                    }
-
-                                    if (staticId <= 0 && hasNetId)
-                                    {
-                                        staticId = this.TryGetEntityStaticId(netId);
-                                    }
-
+                                    int staticId = this.ResolveBirdStaticIdLikeRadar(componentObj, entityObj, null, hasNetId ? netId : 0U);
                                     if (!this.IsBirdSpeciesAllowed(staticId))
                                     {
                                         if (hasNetId)

@@ -496,6 +496,7 @@ Below: **only types the mod actually resolves or patches**. For each: dump path,
 - **Dump:** see §2.2
 - **Features:** Bird scan filters, camouflage skip
 - **Access:** **A** — `GetAllComponents` on entity
+- **How:** A photo target, radar bird, and Combined Farm census bird need `BirdComponent._levelEntityComponent`. `BirdComponent.OnSpawn` stores that field; `OnBeforeDestroy` clears it. The leftover entity can still have `LevelEntityComponent`. `BirdScannableComponentData` has only `pose` and `isPendant` and is not a staticId source.
 
 #### `BirdWatchingSystem` / `BirdManager`
 - **Dump:** `XDTGameSystem/GameplaySystem/Bird/`
@@ -511,13 +512,13 @@ Below: **only types the mod actually resolves or patches**. For each: dump path,
 - **Dump:** `EcsClient/XDT/Scene/Shared/Modules/BirdWatching/` (command struct)
 - **Features:** Bird photo send
 - **Access:** **R** + **S** + shape validation `IsBirdPhotoCommandShape`
-- **How:** `Activator.CreateInstance` → fill fields → `WebRequestUtility.SendCommand`
+- **How:** `Activator.CreateInstance` → fill fields → `WebRequestUtility.SendCommand`. Send requires `BirdComponent._levelEntityComponent` on the bird. `TakingBirdPhotoResultEvent.errorCode` `BirdNotExist` (1) blacklists the attempted netId for 60 s, including Spam Capture.
 
 #### `BirdProtocolManager`
 - **Dump:** `ProtocolService/GamePlay/Bird/BirdProtocolManager.cs`
 - **Features:** Bird photo submit, multi-catch
 - **Access:** **R**, **A**
-- **How:** static method invoke OR AuraMono `FindAuraMonoClassByFullName`. Command `BirdNetId` is `0` when `BirdStandNetId != 0` or the entity netId is local (`>= 4000000000`, `NetId.IsLocal`). `BirdWatchingSystem.SavePhotoData` does the same; sending the local id makes the server return `BirdErrorCode.BirdNotExist`.
+- **How:** static method invoke OR AuraMono `FindAuraMonoClassByFullName`. Command `BirdNetId` is `0` when `BirdStandNetId != 0` or the entity netId is local (`>= 4000000000`, `NetId.IsLocal`). `BirdWatchingSystem.SavePhotoData` does the same; sending the local id makes the server return `BirdErrorCode.BirdNotExist`. Photo send also requires `BirdComponent._levelEntityComponent`; `BirdNotExist` blacklists the attempted netId for 60 s even in Spam Capture.
 
 #### `BirdPhotoDetailInfo`
 - **Dump:** shared module bird watching
