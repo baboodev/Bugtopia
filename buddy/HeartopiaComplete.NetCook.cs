@@ -1470,6 +1470,45 @@ namespace HeartopiaMod
             target.DangerSeenAt = now;
         }
 
+        // LastStatus is written by the poll, not by the status cache. Drain ContinueCooking leaves
+        // LastStatus at Danger/Relief, and Cooking does not wake the stove, so a later Danger can
+        // arrive while LastStatus is still 3/4. NoteNetCookDangerWindow then treats that Danger as
+        // the same window, NetCookReliefAlreadySent stays true, and InteractWithCooker is skipped.
+        // Close the window on the cache as soon as the stove leaves Danger/Relief into Idle,
+        // Preparing, or Cooking. Succeed/Failed stay on the poll so the dish-outcome line still logs.
+        private void CloseNetCookDangerWindowOnCachedStatus(ulong levelObjectNetId, int status)
+        {
+            if (levelObjectNetId == 0UL || status < 0 || status > 2)
+            {
+                return;
+            }
+
+            this.CloseNetCookDangerWindowOnList(this.netCookTargets, levelObjectNetId, status);
+            this.CloseNetCookDangerWindowOnList(this.netCookAssistTargets, levelObjectNetId, status);
+        }
+
+        private void CloseNetCookDangerWindowOnList(List<NetCookTargetContext> targets, ulong levelObjectNetId, int status)
+        {
+            if (targets == null)
+            {
+                return;
+            }
+
+            for (int i = 0; i < targets.Count; i++)
+            {
+                NetCookTargetContext target = targets[i];
+                if (target == null || target.LevelObjectNetId != levelObjectNetId)
+                {
+                    continue;
+                }
+
+                if (target.LastStatus == 3 || target.LastStatus == 4)
+                {
+                    target.LastStatus = status;
+                }
+            }
+        }
+
         private static void ClearNetCookUrgentDangerIfConsumed(NetCookTargetContext target, int cookingStatus)
         {
             if (target == null)
@@ -1908,7 +1947,7 @@ namespace HeartopiaMod
                 + " [" + where + "]"
                 + (target.DangerSeenAt <= 0f
                     ? " — the danger window never reached the mod, so nothing was sent: the mini-game ran unattended"
-                    : (target.ReliefSentAt <= 0f
+                    : (!NetCookReliefAlreadySent(target)
                         ? " — danger was seen but relief was never sent"
                         : " — relief was sent and still failed")));
         }
@@ -2102,7 +2141,7 @@ namespace HeartopiaMod
                     target.ContinuePulses++;
                     target.SentCount++;
                     this.netCookSentCount++;
-                    target.NextActionAt = now + 0.75f;
+                    target.NextActionAt = now + NetCookPhaseAdvanceDelaySeconds;
                     this.netCookTargets[targetIndex] = target;
                     return true;
                 }
@@ -2357,6 +2396,7 @@ namespace HeartopiaMod
             idle.FoodItemId = 0;
             idle.UpdatedAt = Time.unscaledTime;
             this.netCookStatusByLevelObject[levelObjectNetId] = idle;
+            this.CloseNetCookDangerWindowOnCachedStatus(levelObjectNetId, 0);
 
             // Mark matching active stoves collected so drain can remove them without waiting on an Idle
             // status that never arrives remotely (and without the view-alive trust gate).
@@ -2464,6 +2504,7 @@ namespace HeartopiaMod
                     this.OfferNetCookLevelObjectStatus(levelObjectNetId, statusValue, foodQualityRaw, foodItemIdRaw, entry.UpdatedAt);
                     this.WakeNetCookTargetsForUrgentStatus(levelObjectNetId, statusValue, entry.UpdatedAt);
                     this.WakeNetCookAssistTargetsForUrgentStatus(levelObjectNetId, statusValue, entry.UpdatedAt);
+                    this.CloseNetCookDangerWindowOnCachedStatus(levelObjectNetId, statusValue);
                     if (this.netCookStatusDiagEnabled
                         && tracked
                         && (!hadPrevious || previous.Status != statusValue))
@@ -3069,6 +3110,7 @@ namespace HeartopiaMod
                 mirrored.UpdatedAt = now;
                 this.netCookStatusByLevelObject[target.LevelObjectNetId] = mirrored;
                 this.WakeNetCookTargetsForUrgentStatus(target.LevelObjectNetId, cached.Status, now);
+                this.CloseNetCookDangerWindowOnCachedStatus(target.LevelObjectNetId, cached.Status);
             }
 
             this.TryAttendNetCookInFlightDish(targetIndex, target, now, ref readyTargets);
@@ -3346,6 +3388,7 @@ namespace HeartopiaMod
                     this.netCookStatusByLevelObject[lo] = entry;
                     this.WakeNetCookTargetsForUrgentStatus(lo, status, now);
                     this.WakeNetCookAssistTargetsForUrgentStatus(lo, status, now);
+                    this.CloseNetCookDangerWindowOnCachedStatus(lo, status);
                 }
 
                 if (this.netCookStatusDiagEnabled && logged < 24)
