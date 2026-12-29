@@ -1459,6 +1459,8 @@ longer exposes start/stop, category lists, or custom-spot save controls — only
 | Feature | Description |
 |---------|-------------|
 | Hide UI + Player | Client-side visibility hiding |
+| Fast Bubble Gen | Spawns activity bubbles at the player on a custom rate while inside an allowed ActivityEvent (Fish Tide, Glowworm Party, Bird Watching Party, Pollutant Cleanup). Leaving the event turns the toggle off so the next join does not resume generation. |
+| Stop Bubble Gen If Others In Event | Default **on**. While Fast Bubble Gen is on, sends stay held until `ActivityEventInfo.ParticipantPlayers` is exact (`CurNum` matches, self present). Any other participant — already in the event on join, or joining later — turns Fast Bubble Gen off. |
 | Player Avatars (all) | Real avatar photos on map player markers + the in-world pointer for every player, not just friends (default **off**; opt-in detours — see [RADAR_GAME_MAP.md](RADAR_GAME_MAP.md)) |
 | Player Names (all) | Real names for non-friends instead of the Title the game shows strangers — over-head nameplate, map label, chat (default **off**; opt-in detours, no force-friend) |
 | Custom Camera FOV | Overrides main camera FOV while enabled |

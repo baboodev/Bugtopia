@@ -42,6 +42,8 @@ namespace HeartopiaMod
         // Cached gate. Only the int and the bools cross frames — never an ActivityEventInfo or table row.
         private bool bubbleActivityAllowed;
         private bool bubbleActivityWasInActivity;
+        private bool bubbleActivityParticipantsReady;
+        private bool bubbleActivityHasOtherParticipants;
         private int bubbleActivityStaticId;
         private int bubbleActivityGateEpoch = -1;
         private bool bubbleActivityJoinHookRegistered;
@@ -186,8 +188,13 @@ namespace HeartopiaMod
         private unsafe void TryProcessBubbleSpawnRateViaMono()
         {
             // fastBubbleGenEnabled already passed in the caller. Outside an allowed activity, leave
-            // the game's _timeCounter alone and do not send.
+            // the game's _timeCounter alone and do not send. Leave edges turn the toggle off.
             if (!this.bubbleActivityAllowed)
+            {
+                return;
+            }
+
+            if (!this.AllowBubbleSendByOtherParticipantGate())
             {
                 return;
             }
@@ -267,6 +274,11 @@ namespace HeartopiaMod
                 return false;
             }
 
+            if (!this.AllowBubbleSendByOtherParticipantGate())
+            {
+                return false;
+            }
+
             if (!this.EnsureAuraMonoApiReady() || !this.AttachAuraMonoThread())
             {
                 return false;
@@ -301,6 +313,13 @@ namespace HeartopiaMod
             if (this.bubbleActivityGateEpoch != epoch)
             {
                 this.bubbleActivityGateEpoch = epoch;
+                // World teardown while still inside an activity is a leave: drop the toggle so a
+                // later join cannot resume generation from a leftover ON state.
+                if (this.bubbleActivityWasInActivity || this.bubbleActivityAllowed)
+                {
+                    this.DisableFastBubbleGenToggle();
+                }
+
                 this.ClearBubbleActivityGate();
             }
 
@@ -437,6 +456,28 @@ namespace HeartopiaMod
             this.bubbleActivityStaticId = 0;
             this.bubbleActivityAllowed = false;
             this.bubbleActivityWasInActivity = false;
+            this.bubbleActivityParticipantsReady = false;
+            this.bubbleActivityHasOtherParticipants = false;
+        }
+
+        // Leave must flip the persisted toggle, not only skip generation. The Features Main
+        // checkbox re-syncs from this field; SaveKeybinds keeps the next session off as well.
+        private void DisableFastBubbleGenToggle()
+        {
+            if (!this.fastBubbleGenEnabled)
+            {
+                return;
+            }
+
+            this.fastBubbleGenEnabled = false;
+            this.bubbleSpawnRateAccumulator = 0f;
+            try { this.SaveKeybinds(false); } catch { }
+        }
+
+        private void LeaveBubbleActivityGate()
+        {
+            this.DisableFastBubbleGenToggle();
+            this.ClearBubbleActivityGate();
         }
 
         private void OnBubbleActivityJoinTip(GameEventSnapshot e)
@@ -448,7 +489,7 @@ namespace HeartopiaMod
         private void OnBubbleActivityQuit(GameEventSnapshot e)
         {
             // The event itself is the leave edge. ActivityEventInfo on the payload is not read.
-            this.ClearBubbleActivityGate();
+            this.LeaveBubbleActivityGate();
         }
 
         // hasValue sits at payload offset 0 (corefx Nullable). Non-zero means the activity ended.
@@ -458,7 +499,7 @@ namespace HeartopiaMod
         {
             if (e.ReadByte(0) != 0)
             {
-                this.ClearBubbleActivityGate();
+                this.LeaveBubbleActivityGate();
                 return;
             }
 
@@ -474,13 +515,17 @@ namespace HeartopiaMod
                 {
                     this.TryReadJoinedBubbleActivity();
                 }
+                else
+                {
+                    this.RefreshBubbleActivityOtherParticipantGate();
+                }
 
                 return;
             }
 
             if (this.bubbleActivityWasInActivity)
             {
-                this.ClearBubbleActivityGate();
+                this.LeaveBubbleActivityGate();
             }
         }
 
@@ -636,6 +681,8 @@ namespace HeartopiaMod
         {
             this.bubbleActivityStaticId = staticId;
             this.bubbleActivityAllowed = false;
+            this.bubbleActivityParticipantsReady = false;
+            this.bubbleActivityHasOtherParticipants = false;
             if (staticId == 0)
             {
                 return;
@@ -645,6 +692,214 @@ namespace HeartopiaMod
                 && IsBubbleActivityCreateModeAllowed(createMode))
             {
                 this.bubbleActivityAllowed = true;
+                this.RefreshBubbleActivityOtherParticipantGate();
+            }
+        }
+
+        // Option on: hold every send until ParticipantPlayers is exact (self present, count ==
+        // CurNum). Other PlayerNetIds turn Fast Bubble Gen off. Option off skips the read.
+        private bool AllowBubbleSendByOtherParticipantGate()
+        {
+            if (!this.bubbleStopGenIfOtherParticipants)
+            {
+                return true;
+            }
+
+            if (!this.bubbleActivityParticipantsReady)
+            {
+                this.RefreshBubbleActivityOtherParticipantGate();
+            }
+
+            return this.bubbleActivityParticipantsReady && !this.bubbleActivityHasOtherParticipants;
+        }
+
+        internal void RefreshBubbleActivityOtherParticipantGate()
+        {
+            if (!this.bubbleStopGenIfOtherParticipants)
+            {
+                this.bubbleActivityParticipantsReady = true;
+                this.bubbleActivityHasOtherParticipants = false;
+                return;
+            }
+
+            if (this.bubbleActivityStaticId == 0 || !this.bubbleActivityAllowed)
+            {
+                this.bubbleActivityParticipantsReady = false;
+                this.bubbleActivityHasOtherParticipants = false;
+                return;
+            }
+
+            if (!this.TryReadBubbleActivityOtherParticipants(out bool othersPresent))
+            {
+                this.bubbleActivityParticipantsReady = false;
+                this.bubbleActivityHasOtherParticipants = false;
+                return;
+            }
+
+            this.bubbleActivityParticipantsReady = true;
+            this.bubbleActivityHasOtherParticipants = othersPresent;
+            if (othersPresent)
+            {
+                this.DisableFastBubbleGenToggle();
+            }
+        }
+
+        private bool TryReadBubbleActivityOtherParticipants(out bool othersPresent)
+        {
+            othersPresent = false;
+            this.TryResolveBubbleActivityGateMethods();
+            if (this.bubbleActivityGetAllInfoMethod == IntPtr.Zero
+                || this.bubbleActivityCheckPlayerMethod == IntPtr.Zero
+                || this.activityEventSystemClass == IntPtr.Zero
+                || this.bubbleActivityStaticId == 0
+                || !this.EnsureAuraMonoApiReady()
+                || !this.AttachAuraMonoThread()
+                || !AuraMonoPinningAvailable
+                || auraMonoRuntimeInvoke == null)
+            {
+                return false;
+            }
+
+            if (!this.TryResolveSelfPlayerNetId(out uint selfNetId) || selfNetId == 0U)
+            {
+                return false;
+            }
+
+            IntPtr instance = this.TryGetAuraMonoDataModuleInstance(this.activityEventSystemClass);
+            if (instance == IntPtr.Zero)
+            {
+                return false;
+            }
+
+            uint instancePin = AuraMonoPinNew(instance);
+            try
+            {
+                if (instancePin == 0U)
+                {
+                    return false;
+                }
+
+                if (!TryAuraInvoke(
+                        this.bubbleActivityGetAllInfoMethod, instance, IntPtr.Zero, out IntPtr listObj, out _)
+                    || listObj == IntPtr.Zero)
+                {
+                    return false;
+                }
+
+                List<IntPtr> items = new List<IntPtr>();
+                List<uint> pins = new List<uint>();
+                pins.Add(AuraMonoPinNew(listObj));
+                try
+                {
+                    if (pins[0] == 0U
+                        || !this.TryEnumerateAuraMonoCollectionItems(listObj, items, pins)
+                        || items.Count == 0)
+                    {
+                        return false;
+                    }
+
+                    return this.TryReadOtherParticipantsFromActivityList(
+                        instance, items, selfNetId, out othersPresent);
+                }
+                finally
+                {
+                    FreeAuraMonoPins(pins);
+                }
+            }
+            finally
+            {
+                AuraMonoPinFree(instancePin);
+            }
+        }
+
+        private bool TryReadOtherParticipantsFromActivityList(
+            IntPtr instance, List<IntPtr> items, uint selfNetId, out bool othersPresent)
+        {
+            othersPresent = false;
+            for (int i = 0; i < items.Count; i++)
+            {
+                IntPtr item = items[i];
+                if (item == IntPtr.Zero
+                    || !this.TryGetMonoUInt32Member(item, "NetId", out uint netId) || netId == 0U
+                    || !this.TryGetMonoInt32Member(item, "StaticId", out int staticId)
+                    || staticId != this.bubbleActivityStaticId
+                    || !this.TryGetMonoInt32Member(item, "StatusType", out int status))
+                {
+                    continue;
+                }
+
+                if (status != BubbleActivityStatusPreparing && status != BubbleActivityStatusPlaying)
+                {
+                    continue;
+                }
+
+                if (!this.TryActivityRewardBool2Uint(
+                        instance, this.bubbleActivityCheckPlayerMethod, netId, selfNetId, out bool inIt)
+                    || !inIt)
+                {
+                    continue;
+                }
+
+                return this.TryReadExactParticipantOthers(item, selfNetId, out othersPresent);
+            }
+
+            return false;
+        }
+
+        // Exact list: ParticipantPlayers readable, CurNum equals the enumerated count, self is
+        // present. A short or self-less list is treated as not yet published.
+        private bool TryReadExactParticipantOthers(IntPtr activityInfo, uint selfNetId, out bool othersPresent)
+        {
+            othersPresent = false;
+            if (!this.TryGetMonoInt32Member(activityInfo, "CurNum", out int curNum) || curNum <= 0)
+            {
+                return false;
+            }
+
+            if (!this.TryGetMonoObjectMember(activityInfo, "ParticipantPlayers", out IntPtr playersObj)
+                || playersObj == IntPtr.Zero)
+            {
+                return false;
+            }
+
+            List<IntPtr> players = new List<IntPtr>();
+            List<uint> pins = new List<uint>();
+            pins.Add(AuraMonoPinNew(playersObj));
+            try
+            {
+                if (pins[0] == 0U
+                    || !this.TryEnumerateAuraMonoCollectionItems(playersObj, players, pins)
+                    || players.Count != curNum)
+                {
+                    return false;
+                }
+
+                bool sawSelf = false;
+                for (int i = 0; i < players.Count; i++)
+                {
+                    IntPtr player = players[i];
+                    if (player == IntPtr.Zero
+                        || !this.TryGetMonoUInt32Member(player, "PlayerNetId", out uint playerNetId)
+                        || playerNetId == 0U)
+                    {
+                        return false;
+                    }
+
+                    if (playerNetId == selfNetId)
+                    {
+                        sawSelf = true;
+                    }
+                    else
+                    {
+                        othersPresent = true;
+                    }
+                }
+
+                return sawSelf;
+            }
+            finally
+            {
+                FreeAuraMonoPins(pins);
             }
         }
 

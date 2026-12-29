@@ -401,6 +401,7 @@ namespace HeartopiaMod
             public float snowMachineScanSeconds = 2f;       // collector scan interval, seconds
             public float snowMachineScanRadius = 30f;       // collector scan radius, metres
             public bool fastBubbleGenEnabled;
+            public bool bubbleStopGenIfOtherParticipants = true;
             public bool musicPlayerLoop;
             public bool musicPlayerNetworkMode;
             public bool musicPlayerSourceGameRecords;

@@ -81,6 +81,7 @@ namespace HeartopiaMod
             public Toggle PersistentHudToggle;
             public Toggle BunnyHopToggle;
             public Toggle FastBubbleGenToggle;
+            public Toggle BubbleStopGenIfOtherParticipantsToggle;
 
             public GameObject BubbleRateLabel;    // conditional row (fastBubbleGenEnabled)
             public string BubbleRateShown;
@@ -212,6 +213,10 @@ namespace HeartopiaMod
             handle.FastBubbleGenToggle = this.CreateUguiCheckbox(scrollContent, "FastBubbleGenToggle",
                 this.L("Fast Bubble Gen"), this.fastBubbleGenEnabled,
                 new System.Action<bool>(this.OnUguiFeaturesMainFastBubbleGenToggled));
+            handle.BubbleStopGenIfOtherParticipantsToggle = this.CreateUguiCheckbox(
+                scrollContent, "BubbleStopGenIfOtherParticipantsToggle",
+                this.L("Stop Bubble Gen If Others In Event"), this.bubbleStopGenIfOtherParticipants,
+                new System.Action<bool>(this.OnUguiFeaturesMainBubbleStopGenIfOtherParticipantsToggled));
 
             handle.BubbleRateShown = this.BuildUguiFeaturesMainBubbleRateText();
             handle.BubbleRateLabel = this.CreateUguiBodyLabel(scrollContent, "BubbleRateLabel",
@@ -300,6 +305,11 @@ namespace HeartopiaMod
                 PlaceUguiTopLeft(handle.FastBubbleGenToggle.gameObject, rowX, yCur, rowW, 24f);
             }
             yCur += 30f;
+            if (handle.BubbleStopGenIfOtherParticipantsToggle != null)
+            {
+                PlaceUguiTopLeft(handle.BubbleStopGenIfOtherParticipantsToggle.gameObject, rowX, yCur, rowW, 24f);
+            }
+            yCur += 30f;
 
             SetUguiGoActive(handle.BubbleRateLabel, fastBubbleGen);
             SetUguiGoActive(handle.BubbleRateSlider != null ? handle.BubbleRateSlider.gameObject : null, fastBubbleGen);
@@ -379,6 +389,8 @@ namespace HeartopiaMod
                 this.SyncUguiToggleFromField(handle.NoCollisionPlayerToggle, this.noCollisionPlayerEnabled);
                 this.SyncUguiToggleFromField(handle.NoCollisionVehicleToggle, this.noCollisionVehicleEnabled);
                 this.SyncUguiToggleFromField(handle.FastBubbleGenToggle, this.fastBubbleGenEnabled);
+                this.SyncUguiToggleFromField(
+                    handle.BubbleStopGenIfOtherParticipantsToggle, this.bubbleStopGenIfOtherParticipants);
                 this.SyncUguiToggleFromField(handle.BubbleSpawnAtPlayerToggle, this.bubbleSpawnAtPlayerEnabled);
                 this.SyncUguiToggleFromField(handle.AutoBubbleCollectToggle, this.autoBubbleCollectEnabled);
                 this.SyncUguiToggleFromField(handle.PlayerAvatarsToggle, this.radarPlayerAvatarsAll);
@@ -504,6 +516,22 @@ namespace HeartopiaMod
             this.fastBubbleGenEnabled = value;
             this.bubbleSpawnRateAccumulator = 0f;
             this.RequestBubbleFeatureImmediateRetry();
+            if (this.fastBubbleGenEnabled)
+            {
+                this.RefreshBubbleActivityOtherParticipantGate();
+            }
+            try { this.SaveKeybinds(false); } catch { }
+        }
+
+        private void OnUguiFeaturesMainBubbleStopGenIfOtherParticipantsToggled(bool value)
+        {
+            if (value == this.bubbleStopGenIfOtherParticipants)
+            {
+                return;
+            }
+
+            this.bubbleStopGenIfOtherParticipants = value;
+            this.RefreshBubbleActivityOtherParticipantGate();
             try { this.SaveKeybinds(false); } catch { }
         }
 

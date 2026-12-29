@@ -4512,6 +4512,7 @@ namespace HeartopiaMod
         private float lastAppliedCustomCameraFOV = -1f;
         private Camera mainCamera = null;
         private bool fastBubbleGenEnabled = false;
+        private bool bubbleStopGenIfOtherParticipants = true;
         private float bubbleBubblesPerMinute = 15f;
 
         // Advanced Cooking Bot Variables

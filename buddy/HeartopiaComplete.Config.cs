@@ -385,6 +385,7 @@ namespace HeartopiaMod
             data.snowMachineScanSeconds = this.snowMachineScanSeconds;
             data.snowMachineScanRadius = this.snowMachineScanRadius;
             data.fastBubbleGenEnabled = this.fastBubbleGenEnabled;
+            data.bubbleStopGenIfOtherParticipants = this.bubbleStopGenIfOtherParticipants;
             data.musicPlayerLoop = this.musicPlayerLoop;
             data.musicPlayerNetworkMode = this.musicPlayerNetworkMode;
             data.musicPlayerSourceGameRecords = this.musicPlayerSourceGameRecords;
@@ -929,6 +930,7 @@ namespace HeartopiaMod
             this.snowMachineScanSeconds = Mathf.Clamp(data.snowMachineScanSeconds, SnowMachineScanMin, SnowMachineScanMax);
             this.snowMachineScanRadius = Mathf.Clamp(data.snowMachineScanRadius, SnowMachineRadiusMin, SnowMachineRadiusMax);
             this.fastBubbleGenEnabled = data.fastBubbleGenEnabled;
+            this.bubbleStopGenIfOtherParticipants = data.bubbleStopGenIfOtherParticipants;
             this.musicPlayerLoop = data.musicPlayerLoop;
             this.musicPlayerNetworkMode = data.musicPlayerNetworkMode;
             this.musicPlayerSourceGameRecords = data.musicPlayerSourceGameRecords;
@@ -1340,6 +1342,7 @@ namespace HeartopiaMod
                         else if (line.Contains("shopBuyAllMaxPerItem")) this.shopBuyAllMaxPerItem = Mathf.Clamp(GetJsonInt(line, "\"shopBuyAllMaxPerItem\":"), 1, 999999);
                         else if (line.Contains("autoIceSkatingEnabled")) this.autoIceSkatingEnabled = GetJsonInt(line, "\"autoIceSkatingEnabled\":") != 0;
                         else if (line.Contains("fastBubbleGenEnabled")) this.fastBubbleGenEnabled = GetJsonInt(line, "\"fastBubbleGenEnabled\":") != 0;
+                        else if (line.Contains("bubbleStopGenIfOtherParticipants")) this.bubbleStopGenIfOtherParticipants = line.IndexOf("true", StringComparison.OrdinalIgnoreCase) >= 0 || GetJsonInt(line, "\"bubbleStopGenIfOtherParticipants\":") != 0;
                         else if (line.Contains("bubbleBubblesPerMinute")) this.bubbleBubblesPerMinute = Mathf.Clamp(GetJsonFloat(line, "\"bubbleBubblesPerMinute\":"), 0f, 100f);
                         else if (line.Contains("snowStartDelaySeconds")) this.snowStartDelaySeconds = Mathf.Clamp(GetJsonFloat(line, "\"snowStartDelaySeconds\":"), SnowStartDelayMin, SnowStartDelayMax);
                         else if (line.Contains("snowNextCycleDelaySeconds")) this.snowNextCycleDelaySeconds = Mathf.Clamp(GetJsonFloat(line, "\"snowNextCycleDelaySeconds\":"), SnowNextCycleDelayMin, SnowNextCycleDelayMax);
