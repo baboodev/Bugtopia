@@ -4194,6 +4194,37 @@ namespace HeartopiaMod
             return true;
         }
 
+        private static bool IsNetCookCaptureOwnRejectStatus(string status)
+        {
+            return !string.IsNullOrEmpty(status)
+                && status.StartsWith("Capture Own:", StringComparison.Ordinal);
+        }
+
+        // Single-stove fallbacks (interact target / last captured cooker) used to skip Capture Own
+        // and start mass cook on one stove after the scan had already rejected the whole set.
+        private bool TryAcceptNetCookFallbackTarget(uint cookerNetId, int cookerStaticId, int cookerType, ulong levelObjectNetId, ref string status)
+        {
+            if (cookerNetId == 0U || levelObjectNetId == 0UL)
+            {
+                return false;
+            }
+
+            this.netCookTargets.Add(new NetCookTargetContext
+            {
+                CookerNetId = cookerNetId,
+                CookerStaticId = cookerStaticId,
+                CookerType = cookerType,
+                LevelObjectNetId = levelObjectNetId
+            });
+            if (!this.ApplyNetCookCaptureOwnFilter(this.netCookTargets, ref status))
+            {
+                this.netCookTargets.Clear();
+                return false;
+            }
+
+            return this.netCookTargets.Count > 0;
+        }
+
         private unsafe bool TryResolveNetCookSelfFieldAuraMono(out IntPtr fieldObj, out string status)
         {
             fieldObj = IntPtr.Zero;
@@ -4692,21 +4723,17 @@ namespace HeartopiaMod
                 int cookerType = 0;
                 ulong levelObjectNetId = 0UL;
                 string captureStatus = multiCaptureStatus;
-                if ((resolvedTargets && this.netCookTargets.Count > 0)
-                    || this.TryResolveNetCookContextFromCurrentTarget(out cookerNetId, out cookerStaticId, out cookerType, out levelObjectNetId, out captureStatus))
+                bool captured = resolvedTargets && this.netCookTargets.Count > 0;
+                if (!captured && !IsNetCookCaptureOwnRejectStatus(multiCaptureStatus)
+                    && this.TryResolveNetCookContextFromCurrentTarget(out cookerNetId, out cookerStaticId, out cookerType, out levelObjectNetId, out captureStatus)
+                    && this.TryAcceptNetCookFallbackTarget(cookerNetId, cookerStaticId, cookerType, levelObjectNetId, ref captureStatus))
                 {
-                    if (!resolvedTargets || this.netCookTargets.Count <= 0)
-                    {
-                        this.netCookTargets.Add(new NetCookTargetContext
-                        {
-                            CookerNetId = cookerNetId,
-                            CookerStaticId = cookerStaticId,
-                            CookerType = cookerType,
-                            LevelObjectNetId = levelObjectNetId
-                        });
-                        multiCaptureStatus = captureStatus;
-                    }
+                    captured = true;
+                    multiCaptureStatus = captureStatus;
+                }
 
+                if (captured)
+                {
                     NetCookTargetContext primaryTarget = this.netCookTargets[0];
                     this.netCookCookerNetId = primaryTarget.CookerNetId;
                     this.netCookCookerStaticId = primaryTarget.CookerStaticId;
@@ -4753,6 +4780,11 @@ namespace HeartopiaMod
                     this.NetCookLog("Deferred refresh decision forceBroad=" + forceDeferredRefresh + " reason=" + deferredRefreshReason + " targets=" + this.netCookTargets.Count + ".");
                     this.StartNetCookDeferredOwnerWindowExpansion(primaryTarget.CookerStaticId, primaryTarget.CookerType, forceDeferredRefresh);
                     return true;
+                }
+
+                if (IsNetCookCaptureOwnRejectStatus(captureStatus))
+                {
+                    multiCaptureStatus = captureStatus;
                 }
 
                 if (string.IsNullOrWhiteSpace(multiCaptureStatus))
@@ -5362,7 +5394,22 @@ namespace HeartopiaMod
                     {
                         this.NetCookLog("Filtered " + removedOutOfRange + " deferred cooker target(s) outside scan radius.");
                     }
+                }
 
+                string ownFilterStatus = this.netCookStatus;
+                if (!this.ApplyNetCookCaptureOwnFilter(this.netCookTargets, ref ownFilterStatus))
+                {
+                    this.netCookTargets.Clear();
+                    this.netCookStatus = ownFilterStatus;
+                    this.SyncNetCookCaptureDebugEsp();
+                    this.AddMenuNotification(this.netCookStatus, new Color(1f, 0.55f, 0.55f));
+                    this.NetCookLog("Deferred stove refresh seeds=" + seeds.Count + " ownerWindow=" + useOwnerWindow + " window=+/-" + NetCookFastOwnerNetIdProbeWindow + " inspectedOwners=" + inspectedOwnerNetIds.Count + " ownerEntities=" + ownerCandidatesWithEntity + " ownerCookBuilds=" + ownerCandidatesWithCookBuild + " broadInspected=" + broadInspected + " broadCookBuilds=" + broadCookBuilds + " broadAdded=" + broadAdded + " added=" + added + ".");
+                    this.NetCookLog(this.netCookStatus);
+                    yield break;
+                }
+
+                if (added > 0)
+                {
                     this.RegisterNetCookTargets(this.netCookTargets);
                     this.SortNetCookTargetsByDistanceFromScanOrigin(this.netCookTargets);
                 }
@@ -6930,15 +6977,24 @@ namespace HeartopiaMod
             {
                 if (!this.TryResolveNetCookContextsFromCurrentTarget(this.netCookTargets, out status) || this.netCookTargets.Count <= 0)
                 {
-                    if (this.netCookCookerNetId != 0U && this.netCookLevelObjectNetId != 0UL)
+                    if (IsNetCookCaptureOwnRejectStatus(status))
                     {
-                        this.netCookTargets.Add(new NetCookTargetContext
+                        return false;
+                    }
+
+                    if (!this.TryAcceptNetCookFallbackTarget(
+                        this.netCookCookerNetId,
+                        this.netCookCookerStaticId,
+                        this.netCookCookerType,
+                        this.netCookLevelObjectNetId,
+                        ref status))
+                    {
+                        if (string.IsNullOrWhiteSpace(status) || !IsNetCookCaptureOwnRejectStatus(status))
                         {
-                            CookerNetId = this.netCookCookerNetId,
-                            CookerStaticId = this.netCookCookerStaticId,
-                            CookerType = this.netCookCookerType,
-                            LevelObjectNetId = this.netCookLevelObjectNetId
-                        });
+                            status = "No nearby cooker targets found.";
+                        }
+
+                        return false;
                     }
                 }
             }
@@ -6946,6 +7002,12 @@ namespace HeartopiaMod
             if (this.netCookTargets.Count <= 0)
             {
                 status = "No nearby cooker targets found.";
+                return false;
+            }
+
+            if (!this.ApplyNetCookCaptureOwnFilter(this.netCookTargets, ref status))
+            {
+                this.netCookTargets.Clear();
                 return false;
             }
 
