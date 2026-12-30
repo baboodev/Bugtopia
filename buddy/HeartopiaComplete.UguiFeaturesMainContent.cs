@@ -82,6 +82,7 @@ namespace HeartopiaMod
             public Toggle BunnyHopToggle;
             public Toggle FastBubbleGenToggle;
             public Toggle BubbleStopGenIfOtherParticipantsToggle;
+            public Toggle BubbleKeepActiveIfStarredFriendsOnlyToggle;
 
             public GameObject BubbleRateLabel;    // conditional row (fastBubbleGenEnabled)
             public string BubbleRateShown;
@@ -217,6 +218,10 @@ namespace HeartopiaMod
                 scrollContent, "BubbleStopGenIfOtherParticipantsToggle",
                 this.L("Stop Bubble Gen If Others In Event"), this.bubbleStopGenIfOtherParticipants,
                 new System.Action<bool>(this.OnUguiFeaturesMainBubbleStopGenIfOtherParticipantsToggled));
+            handle.BubbleKeepActiveIfStarredFriendsOnlyToggle = this.CreateUguiCheckbox(
+                scrollContent, "BubbleKeepActiveIfStarredFriendsOnlyToggle",
+                this.L("Keep Active If Starred Friends Only"), this.bubbleKeepActiveIfStarredFriendsOnly,
+                new System.Action<bool>(this.OnUguiFeaturesMainBubbleKeepActiveIfStarredFriendsOnlyToggled));
 
             handle.BubbleRateShown = this.BuildUguiFeaturesMainBubbleRateText();
             handle.BubbleRateLabel = this.CreateUguiBodyLabel(scrollContent, "BubbleRateLabel",
@@ -310,6 +315,11 @@ namespace HeartopiaMod
                 PlaceUguiTopLeft(handle.BubbleStopGenIfOtherParticipantsToggle.gameObject, rowX, yCur, rowW, 24f);
             }
             yCur += 30f;
+            if (handle.BubbleKeepActiveIfStarredFriendsOnlyToggle != null)
+            {
+                PlaceUguiTopLeft(handle.BubbleKeepActiveIfStarredFriendsOnlyToggle.gameObject, rowX, yCur, rowW, 24f);
+            }
+            yCur += 30f;
 
             SetUguiGoActive(handle.BubbleRateLabel, fastBubbleGen);
             SetUguiGoActive(handle.BubbleRateSlider != null ? handle.BubbleRateSlider.gameObject : null, fastBubbleGen);
@@ -391,6 +401,8 @@ namespace HeartopiaMod
                 this.SyncUguiToggleFromField(handle.FastBubbleGenToggle, this.fastBubbleGenEnabled);
                 this.SyncUguiToggleFromField(
                     handle.BubbleStopGenIfOtherParticipantsToggle, this.bubbleStopGenIfOtherParticipants);
+                this.SyncUguiToggleFromField(
+                    handle.BubbleKeepActiveIfStarredFriendsOnlyToggle, this.bubbleKeepActiveIfStarredFriendsOnly);
                 this.SyncUguiToggleFromField(handle.BubbleSpawnAtPlayerToggle, this.bubbleSpawnAtPlayerEnabled);
                 this.SyncUguiToggleFromField(handle.AutoBubbleCollectToggle, this.autoBubbleCollectEnabled);
                 this.SyncUguiToggleFromField(handle.PlayerAvatarsToggle, this.radarPlayerAvatarsAll);
@@ -531,6 +543,18 @@ namespace HeartopiaMod
             }
 
             this.bubbleStopGenIfOtherParticipants = value;
+            this.RefreshBubbleActivityOtherParticipantGate();
+            try { this.SaveKeybinds(false); } catch { }
+        }
+
+        private void OnUguiFeaturesMainBubbleKeepActiveIfStarredFriendsOnlyToggled(bool value)
+        {
+            if (value == this.bubbleKeepActiveIfStarredFriendsOnly)
+            {
+                return;
+            }
+
+            this.bubbleKeepActiveIfStarredFriendsOnly = value;
             this.RefreshBubbleActivityOtherParticipantGate();
             try { this.SaveKeybinds(false); } catch { }
         }

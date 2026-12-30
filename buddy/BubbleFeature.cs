@@ -38,6 +38,8 @@ namespace HeartopiaMod
         private const string BubbleJoinActivityUiTipEventName = "XDTDataAndProtocol.Events.JoinActivityUITipEvent";
         private const int BubbleJoinActivityUiTipEventBytes = 4;
         private const string BubbleQuitActivityEventName = "XDTDataAndProtocol.Events.QuitActivityEvent";
+        private const string BubbleFriendDataUpdatedEventName = "XDTDataAndProtocol.Events.FriendDataUpdatedEvent";
+        private const int BubbleFriendDataUpdatedEventBytes = 8;
 
         // Cached gate. Only the int and the bools cross frames — never an ActivityEventInfo or table row.
         private bool bubbleActivityAllowed;
@@ -49,12 +51,17 @@ namespace HeartopiaMod
         private bool bubbleActivityJoinHookRegistered;
         private bool bubbleActivityQuitHookRegistered;
         private bool bubbleActivitySelfHookRegistered;
+        private bool bubbleActivityFriendHookRegistered;
         private bool bubbleActivityGateResolveLogged;
         private IntPtr bubbleActivityTableDataClass = IntPtr.Zero;
         private IntPtr bubbleActivityGetEventMethod = IntPtr.Zero;
         private IntPtr bubbleActivityIsSelfInActivityMethod = IntPtr.Zero;
         private IntPtr bubbleActivityGetAllInfoMethod = IntPtr.Zero;
         private IntPtr bubbleActivityCheckPlayerMethod = IntPtr.Zero;
+        private IntPtr bubbleFriendServiceClass = IntPtr.Zero;
+        private IntPtr bubbleFriendGetFriendsMethod = IntPtr.Zero;
+        private IntPtr bubblePlayerProtocolClass = IntPtr.Zero;
+        private IntPtr bubbleTryGetPlayerShortIdMethod = IntPtr.Zero;
 
         private void InitializeBubbleFeature()
         {
@@ -333,7 +340,8 @@ namespace HeartopiaMod
             this.EnsureBubbleActivityGateHooks();
             if (!this.bubbleActivityJoinHookRegistered
                 || !this.bubbleActivityQuitHookRegistered
-                || !this.bubbleActivitySelfHookRegistered)
+                || !this.bubbleActivitySelfHookRegistered
+                || !this.bubbleActivityFriendHookRegistered)
             {
                 return false;
             }
@@ -420,6 +428,69 @@ namespace HeartopiaMod
                         this.bubbleActivityTableDataClass, "GetActivityEvent", 2);
                 }
             }
+
+            this.TryResolveBubbleStarredFriendGateMethods();
+        }
+
+        private void TryResolveBubbleStarredFriendGateMethods()
+        {
+            if (this.bubbleFriendServiceClass == IntPtr.Zero)
+            {
+                this.bubbleFriendServiceClass = this.FindAuraMonoClassByFullName(
+                    "XDTDataAndProtocol.ProtocolService.Social.IFriendService");
+                if (this.bubbleFriendServiceClass == IntPtr.Zero)
+                {
+                    this.bubbleFriendServiceClass = this.FindAuraMonoClassAcrossLoadedAssemblies(
+                        "XDTDataAndProtocol.ProtocolService.Social",
+                        "IFriendService");
+                }
+            }
+
+            if (this.bubbleFriendGetFriendsMethod == IntPtr.Zero)
+            {
+                if (this.bubbleFriendServiceClass != IntPtr.Zero)
+                {
+                    this.bubbleFriendGetFriendsMethod = this.FindAuraMonoMethodOnHierarchy(
+                        this.bubbleFriendServiceClass, "GetFriends", 0);
+                }
+
+                if (this.bubbleFriendGetFriendsMethod == IntPtr.Zero)
+                {
+                    IntPtr friendClientClass = this.FindAuraMonoClassByFullName(
+                        "ClientSystem.Social.Friend.FriendClientService");
+                    if (friendClientClass == IntPtr.Zero)
+                    {
+                        friendClientClass = this.FindAuraMonoClassAcrossLoadedAssemblies(
+                            "ClientSystem.Social.Friend",
+                            "FriendClientService");
+                    }
+
+                    if (friendClientClass != IntPtr.Zero)
+                    {
+                        this.bubbleFriendGetFriendsMethod = this.FindAuraMonoMethodOnHierarchy(
+                            friendClientClass, "GetFriends", 0);
+                    }
+                }
+            }
+
+            if (this.bubblePlayerProtocolClass == IntPtr.Zero)
+            {
+                this.bubblePlayerProtocolClass = this.FindAuraMonoClassByFullName(
+                    "XDTDataAndProtocol.ProtocolService.Player.PlayerProtocolManager");
+                if (this.bubblePlayerProtocolClass == IntPtr.Zero)
+                {
+                    this.bubblePlayerProtocolClass = this.FindAuraMonoClassAcrossLoadedAssemblies(
+                        "XDTDataAndProtocol.ProtocolService.Player",
+                        "PlayerProtocolManager");
+                }
+            }
+
+            if (this.bubblePlayerProtocolClass != IntPtr.Zero
+                && this.bubbleTryGetPlayerShortIdMethod == IntPtr.Zero)
+            {
+                this.bubbleTryGetPlayerShortIdMethod = this.FindAuraMonoMethodOnHierarchy(
+                    this.bubblePlayerProtocolClass, "TryGetPlayerShortId", 2);
+            }
         }
 
         private void EnsureBubbleActivityGateHooks()
@@ -448,6 +519,14 @@ namespace HeartopiaMod
                     ActivitySelfChangedEventName,
                     ActivityRewardSelfChangedPayloadBytes,
                     this.OnBubbleActivitySelfChanged);
+            }
+
+            if (!this.bubbleActivityFriendHookRegistered)
+            {
+                this.bubbleActivityFriendHookRegistered = this.RegisterGameEventHook(
+                    BubbleFriendDataUpdatedEventName,
+                    BubbleFriendDataUpdatedEventBytes,
+                    this.OnBubbleFriendDataUpdated);
             }
         }
 
@@ -527,6 +606,18 @@ namespace HeartopiaMod
             {
                 this.LeaveBubbleActivityGate();
             }
+        }
+
+        private void OnBubbleFriendDataUpdated(GameEventSnapshot e)
+        {
+            if (!this.fastBubbleGenEnabled
+                || !this.bubbleStopGenIfOtherParticipants
+                || !this.bubbleKeepActiveIfStarredFriendsOnly)
+            {
+                return;
+            }
+
+            this.RefreshBubbleActivityOtherParticipantGate();
         }
 
         private bool TryReadBubbleActivityIsSelfInActivity(out bool inActivity)
@@ -696,8 +787,10 @@ namespace HeartopiaMod
             }
         }
 
-        // Option on: hold every send until ParticipantPlayers is exact (self present, count ==
-        // CurNum). Other PlayerNetIds turn Fast Bubble Gen off. Option off skips the read.
+        // Stop on: hold every send until ParticipantPlayers is exact (self present, count ==
+        // CurNum). Other PlayerNetIds turn Fast Bubble Gen off, unless Keep Active If Starred
+        // Friends Only is also on and every other participant is a starred friend. Stop off
+        // skips the participant and friend reads.
         private bool AllowBubbleSendByOtherParticipantGate()
         {
             if (!this.bubbleStopGenIfOtherParticipants)
@@ -875,6 +968,9 @@ namespace HeartopiaMod
                 }
 
                 bool sawSelf = false;
+                bool starredException = this.bubbleStopGenIfOtherParticipants
+                    && this.bubbleKeepActiveIfStarredFriendsOnly;
+                HashSet<long> starredShortIds = null;
                 for (int i = 0; i < players.Count; i++)
                 {
                     IntPtr player = players[i];
@@ -888,8 +984,27 @@ namespace HeartopiaMod
                     if (playerNetId == selfNetId)
                     {
                         sawSelf = true;
+                        continue;
                     }
-                    else
+
+                    if (!starredException)
+                    {
+                        othersPresent = true;
+                        continue;
+                    }
+
+                    if (starredShortIds == null
+                        && !this.TryReadStarredFriendShortIds(out starredShortIds))
+                    {
+                        return false;
+                    }
+
+                    if (!this.TryBubbleResolvePlayerShortId(playerNetId, out long shortId))
+                    {
+                        return false;
+                    }
+
+                    if (!starredShortIds.Contains(shortId))
                     {
                         othersPresent = true;
                     }
@@ -901,6 +1016,163 @@ namespace HeartopiaMod
             {
                 FreeAuraMonoPins(pins);
             }
+        }
+
+        // IFriendService.GetFriends via EcsService.TryGet. FriendProtocolManager.GetFriends is
+        // not used: that wrapper returns an empty list when the service is missing.
+        private bool TryReadStarredFriendShortIds(out HashSet<long> starredShortIds)
+        {
+            starredShortIds = null;
+            this.TryResolveBubbleStarredFriendGateMethods();
+            if (this.bubbleFriendServiceClass == IntPtr.Zero
+                || !this.EnsureAuraMonoApiReady()
+                || !this.AttachAuraMonoThread()
+                || !AuraMonoPinningAvailable
+                || auraMonoRuntimeInvoke == null)
+            {
+                return false;
+            }
+
+            if (!this.TryDailyClaimsAuraMonoEcsTryGet(
+                    this.bubbleFriendServiceClass, false, out IntPtr serviceObj, out _)
+                || serviceObj == IntPtr.Zero)
+            {
+                return false;
+            }
+
+            uint servicePin = AuraMonoPinNew(serviceObj);
+            try
+            {
+                if (servicePin == 0U)
+                {
+                    return false;
+                }
+
+                IntPtr getFriends = this.bubbleFriendGetFriendsMethod;
+                if (auraMonoObjectGetClass != null)
+                {
+                    IntPtr instanceClass = auraMonoObjectGetClass(serviceObj);
+                    if (instanceClass != IntPtr.Zero)
+                    {
+                        IntPtr instanceMethod = this.FindAuraMonoMethodOnHierarchy(
+                            instanceClass, "GetFriends", 0);
+                        if (instanceMethod != IntPtr.Zero)
+                        {
+                            getFriends = instanceMethod;
+                            this.bubbleFriendGetFriendsMethod = instanceMethod;
+                        }
+                    }
+                }
+
+                if (getFriends == IntPtr.Zero
+                    || !TryAuraInvoke(getFriends, serviceObj, IntPtr.Zero, out IntPtr listObj, out _)
+                    || listObj == IntPtr.Zero)
+                {
+                    return false;
+                }
+
+                List<IntPtr> items = new List<IntPtr>();
+                List<uint> pins = new List<uint>();
+                pins.Add(AuraMonoPinNew(listObj));
+                try
+                {
+                    if (pins[0] == 0U)
+                    {
+                        return false;
+                    }
+
+                    int listCount = -1;
+                    if (auraMonoObjectGetClass != null)
+                    {
+                        IntPtr listClass = auraMonoObjectGetClass(listObj);
+                        IntPtr getCount = listClass != IntPtr.Zero
+                            ? this.FindAuraMonoMethodOnHierarchy(listClass, "get_Count", 0)
+                            : IntPtr.Zero;
+                        if (getCount != IntPtr.Zero
+                            && TryAuraInvoke(getCount, listObj, IntPtr.Zero, out IntPtr countBoxed, out _)
+                            && countBoxed != IntPtr.Zero
+                            && this.TryUnboxMonoInt32(countBoxed, out int counted)
+                            && counted >= 0)
+                        {
+                            listCount = counted;
+                        }
+                    }
+
+                    if (listCount == 0)
+                    {
+                        starredShortIds = new HashSet<long>();
+                        return true;
+                    }
+
+                    if (!this.TryEnumerateAuraMonoCollectionItems(listObj, items, pins)
+                        || items.Count == 0
+                        || (listCount >= 0 && items.Count != listCount))
+                    {
+                        return false;
+                    }
+
+                    HashSet<long> starred = new HashSet<long>();
+                    for (int i = 0; i < items.Count; i++)
+                    {
+                        IntPtr friend = items[i];
+                        if (friend == IntPtr.Zero
+                            || !this.TryReadAuraMonoInt64Field(friend, "ShortId", out long shortId)
+                            || shortId == 0L
+                            || !this.TryGetMonoBoolMember(friend, "IsStarred", out bool isStarred))
+                        {
+                            return false;
+                        }
+
+                        if (isStarred)
+                        {
+                            starred.Add(shortId);
+                        }
+                    }
+
+                    starredShortIds = starred;
+                    return true;
+                }
+                finally
+                {
+                    FreeAuraMonoPins(pins);
+                }
+            }
+            finally
+            {
+                AuraMonoPinFree(servicePin);
+            }
+        }
+
+        // static bool TryGetPlayerShortId(uint netId, out long shortId). Address of long storage
+        // matches the Stealth Block invoke; a miss is unread, not "not a starred friend".
+        private unsafe bool TryBubbleResolvePlayerShortId(uint netId, out long shortId)
+        {
+            shortId = 0L;
+            this.TryResolveBubbleStarredFriendGateMethods();
+            if (this.bubbleTryGetPlayerShortIdMethod == IntPtr.Zero
+                || !this.EnsureAuraMonoApiReady()
+                || !this.AttachAuraMonoThread()
+                || auraMonoRuntimeInvoke == null)
+            {
+                return false;
+            }
+
+            uint netIdArg = netId;
+            long resolved = 0L;
+            IntPtr* args = stackalloc IntPtr[2];
+            args[0] = (IntPtr)(&netIdArg);
+            args[1] = (IntPtr)(&resolved);
+            if (!TryAuraInvoke(
+                    this.bubbleTryGetPlayerShortIdMethod, IntPtr.Zero, (IntPtr)args, out IntPtr boxed, out _)
+                || boxed == IntPtr.Zero
+                || !this.TryUnboxMonoBoolean(boxed, out bool ok)
+                || !ok)
+            {
+                return false;
+            }
+
+            shortId = resolved;
+            return shortId != 0L;
         }
 
         private static bool IsBubbleActivityCreateModeAllowed(int createMode)
